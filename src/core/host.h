@@ -83,6 +83,16 @@ const struct retro_memory_map *host_memory_map(void);
 void *host_memory_data(unsigned id); /* retro_get_memory_data of the running core */
 size_t host_memory_size(unsigned id);
 
+/* The in-game menu's Screenshot, in every app: the game's picture as the menu opened over it (its letterbox left
+ * out), saved where asked: SHOT_SHELF the game's picture on the shelf (as a cover picked by hand), SHOT_DETAILS its
+ * gameplay picture in Details, SHOT_SAVE a new file in <root>/screenshots. False (and why, in msg) when it couldn't be. */
+enum
+{
+    SHOT_SHELF,
+    SHOT_DETAILS,
+    SHOT_SAVE
+};
+
 #if defined(STATION_EMBEDDED)
 /* the host app's game, under the in-game menu (main.c's station_embedded_menu): its states, reset and picture */
 bool embedded_host_active(void);
@@ -92,15 +102,6 @@ int embedded_buttons_count(void);
 /* Screens (a game on two): 0 for a game on one, else 1 (the left one shown) or 2 (both); set: both or the left */
 int embedded_screens(void);
 void embedded_screens_set(bool both);
-/* The in-game menu's Screenshot: the game's picture as the menu opened over it (its letterbox left out), saved where
- * asked: SHOT_SHELF the game's picture on the shelf (as a cover picked by hand), SHOT_DETAILS its gameplay picture in
- * Details, SHOT_SAVE a new file in <root>/screenshots. False (and why, in msg) when it couldn't be. */
-enum
-{
-    SHOT_SHELF,
-    SHOT_DETAILS,
-    SHOT_SAVE
-};
 bool embedded_screenshot(int where, char *msg, size_t size);
 const char *embedded_button_name(int index);
 int embedded_button_get(int index);

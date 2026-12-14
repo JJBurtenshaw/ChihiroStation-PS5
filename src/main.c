@@ -224,7 +224,11 @@ static bool shot_keep(int where, const Game *g, void *png, size_t len, char *msg
             path_join(dir, sizeof(dir), app.paths.root, STATION_SCREENSHOTS);
             char base[64] = "game";
             if (g)
+#if defined(STATION_EMBEDDED)
                 str_copy(base, sizeof(base), g->set[0] ? g->set : g->id);
+#else
+                str_copy(base, sizeof(base), g->id);
+#endif
             const time_t now = time(NULL);
             struct tm tm;
             localtime_r(&now, &tm);
