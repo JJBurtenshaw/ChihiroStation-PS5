@@ -185,61 +185,15 @@ bool embedded_host_capture(uint8_t *rgba, int w, int h)
     return true;
 }
 
+#endif
+/* The in-game menu's Screenshot, in every app (menu_screen.c, shot_page) */
 void *tdefl_write_image_to_png_file_in_memory(const void *image, int w, int h, int num_chans, size_t *len_out);
 void mz_free(void *p);
 
-bool embedded_screenshot(int where, char *msg, size_t size)
+/* A picture of the game (a PNG) kept: for the shelf (as a cover picked by hand), for Details, or as a file in
+ * screenshots/ (the in-game menu's Screenshot); freed here */
+static bool shot_keep(int where, const Game *g, void *png, size_t len, char *msg, size_t size)
 {
-    const EmbedMenu *m = embedded_menu;
-    const Game *g = embedded_game_known && app.game_index >= 0 && app.game_index < app.library.count
-                        ? &app.library.games[app.game_index]
-                        : NULL;
-    if (!m || !m->frame || m->width <= 0 || m->height <= 0)
-    {
-        str_copy(msg, size, tr("There's no picture of the game to keep"));
-        return false;
-    }
-    if (where != SHOT_SAVE && !g)
-    {
-        str_copy(msg, size, tr("This game isn't on the shelf"));
-        return false;
-    }
-    /* the game's picture alone: the host's rectangle, kept inside the frame */
-    int x0 = 0, y0 = 0, w = m->width, h = m->height;
-    if (m->game_w > 0 && m->game_h > 0)
-    {
-        x0 = m->game_x < 0 ? 0 : m->game_x;
-        y0 = m->game_y < 0 ? 0 : m->game_y;
-        w = m->game_w;
-        h = m->game_h;
-        if (x0 + w > m->width)
-            w = m->width - x0;
-        if (y0 + h > m->height)
-            h = m->height - y0;
-    }
-    /* Left only chosen while the menu is open: the picture still shows both screens, so keep the left one's half */
-    if (m->screens == 2 && embedded_screens_now == 1)
-        w /= 2;
-    uint8_t *rgb = w > 0 && h > 0 ? malloc((size_t)w * h * 3) : NULL;
-    if (!rgb)
-    {
-        str_copy(msg, size, tr("Couldn't keep the picture"));
-        return false;
-    }
-    for (int y = 0; y < h; ++y)
-    {
-        const uint8_t *row = m->frame + ((size_t)(y0 + y) * m->width + x0) * 4;
-        for (int x = 0; x < w; ++x)
-            memcpy(rgb + ((size_t)y * w + x) * 3, row + (size_t)x * 4, 3);
-    }
-    size_t len = 0;
-    void *png = tdefl_write_image_to_png_file_in_memory(rgb, w, h, 3, &len);
-    free(rgb);
-    if (!png)
-    {
-        str_copy(msg, size, tr("Couldn't keep the picture"));
-        return false;
-    }
     bool ok = false;
     char path[SwanStationPS5_PATH_MAX], dir[SwanStationPS5_PATH_MAX], name[128];
     if (where == SHOT_DETAILS)
@@ -308,6 +262,102 @@ bool embedded_screenshot(int where, char *msg, size_t size)
     }
     mz_free(png);
     return ok;
+}
+
+#if !defined(STATION_EMBEDDED)
+/* The in-game menu's Screenshot (menu_screen.c, as Supermodel-PS5's: every Station app): the game's last frame, kept for the shelf, for
+ * Details or as a file */
+bool app_game_screenshot(int where, char *msg, size_t size)
+{
+    const Game *g = app.game;
+    if (!g)
+    {
+        str_copy(msg, size, tr("There's no picture of the game to keep"));
+        return false;
+    }
+    int gx, gy, w, h;
+    plat_game_rect(&gx, &gy, &w, &h);
+    if (w <= 0 || h <= 0)
+        w = 640, h = 480;
+    if (w > 1280) /* (as big as a poster needs, the game's shape kept) */
+    {
+        h = h * 1280 / w;
+        w = 1280;
+    }
+    uint8_t *rgba = malloc((size_t)w * h * 4);
+    if (!rgba || !host_capture(rgba, w, h))
+    {
+        free(rgba);
+        str_copy(msg, size, tr("There's no picture of the game to keep"));
+        return false;
+    }
+    for (size_t i = 0, n = (size_t)w * h; i < n; ++i) /* RGBA to RGB, in place */
+        memmove(rgba + i * 3, rgba + i * 4, 3);
+    size_t len = 0;
+    void *png = tdefl_write_image_to_png_file_in_memory(rgba, w, h, 3, &len);
+    free(rgba);
+    if (!png)
+    {
+        str_copy(msg, size, tr("Couldn't keep the picture"));
+        return false;
+    }
+    return shot_keep(where, g, png, len, msg, size);
+}
+#endif
+#if defined(STATION_EMBEDDED)
+bool embedded_screenshot(int where, char *msg, size_t size)
+{
+    const EmbedMenu *m = embedded_menu;
+    const Game *g = embedded_game_known && app.game_index >= 0 && app.game_index < app.library.count
+                        ? &app.library.games[app.game_index]
+                        : NULL;
+    if (!m || !m->frame || m->width <= 0 || m->height <= 0)
+    {
+        str_copy(msg, size, tr("There's no picture of the game to keep"));
+        return false;
+    }
+    if (where != SHOT_SAVE && !g)
+    {
+        str_copy(msg, size, tr("This game isn't on the shelf"));
+        return false;
+    }
+    /* the game's picture alone: the host's rectangle, kept inside the frame */
+    int x0 = 0, y0 = 0, w = m->width, h = m->height;
+    if (m->game_w > 0 && m->game_h > 0)
+    {
+        x0 = m->game_x < 0 ? 0 : m->game_x;
+        y0 = m->game_y < 0 ? 0 : m->game_y;
+        w = m->game_w;
+        h = m->game_h;
+        if (x0 + w > m->width)
+            w = m->width - x0;
+        if (y0 + h > m->height)
+            h = m->height - y0;
+    }
+    /* Left only chosen while the menu is open: the picture still shows both screens, so keep the left one's half */
+    if (m->screens == 2 && embedded_screens_now == 1)
+        w /= 2;
+    uint8_t *rgb = w > 0 && h > 0 ? malloc((size_t)w * h * 3) : NULL;
+    if (!rgb)
+    {
+        str_copy(msg, size, tr("Couldn't keep the picture"));
+        return false;
+    }
+    for (int y = 0; y < h; ++y)
+    {
+        const uint8_t *row = m->frame + ((size_t)(y0 + y) * m->width + x0) * 4;
+        for (int x = 0; x < w; ++x)
+            memcpy(rgb + ((size_t)y * w + x) * 3, row + (size_t)x * 4, 3);
+    }
+    size_t len = 0;
+    void *png = tdefl_write_image_to_png_file_in_memory(rgb, w, h, 3, &len);
+    free(rgb);
+    if (!png)
+    {
+        str_copy(msg, size, tr("Couldn't keep the picture"));
+        return false;
+    }
+    return shot_keep(where, g, png, len, msg, size);
 }
 #endif
 static bool sound_low_reset; /* a game started: Low sound delay back to one frame (see the pacing) */
