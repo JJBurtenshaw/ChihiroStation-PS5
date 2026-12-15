@@ -3331,15 +3331,20 @@ static void game_help_draw(void)
 }
 #endif
 
-#if defined(STATION_ODIN)
+#if defined(STATION_ODIN) || defined(STATION_NAOMI)
 /* ---------------------------------------------------------------- a game on an NFS share: copied first */
 
 /* A game on an NFS share is copied to the console before it starts, with its parent's set, the BIOS and the shared
  * sets it takes files from (cores/odin/odin_libretro.cpp, retro_odinstation_sets_of): Odin reads its files whole as it
- * builds the board, and the shelf shows how far the copy is instead of a frozen picture. The copies go in
+ * builds the board, and the shelf shows how far the copy is instead of a frozen picture (NaomiStation's too: a
+ * cartridge game's sets, src/core/naomi_games.c, naomi_sets_of). The copies go in
  * <cache>/nfs-game, which keeps the last game's only: starting it again copies nothing. */
 static bool copy_file(const char *from, const char *to, EmbedProgressFn progress, void *user, char *error, size_t size);
+#if defined(STATION_ODIN)
 int odin_retro_odinstation_sets_of(const char *list_path, const char *name, char *out, size_t size);
+#else
+int naomi_sets_of(const char *name, char *out, size_t size); /* src/core/naomi_games.c */
+#endif
 
 #define NFS_COPY_SETS 12
 
@@ -3446,10 +3451,21 @@ static bool nfs_copy_begin(int index, bool resume, const Game *g, char *path, si
     const char *dot = strrchr(file, '.');
     char name[64];
     snprintf(name, sizeof(name), "%.*s", dot ? (int)(dot - file) : (int)strlen(file), file);
-    char list[SwanStationPS5_PATH_MAX], sets[1024];
+    char sets[1024];
+#if defined(STATION_ODIN)
+    char list[SwanStationPS5_PATH_MAX];
     plat_asset_path(list, sizeof(list), "odin-games.json");
     if (odin_retro_odinstation_sets_of(list, name, sets, sizeof(sets)) <= 0)
         snprintf(sets, sizeof(sets), "%s\n", name);
+#else
+    /* NaomiStation: a cartridge game with its parent set and BIOS; a GD-ROM game loads from the share as it is (its
+     * zip is small, and its disc in MAME's chds folder beside the roms is read as it plays) */
+    const int listed = naomi_sets_of(name, sets, sizeof(sets));
+    if (listed == 0)
+        return false;
+    if (listed < 0)
+        snprintf(sets, sizeof(sets), "%s\n", name);
+#endif
     nc.count = 0;
     str_copy(nc.sets[nc.count++], sizeof(nc.sets[0]), file); /* the game's own file, .zip or .7z as it is */
     for (char *line = strtok(sets, "\n"); line && nc.count < NFS_COPY_SETS; line = strtok(NULL, "\n"))
@@ -3637,7 +3653,7 @@ void app_start_game(int index, bool resume)
     sound_low_reset = true;
     SwanStationPS5_log("start: %s (%s) from %s%s", shelf_game_title(g), g->serial, g->path,
               app.game_has_own ? " with its own settings" : "");
-#if defined(STATION_ODIN)
+#if defined(STATION_ODIN) || defined(STATION_NAOMI)
     char load_path[SwanStationPS5_PATH_MAX];
     str_copy(load_path, sizeof(load_path), g->path);
     if (nfs_copy_begin(index, resume, g, load_path, sizeof(load_path)))
@@ -3663,7 +3679,7 @@ void app_start_game(int index, bool resume)
     app.game = g;
     app.game_index = index;
     app.global.last_game = index;
-#if defined(STATION_ODIN)
+#if defined(STATION_ODIN) || defined(STATION_NAOMI)
     /* a version picked from its game's menu: the shelf comes back on its game */
     for (int i = 0; g->set_hidden && i < app.library.count; ++i)
         if (!app.library.games[i].set_hidden && !strcmp(app.library.games[i].set, g->set))
@@ -4875,7 +4891,7 @@ bool station_embedded_unlock(char *error, size_t size)
 }
 #endif
 
-#if defined(STATION_EMBEDDED) || defined(STATION_ODIN)
+#if defined(STATION_EMBEDDED) || defined(STATION_ODIN) || defined(STATION_NAOMI)
 /* A file copied whole (from an NFS share), to a .part renamed when it is all there; one already there, of its size,
  * is kept. progress returning false stops it. */
 static bool copy_file(const char *from, const char *to, EmbedProgressFn progress, void *user, char *error, size_t size)
@@ -5537,7 +5553,7 @@ resume:;
         const uint64_t p1_polled = plat_ticks_us();
         uint32_t pressed = nav_pressed(pads);
         disc_auto_frame();
-#if defined(STATION_ODIN)
+#if defined(STATION_ODIN) || defined(STATION_NAOMI)
         nfs_copy_input(&pressed);
 #endif
         const uint64_t p1_disc = plat_ticks_us();
@@ -5893,6 +5909,8 @@ resume:;
         confirm_draw();
 #if defined(STATION_ODIN)
         game_help_draw();
+#endif
+#if defined(STATION_ODIN) || defined(STATION_NAOMI)
         nfs_copy_draw();
 #endif
         toast_render();

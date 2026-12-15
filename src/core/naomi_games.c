@@ -7,6 +7,7 @@
 #if defined(STATION_NAOMI)
 #include "../arcade.h"
 
+#include <stdio.h>
 #include <string.h>
 #include <strings.h>
 
@@ -16,9 +17,30 @@ static const struct
     int year;
     const char *system, *media;
     int non_game;
+    const char *rom_parent, *bios;
 } GAMES[] = {
 #include "naomi_games.inc"
 };
+
+/* The sets a game on an NFS share is copied with before it starts (src/main.c, nfs_copy_begin): its own, the parent set
+ * whose ROMs it shares and its BIOS set, one a line. 0 for a GD-ROM game, which isn't copied: its zip is small and
+ * its disc (MAME's chds folder) is read as it plays; -1 for a set not on the list. */
+int naomi_sets_of(const char *name, char *out, size_t size)
+{
+    for (size_t i = 0; i < sizeof(GAMES) / sizeof(GAMES[0]); ++i)
+        if (!strcasecmp(GAMES[i].name, name))
+        {
+            if (!strcmp(GAMES[i].media, "GD-ROM"))
+                return 0;
+            int n = snprintf(out, size, "%s\n", GAMES[i].name);
+            if (GAMES[i].rom_parent[0] && n >= 0 && (size_t)n < size)
+                n += snprintf(out + n, size - (size_t)n, "%s\n", GAMES[i].rom_parent);
+            if (GAMES[i].bios[0] && n >= 0 && (size_t)n < size)
+                n += snprintf(out + n, size - (size_t)n, "%s\n", GAMES[i].bios);
+            return n;
+        }
+    return -1;
+}
 
 bool arcade_game_info(const char *path, ArcadeGame *out)
 {

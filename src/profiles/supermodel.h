@@ -11,6 +11,7 @@
 #define STATION_EMBEDDED 1                           /* inside another app: src/embed.h */
 #define STATION_SUPERMODEL 1
 #define STATION_ARCADE_SHELF 1                             /* the arcade shelf: ROM sets, title screens as posters (src/arcade.h) */
+#define STATION_ARCADE_SYSTEMS "Sega Model 1, Model 2, Model 3 and System 32" /* under the logo as it starts */
 #define SwanStationPS5_NAME "SupermodelShelf"        /* identifiers: network requests' User-Agent, Vulkan's app name */
 #define SwanStationPS5_TITLE "Supermodel"            /* what is shown on screen */
 #define SwanStationPS5_TITLE_ID "PPSA99033"          /* Supermodel VK's (ps5/vulkan/packages.txt) */

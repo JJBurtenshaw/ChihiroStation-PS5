@@ -70,6 +70,7 @@ def main():
     mame = mame_games(sys.argv[2:])
     names = {g["name"] for g in flycast}
     out = []
+    files = {}  # a set's own parent set (the ROMs it shares) and its BIOS set, as Flycast loads them
     for g in flycast:
         if g["name"] in BIOSES:
             continue
@@ -82,6 +83,7 @@ def main():
                  "Naomi 2" if g["bios"].startswith("naomi2") or info.get("machine", "").startswith("naomi2") else "Naomi"
         media = "GD-ROM" if g["cart"] == "GD" else "Cartridge"
         out.append((g["name"], parent, title, version, info.get("maker", ""), info.get("year", 0), system, media))
+        files[g["name"]] = (g["parent"], g["bios"])
     # a clone's title is its parent's, so the shelf shows one game
     by_name = {o[0]: o for o in out}
     fixed = []
@@ -101,11 +103,13 @@ def main():
         if key != (parent or name):
             parent = key  # (another parent set of the same game: its key)
         non_game = 1 if NON_GAME.search(title) or NON_GAME.search(version) else 0
+        rom_parent, bios = files[name]
         rows.append(f"    {{{c_quote(name)}, {c_quote(parent)}, {c_quote(title)}, {c_quote(version)}, {c_quote(maker)}, "
-                    f"{year}, {c_quote(system)}, {c_quote(media)}, {non_game}}},")
+                    f"{year}, {c_quote(system)}, {c_quote(media)}, {non_game}, {c_quote(rom_parent)}, {c_quote(bios)}}},")
     sys.stdout.write("/* NaomiStation's game list, made by tools/make-naomi-games.py from Flycast's naomi_roms.cpp and\n"
                      " * MAME's naomi.cpp and dc_atomiswave.cpp: set, parent set, title, version, maker, year, system,\n"
-                     " * media, not a game (1: a firmware, update or setup disc, a satellite or server unit). */\n" + "\n".join(rows) + "\n")
+                     " * media, not a game (1: a firmware, update or setup disc, a satellite or server unit), the parent set whose ROMs it\n"
+                     " * shares (Flycast's), its BIOS set. */\n" + "\n".join(rows) + "\n")
     print(f"{len(rows)} games ({sum(1 for o in out if o[0] in mame)} with MAME's maker and year)", file=sys.stderr)
 
 
