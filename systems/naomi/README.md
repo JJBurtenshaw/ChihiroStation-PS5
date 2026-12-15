@@ -49,6 +49,17 @@ after the zip:
     └── gdl-0010.chd       ...and its disc
 ```
 
+## Names and pictures
+
+The shelf names each game from its set (`ikaruga.zip` is *Ikaruga*, Treasure, 2001), with pills for its system
+(Naomi, Naomi 2 or Atomiswave) and what it came on (cartridge or GD-ROM). A game's other sets (its regions and
+revisions, `cvs2mf.zip` beside `cvs2.zip`) are one game on the shelf, offered as it starts. The list is
+`src/core/naomi_games.inc`, made by `tools/make-naomi-games.py` from Flycast's and MAME's.
+
+Each game stands as its title screen, as on Supermodel's shelf: Skraper's `media/screenshottitle/<set>.png` beside the
+games (or `media/screenshot/`), or a picture picked in Details with Square. With none, it gets a poster with its name,
+maker and year.
+
 ## Getting started
 
 1. **Build it** (see *Building from source*), or take the release zip: it has the `PPSA98661` folder.

@@ -3,8 +3,8 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 #include "library.h"
-#if defined(STATION_EMBEDDED)
-#include "embed.h"
+#if defined(STATION_ARCADE)
+#include "arcade.h"
 #endif
 
 #include "disc.h"
@@ -1587,19 +1587,32 @@ static void drop_same_path(Library *lib)
     lib->count = kept;
 }
 
-#if defined(STATION_EMBEDDED)
-/* Inside another app: the host names its games (Supermodel: Games.xml's titles); a file it doesn't know as a game (a
- * BIOS, a part of another set) is left off the shelf. A game's sets (its regions and revisions) are one game on the
+#if defined(STATION_ARCADE)
+/* The arcade shelf: the game list names the games (Supermodel: the host's Games.xml titles; NaomiStation: its own,
+ * src/core/naomi_games.c); inside another app a file it doesn't know as a game (a BIOS, a part of another set) is left
+ * off the shelf, and in NaomiStation it stays, under its file's name. A game's sets (its regions and revisions) are one game on the
  * shelf: its best set (the host's first, the console's before a share's), the others hidden and offered as it starts. */
 static void host_titles(Library *lib)
 {
     int kept = 0;
     for (int i = 0; i < lib->count; ++i)
     {
-        EmbedGame info;
+        ArcadeGame info;
         memset(&info, 0, sizeof(info));
-        if (!embed_game_info(lib->games[i].path, &info))
+        if (!arcade_game_info(lib->games[i].path, &info))
+        {
+#if defined(STATION_EMBEDDED)
             continue;
+#else
+            if (kept != i)
+                lib->games[kept] = lib->games[i];
+            Game *g = &lib->games[kept++];
+            str_copy(g->set, sizeof(g->set), g->path);
+            g->set_rank = 0;
+            g->set_hidden = false;
+            continue;
+#endif
+        }
         if (kept != i)
             lib->games[kept] = lib->games[i];
         Game *g = &lib->games[kept];
@@ -1608,6 +1621,7 @@ static void host_titles(Library *lib)
         str_copy(g->version, sizeof(g->version), info.version);
         str_copy(g->maker, sizeof(g->maker), info.maker);
         str_copy(g->board, sizeof(g->board), info.board);
+        str_copy(g->media, sizeof(g->media), info.media);
         str_copy(g->about, sizeof(g->about), info.about);
         g->year = info.year;
         g->set_rank = info.rank * 2 + (strncmp(g->path, "/nfs/", 5) == 0);
@@ -1639,7 +1653,7 @@ void library_scan_append(Library *lib, const char *const *roots, int root_count)
         if (path_is_dir(roots[i]))
             scan_root(lib, roots[i]);
     drop_same_path(lib);
-#if defined(STATION_EMBEDDED)
+#if defined(STATION_ARCADE)
     host_titles(lib);
 #endif
     if (lib->count > 1)

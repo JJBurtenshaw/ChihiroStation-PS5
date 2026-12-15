@@ -3076,7 +3076,7 @@ static void activate(const Row *r)
         S.nfs_cursor = 0;
         S.nfs_y = 0;
         return;
-#if defined(STATION_SUPERMODEL)
+#if defined(STATION_ARCADE)
     case SP_EXPORT_ART:
     {
         char zip[SwanStationPS5_PATH_MAX], note[SwanStationPS5_PATH_MAX + 64];
@@ -3090,7 +3090,7 @@ static void activate(const Row *r)
     }
 #endif
     case SP_COVERS_ALL:
-#if defined(STATION_SUPERMODEL)
+#if defined(STATION_ARCADE)
         app_toast(covers_fetch_all(false) ? "Looking for every game's cover on the console and your shares"
                                           : "Already looking");
         sfx_play(SFX_SELECT);

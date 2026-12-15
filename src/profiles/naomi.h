@@ -7,11 +7,12 @@
 #define STATION_PROFILE_H
 
 #define STATION_NAOMI 1                               /* this system's own code: #if defined(STATION_NAOMI) */
+#define STATION_ARCADE 1                              /* the arcade shelf, as Supermodel's: ROM sets, title screens as posters */
 #define SwanStationPS5_NAME "NaomiStation"            /* identifiers: network requests' User-Agent, Vulkan's app name */
 #define SwanStationPS5_TITLE "NaomiStation"           /* what is shown on screen */
 #define SwanStationPS5_TITLE_ID "PPSA98661"          /* also in systems/naomi/sce_sys/param.json */
 #define SwanStationPS5_DATA_ROOT "/data/NaomiStation" /* the data folder on the PS5 */
-#define SwanStationPS5_VERSION "1.2.0" STATION_RC_SUFFIX
+#define SwanStationPS5_VERSION "0.1.0" STATION_RC_SUFFIX
 #define STATION_VRR 1 /* 120 Hz and VRR: the game's frames by its own clock (src/main.c, clock_wait) */
 #define STATION_SYSTEM_NAME "Naomi"                   /* the system, in the interface's texts */
 #define STATION_CORE_NAME "Flycast"                  /* the emulator */
@@ -28,7 +29,7 @@
 /* #define STATION_JEWEL_ONLY 1 */     /* every game in a CD jewel case, its cover stretched to fill it; without it (as
                                         * here), tall cases too (Settings > Library > Case size, as YmirStation's) */
 /* #define STATION_DVD_ONLY 1 */       /* every game in a DVD case (an Amaray keep case: PS2, GameCube, Wii...) */
-#define STATION_CASE_CHOICE 1          /* Settings > Library > Case style: jewel, DVD or by cover, to try them all */
+/* no STATION_CASE_CHOICE: the games are posters (coverflow.c, draw_poster), not cases */
 #define STATION_NO_CHD 1               /* the core shares no libchdr (src/ra/chd_reader.c: no .chd hashes) */
 #define STATION_NO_BIOS 1              /* no BIOS to describe (src/main.c, app_describe_bios): naomi.zip, naomi2.zip and
                                         * awbios.zip go in the BIOS folder (Flycast finds them there, tools/flycast-ps5.patch) */

@@ -14,6 +14,9 @@ Flycast (Sega Dreamcast, Naomi, Naomi 2 and Atomiswave emulator), by flyinghead 
   lzma, libzip, glslang, VulkanMemoryAllocator, xbyak, xxHash, ggpo, picotcp, xBRZ, nlohmann json, Dear ImGui,
   tinygettext, asio, nowide, glm, stb, md5
 
+The game list (src/core/naomi_games.inc): the games and sets from Flycast's naomi_roms.cpp, their names, makers and
+  years from MAME's naomi.cpp and dc_atomiswave.cpp (https://github.com/mamedev/mame, GPL-2.0-or-later)
+
 RADV, Mesa's Vulkan driver for AMD GPUs (PS5 port by Mihawk-99)
   MIT License
   https://gitlab.freedesktop.org/mesa/mesa

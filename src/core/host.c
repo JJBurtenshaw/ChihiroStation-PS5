@@ -3645,7 +3645,8 @@ static bool zip_ext_is_rom(const char *ext)
     return false;
 }
 
-static bool zip_game_unpack(const char *zip, char *out, size_t out_size, char *error, size_t error_size)
+/* (NaomiStation: unused, Flycast opens the zip itself) */
+__attribute__((unused)) static bool zip_game_unpack(const char *zip, char *out, size_t out_size, char *error, size_t error_size)
 {
     struct stat st;
     void *data = NULL;

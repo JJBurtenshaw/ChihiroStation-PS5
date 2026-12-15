@@ -743,13 +743,13 @@ void menu_screen(uint32_t pressed)
         text_draw_fit(cx, cy + 20, 32, FONT_BOLD, TH_TEXT, ALIGN_LEFT, px + pw - cx - 40, shelf_game_title(g));
         /* the serial and the storage, as pills like the shelf's (the second wraps if it does not fit) */
         char folder[64];
-#if defined(STATION_SUPERMODEL)
+#if defined(STATION_ARCADE)
         shelf_controls_tag(g, folder, sizeof(folder)); /* its controls, as the shelf shows them */
 #else
         shelf_folder_tag(g, folder, sizeof(folder));
 #endif
-#if defined(STATION_EMBEDDED)
-        const char *tags[2] = {g->board, folder}; /* its arcade board, as on the shelf */
+#if defined(STATION_ARCADE)
+        const char *tags[2] = {g->board, folder[0] ? folder : g->media}; /* its board, as on the shelf; NaomiStation: its media */
 #else
         const char *tags[2] = {g->serial[0] ? g->serial : STATION_NO_SERIAL_TAG, folder};
 #endif
