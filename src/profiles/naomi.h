@@ -8,6 +8,7 @@
 
 #define STATION_NAOMI 1                               /* this system's own code: #if defined(STATION_NAOMI) */
 #define STATION_ARCADE_SHELF 1                              /* the arcade shelf, as Supermodel's: ROM sets, title screens as posters */
+#define STATION_ARCADE_SYSTEMS "Sega Naomi, Naomi 2 and Sammy Atomiswave" /* under the logo as it starts */
 #define SwanStationPS5_NAME "NaomiStation"            /* identifiers: network requests' User-Agent, Vulkan's app name */
 #define SwanStationPS5_TITLE "NaomiStation"           /* what is shown on screen */
 #define SwanStationPS5_TITLE_ID "PPSA98661"          /* also in systems/naomi/sce_sys/param.json */

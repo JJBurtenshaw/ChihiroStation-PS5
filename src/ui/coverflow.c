@@ -303,25 +303,29 @@ static struct
 static const char *const CATEGORY_NAMES[CAT_COUNT] = {
     "All games", "Recently played", "Favorites", "Multi-disc", "USA", "Europe", "Japan", "2+ players",
     "SuperGrafx", "Cart", "Disc", "32X", "32X Disc", "Model 1", "Model 2", "Model 3", "System 32", "Real3D PRO-1000",
-    "Sega", "Nintendo", "Arcade"};
+    "Sega", "Nintendo", "Arcade", "Naomi", "Naomi 2", "Atomiswave"};
 /* the order the chips come in (a category with no games isn't shown) */
 static const int CATEGORY_ORDER[CAT_COUNT] = {
 #if defined(STATION_EMBEDDED)
     CAT_ALL, CAT_RECENT, CAT_FAVORITES, CAT_MODEL1, CAT_MODEL2, CAT_MODEL3, CAT_SYSTEM32, CAT_PRO1000, CAT_USA,
     CAT_EUROPE, CAT_JAPAN, CAT_MULTI_DISC, CAT_MULTIPLAYER, CAT_SUPERGRAFX, CAT_CART, CAT_DISC, CAT_32X, CAT_32X_DISC,
-    CAT_SEGA, CAT_NINTENDO, CAT_ARCADE,
+    CAT_SEGA, CAT_NINTENDO, CAT_ARCADE, CAT_NAOMI, CAT_NAOMI2, CAT_ATOMISWAVE,
+#elif defined(STATION_NAOMI)
+    CAT_ALL, CAT_RECENT, CAT_FAVORITES, CAT_NAOMI, CAT_NAOMI2, CAT_ATOMISWAVE, CAT_USA, CAT_EUROPE, CAT_JAPAN,
+    CAT_MULTI_DISC, CAT_MULTIPLAYER, CAT_SUPERGRAFX, CAT_CART, CAT_DISC, CAT_32X, CAT_32X_DISC, CAT_MODEL1, CAT_MODEL2,
+    CAT_MODEL3, CAT_SYSTEM32, CAT_PRO1000, CAT_SEGA, CAT_NINTENDO, CAT_ARCADE,
 #elif defined(STATION_MD)
     CAT_ALL, CAT_RECENT, CAT_FAVORITES, CAT_USA, CAT_EUROPE, CAT_JAPAN, CAT_CART, CAT_DISC, CAT_32X, CAT_32X_DISC,
     CAT_MULTI_DISC, CAT_MULTIPLAYER, CAT_SUPERGRAFX, CAT_MODEL1, CAT_MODEL2, CAT_MODEL3, CAT_SYSTEM32, CAT_PRO1000,
-    CAT_SEGA, CAT_NINTENDO, CAT_ARCADE,
+    CAT_SEGA, CAT_NINTENDO, CAT_ARCADE, CAT_NAOMI, CAT_NAOMI2, CAT_ATOMISWAVE,
 #elif defined(STATION_STEREO)
     CAT_ALL, CAT_RECENT, CAT_FAVORITES, CAT_SEGA, CAT_NINTENDO, CAT_ARCADE, CAT_USA, CAT_EUROPE, CAT_JAPAN,
     CAT_MULTI_DISC, CAT_MULTIPLAYER, CAT_SUPERGRAFX, CAT_CART, CAT_DISC, CAT_32X, CAT_32X_DISC, CAT_MODEL1, CAT_MODEL2,
-    CAT_MODEL3, CAT_SYSTEM32, CAT_PRO1000,
+    CAT_MODEL3, CAT_SYSTEM32, CAT_PRO1000, CAT_NAOMI, CAT_NAOMI2, CAT_ATOMISWAVE,
 #else
     CAT_ALL, CAT_RECENT, CAT_FAVORITES, CAT_MULTI_DISC, CAT_USA, CAT_EUROPE, CAT_JAPAN, CAT_MULTIPLAYER,
     CAT_SUPERGRAFX, CAT_CART, CAT_DISC, CAT_32X, CAT_32X_DISC, CAT_MODEL1, CAT_MODEL2, CAT_MODEL3, CAT_SYSTEM32,
-    CAT_PRO1000, CAT_SEGA, CAT_NINTENDO, CAT_ARCADE,
+    CAT_PRO1000, CAT_SEGA, CAT_NINTENDO, CAT_ARCADE, CAT_NAOMI, CAT_NAOMI2, CAT_ATOMISWAVE,
 #endif
 };
 static const char *const SORT_NAMES[SORT_COUNT] = {"Title", "Recently played", "Most played",
@@ -428,6 +432,13 @@ static bool in_category(const Game *g, int category)
     case CAT_ARCADE: return stereo_case_kind(g) == 5;
 #else
     case CAT_SEGA: case CAT_NINTENDO: case CAT_ARCADE: return false;
+#endif
+#if defined(STATION_NAOMI)
+    case CAT_NAOMI: return !strcmp(g->board, "Naomi");
+    case CAT_NAOMI2: return !strcmp(g->board, "Naomi 2");
+    case CAT_ATOMISWAVE: return !strcmp(g->board, "Atomiswave");
+#else
+    case CAT_NAOMI: case CAT_NAOMI2: case CAT_ATOMISWAVE: return false;
 #endif
     default: return true;
     }
@@ -4256,6 +4267,9 @@ void shelf_screen(uint32_t pressed)
         draw_rrect(x + 32, y + 56, fmaxf(12.0f, (w - 64) * fminf(S.quit_hold / QUIT_HOLD, 1.0f)), 12, 6, TH_DANGER);
     }
 #if defined(STATION_ARCADE_SHELF)
+#if !defined(STATION_ARCADE_SYSTEMS)
+#define STATION_ARCADE_SYSTEMS "Sega Model 1, Model 2, Model 3 and System 32" /* (the profile's, under the logo) */
+#endif
     /* once, as the app opens: the name in the theme's colours over its background, fading out onto the shelf */
     {
         static float splash = SPLASH_TIME;
@@ -4307,7 +4321,7 @@ void shelf_screen(uint32_t pressed)
                 const float top = plat_height() * 0.5f - h * 0.5f - 40.0f + 12.0f * rise;
                 plat_draw_texture(logo, CENTER_X - w * 0.5f, top, w, h, argb_alpha(0xffffffffu, a), true);
                 text_draw(CENTER_X, top + h + 28, 26, FONT_REGULAR, argb_alpha(TH_TEXT_DIM, a), ALIGN_CENTER,
-                          tr("Sega Model 1, Model 2, Model 3 and System 32"));
+                          tr(STATION_ARCADE_SYSTEMS));
             }
             else
             {
@@ -4315,7 +4329,7 @@ void shelf_screen(uint32_t pressed)
                 text_draw(CENTER_X, cy, 96, FONT_BOLD, argb_alpha(TH_TEXT, a), ALIGN_CENTER, SwanStationPS5_TITLE);
                 draw_rrect(CENTER_X - 90, cy + 128, 180, 6, 3, argb_alpha(TH_FOCUS, a));
                 text_draw(CENTER_X, cy + 156, 26, FONT_REGULAR, argb_alpha(TH_TEXT_DIM, a), ALIGN_CENTER,
-                          tr("Sega Model 1, Model 2, Model 3 and System 32"));
+                          tr(STATION_ARCADE_SYSTEMS));
             }
             splash -= fminf(app.dt, 0.05f); /* (a long first frame doesn't skip it) */
         }

@@ -69,7 +69,11 @@ void config_defaults(Settings *s)
     s->notice_time = 1;
     s->game_help = 2;
     s->video_out = 2; /* Automatic: 120 Hz when the screen has it */
+#if defined(STATION_NAOMI)
+    s->quick_resume = false; /* NaomiStation: off at first, as a state is 40 to 80 MB and quitting waited for it */
+#else
     s->quick_resume = true;
+#endif
     s->update_check = true;
 #if defined(SwanStationPS5_STATION)
     snprintf(s->usb_folder, sizeof(s->usb_folder), STATION_USB_FOLDER); /* /mnt/ext0/saturn, /mnt/usb0/saturn... */
