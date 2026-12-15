@@ -78,11 +78,22 @@ def main():
         out.append((g["name"], parent, title, version, info.get("maker", ""), info.get("year", 0), system, media))
     # a clone's title is its parent's, so the shelf shows one game
     by_name = {o[0]: o for o in out}
-    rows = []
+    fixed = []
     for name, parent, title, version, maker, year, system, media in sorted(out):
         if parent in by_name and by_name[parent][2] != title:
             version = ", ".join(v for v in (title if title != by_name[parent][2] else "", version) if v)
             title = by_name[parent][2]
+        fixed.append((name, parent, title, version, maker, year, system, media))
+    # the versions of one game are one game on the shelf: every set with its title shares the key of the title's first
+    # parent set (MAME keeps some versions as parents of their own: f355 and f355twin, vtennis and vtennisg)
+    key_of = {}
+    for name, parent, title, *_ in sorted(fixed, key=lambda r: (r[1] != "", r[0])):
+        key_of.setdefault(title, parent or name)
+    rows = []
+    for name, parent, title, version, maker, year, system, media in fixed:
+        key = key_of[title]
+        if key != (parent or name):
+            parent = key  # (another parent set of the same game: its key)
         rows.append(f"    {{{c_quote(name)}, {c_quote(parent)}, {c_quote(title)}, {c_quote(version)}, {c_quote(maker)}, "
                     f"{year}, {c_quote(system)}, {c_quote(media)}}},")
     sys.stdout.write("/* NaomiStation's game list, made by tools/make-naomi-games.py from Flycast's naomi_roms.cpp and\n"
