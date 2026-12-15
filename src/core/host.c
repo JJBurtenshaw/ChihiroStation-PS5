@@ -761,6 +761,9 @@ static bool options_dirty;
 static const Paths *host_paths;
 /* The game being loaded, for the HD texture pack check. */
 static char loading_path[SwanStationPS5_PATH_MAX];
+#if defined(STATION_NAOMI)
+static bool naomi_turntables; /* Crackin' DJ: its two turntables on the two sticks (RETRO_DEVICE_MOUSE) */
+#endif
 static bool sbi_missing; /* the core refused the disc: a libcrypt game with no SBI file */
 extern const Paths *app_paths(void);
 static PadState pad_state[SwanStationPS5_MAX_PADS];
@@ -3340,6 +3343,22 @@ static int16_t RETRO_CALLCONV input_state_cb(unsigned port, unsigned device, uns
         }
         return 0;
     case RETRO_DEVICE_MOUSE:
+#if defined(STATION_NAOMI)
+        /* Flycast reads a Naomi game's rotary encoders (trackballs, dials, Crackin' DJ's turntables) as the mouse's
+         * motion: the sticks turn them, as far each frame as they are pushed. Crackin' DJ: the left turntable on the
+         * left stick, the right one on the right stick, both by pushing up or down; the others: the left stick's X
+         * and Y. */
+        if (id == RETRO_DEVICE_ID_MOUSE_X || id == RETRO_DEVICE_ID_MOUSE_Y)
+        {
+            int16_t axis;
+            if (naomi_turntables)
+                axis = id == RETRO_DEVICE_ID_MOUSE_X ? (int16_t)-p->ly : p->ry;
+            else
+                axis = id == RETRO_DEVICE_ID_MOUSE_X ? p->lx : p->ly;
+            const int dead = 4000, v = axis > dead ? axis - dead : axis < -dead ? axis + dead : 0;
+            return (int16_t)((id == RETRO_DEVICE_ID_MOUSE_X ? p->mouse_dx : p->mouse_dy) + v / 640);
+        }
+#endif
         switch (id)
         {
         case RETRO_DEVICE_ID_MOUSE_X: return p->mouse_dx;
@@ -3822,6 +3841,12 @@ bool host_load(const char *game_path, const char *serial, const Paths *paths, co
     bios_unzip(paths->bios); /* a BIOS zip added since: the core (Ymir looks itself) finds its files */
 #endif
     str_copy(loading_path, sizeof(loading_path), game_path);
+#if defined(STATION_NAOMI)
+    {
+        const char *slash = strrchr(game_path ? game_path : "", '/');
+        naomi_turntables = !strncasecmp(slash ? slash + 1 : (game_path ? game_path : ""), "crackndj", 8);
+    }
+#endif
     /* (NaomiStation: Flycast reads MAME's sets from the zips themselves, its parent's and the BIOS's too: never
      * unpacked) */
 #if defined(STATION_ROM_EXTENSIONS) && !defined(STATION_NAOMI)
