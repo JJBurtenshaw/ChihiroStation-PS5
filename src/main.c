@@ -4173,6 +4173,9 @@ static void game_screen(PadState *pads)
     /* The touchpad is also the shortcuts' key, so Select waits this long to be sure no shortcut
      * follows; after it, holding the touchpad holds Select until a shortcut is used. */
     const uint64_t select_hold_us = 0, tap_us = 150000;
+#if defined(STATION_NAOMI)
+    (void)select_hold_us, (void)tap_us;
+#endif
     for (int i = 0; i < SwanStationPS5_MAX_PADS; ++i)
     {
         if (touch_of[i])
@@ -4184,8 +4187,13 @@ static void game_screen(PadState *pads)
         {
             /* a quick tap: Select for ~100 ms, long enough for every game to see it (a longer
              * touch has been held as Select while it lasted, below) */
+#if defined(STATION_NAOMI)
+            if (touch_since[i] && !touch_used[i] && t_now - touch_since[i] < 1000000)
+                select_frames[i] = 6; /* NaomiStation: a press of any length, let go with no shortcut used: a coin */
+#else
             if (touch_since[i] && !touch_used[i] && t_now - touch_since[i] <= tap_us)
                 select_frames[i] = 6;
+#endif
             touch_since[i] = 0;
             touch_used[i] = false;
         }
@@ -4221,10 +4229,39 @@ static void game_screen(PadState *pads)
         if (i == 0 && touch) /* the combo buttons go to SwanStationPS5, not the game */
             pads[i].buttons &= ~(chord ? combo_keys & ~BIT(BTN_R1) : combo_keys);
         pads[i].buttons = map_buttons(pads[i].buttons & ~BIT(BTN_MENU));
+#if defined(STATION_NAOMI)
+        /* NaomiStation: Select is the coin, put in by a press of the touchpad alone (as it is let go, below), never
+         * while it is held for a shortcut; L3 and R3 held with it are the menu's, not the cabinet's Test and Service.
+         * Test is the D-pad's up held for 2 seconds (a moment of L3, Flycast's Test) */
+        if (touch_of[i])
+            pads[i].buttons &= ~(BIT(BTN_L3) | BIT(BTN_R3));
+        pads[i].buttons &= ~BIT(BTN_L3);
+        {
+            static uint64_t up_since[SwanStationPS5_MAX_PADS];
+            static bool up_fired[SwanStationPS5_MAX_PADS];
+            static int test_frames[SwanStationPS5_MAX_PADS];
+            if (!(pads[i].buttons & BIT(BTN_UP)))
+                up_since[i] = 0, up_fired[i] = false;
+            else if (!up_since[i])
+                up_since[i] = t_now;
+            else if (!up_fired[i] && t_now - up_since[i] >= 2000000)
+            {
+                up_fired[i] = true;
+                test_frames[i] = 6;
+                SwanStationPS5_log("naomi: up held 2 s on pad %d: Test", i + 1);
+            }
+            if (test_frames[i] > 0)
+            {
+                pads[i].buttons |= BIT(BTN_L3);
+                --test_frames[i];
+            }
+        }
+#else
         if (chord_of[i])
             pads[i].buttons |= BIT(BTN_SELECT);
         if (touch_of[i] && !touch_used[i] && t_now - touch_since[i] >= select_hold_us)
             pads[i].buttons |= BIT(BTN_SELECT);
+#endif
         if (select_frames[i] > 0)
         {
             pads[i].buttons |= BIT(BTN_SELECT);

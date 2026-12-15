@@ -763,8 +763,8 @@ void menu_screen(uint32_t pressed)
 #else
         shelf_folder_tag(g, folder, sizeof(folder));
 #endif
-#if defined(STATION_EMBEDDED)
-        const char *tags[2] = {g->board, folder}; /* its arcade board, as on the shelf */
+#if defined(STATION_ARCADE_SHELF)
+        const char *tags[2] = {g->board, folder[0] ? folder : g->media}; /* its board, as on the shelf; NaomiStation: its media */
 #else
         const char *tags[2] = {g->serial[0] ? g->serial : STATION_NO_SERIAL_TAG, folder};
 #endif

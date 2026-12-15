@@ -1,0 +1,32 @@
+/*
+ * The arcade shelf (STATION_ARCADE_SHELF): Supermodel's shelf and NaomiStation. A game is a ROM set; what is known of it comes
+ * from a game list, by its file's name: the host's inside another app (embed_game_info, STATION_EMBEDDED), else the
+ * app's own (NaomiStation: src/core/naomi_games.c). The sets of one game (its releases and revisions) share `set`: one
+ * game on the shelf, its sets offered as it starts.
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+#ifndef STATION_ARCADE_H
+#define STATION_ARCADE_H
+
+#include <stdbool.h>
+
+typedef struct
+{
+    char title[96];    /* the game's name, without its version */
+    char set[96];      /* the same for each of the game's sets */
+    char version[96];  /* this set's ("Japan, Revision A"), "" for none */
+    char maker[48];
+    int year;          /* 0 unknown */
+    int rank;          /* the order of the game's sets: 0 its main (parent) set */
+    char board[32];    /* its arcade board or system ("Model 3 Step 2.1", "Naomi 2", "Atomiswave") */
+    char media[16];    /* what the game came on ("Cartridge", "GD-ROM"), "" when the board says it */
+    char about[240];   /* a line about the game, for Details ("" for none) */
+    char controls[48]; /* its cabinet's controls, English, a %d the number of buttons ("Joystick, %d buttons") */
+    int buttons;
+    bool non_game;     /* not a game to play: a firmware or setup disc, a satellite unit (Settings > Library > Hide non-games) */
+} ArcadeGame;
+
+/* What the game list knows of the game at path (or of a file name); false when it isn't a game it knows. */
+bool arcade_game_info(const char *path, ArcadeGame *out);
+
+#endif

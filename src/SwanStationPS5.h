@@ -49,6 +49,8 @@
 #include "profiles/vb.h"
 #elif defined(STATION_SYSTEM_STEREO)
 #include "profiles/stereo.h"
+#elif defined(STATION_SYSTEM_NAOMI)
+#include "profiles/naomi.h"
 #elif defined(STATION_SYSTEM_ODIN)
 #include "profiles/odin.h"
 /* NEW-STATION: tools/new-station.py adds a new system's profile here */

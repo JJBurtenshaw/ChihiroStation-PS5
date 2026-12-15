@@ -773,7 +773,7 @@ static bool named_image(const char *dir, const char *name, char *out, size_t siz
 }
 
 #if defined(STATION_ARCADE_SHELF)
-#include "embed.h"
+#include "arcade.h"
 /* Supermodel's shelf: flyers saved from The Arcade Flyer Archive, named "<title>-<flyer id>-<page>.jpg" as it names
  * them ("out-run-2-05741-01.jpg"), matched by the game's title made the same way. Each folder is listed once. */
 typedef struct
@@ -973,8 +973,8 @@ static void flyers_forget(void)
 
 __attribute__((unused)) static bool flyer_of_game(const char *base, const char *file_name, char *out, size_t size)
 {
-    EmbedGame info;
-    if (!file_name || !file_name[0] || !embed_game_info(file_name, &info))
+    ArcadeGame info;
+    if (!file_name || !file_name[0] || !arcade_game_info(file_name, &info))
         return false;
     char slugs[2][96];
     flyer_slug(info.title, slugs[0], sizeof(slugs[0]));
@@ -999,8 +999,8 @@ __attribute__((unused)) static bool flyer_of_game(const char *base, const char *
 /* every flyer that fits the game (each page, each variant) for the picker: the best first */
 static int flyers_of_game_all(const char *base, const char *file_name, char (*out)[SwanStationPS5_PATH_MAX], int max)
 {
-    EmbedGame info;
-    if (max <= 0 || !file_name || !file_name[0] || !embed_game_info(file_name, &info))
+    ArcadeGame info;
+    if (max <= 0 || !file_name || !file_name[0] || !arcade_game_info(file_name, &info))
         return 0;
     char slugs[2][96];
     flyer_slug(info.title, slugs[0], sizeof(slugs[0]));
@@ -2197,7 +2197,7 @@ int covers_clear_local(void)
     if (SDL_AtomicGet(&fetch_all_running))
         return -1;
     /* the downloaded covers (by serial, by name, looked at in the picker) and the copies of scraped art */
-#if defined(STATION_EMBEDDED)
+#if defined(STATION_ARCADE_SHELF)
     /* Supermodel's shelf: the covers picked by hand too */
     static const char *const covers_dirs[] = {"default", "3d", "boxart", "online", "custom"};
 #else

@@ -392,7 +392,11 @@ static const Row LIBRARY[] = {
      APPLY_NOW, SP_STATS, true, NO_FIELD, NULL, 0, 0},
     {NULL, "Memory cards", "Every game's memory card: see the saves, export a card, import one.", K_ACTION,
      APPLY_NOW, SP_MEMCARDS, true, NO_FIELD, NULL, 0, 0},
-#if !defined(STATION_EMBEDDED) /* inside Supermodel: arcade games, none tagged (Unl) */
+#if defined(STATION_NAOMI)
+    {NULL, "Hide non-games",
+     "Sets that aren't games to play: firmware and update discs, setup and test utilities, the satellite units of linked cabinets. On hides them (from every category and from search). Nothing is deleted.",
+     K_TOGGLE, APPLY_NOW, SP_NONE, true, BOOL_FIELD(hide_unlicensed), SHOWN_HIDDEN, 2, 0},
+#elif !defined(STATION_EMBEDDED) /* inside Supermodel: arcade games, none tagged (Unl) */
     {NULL, "Hide unlicensed games",
 #if defined(STATION_PCE) /* TurboStation: a name without a region is a homebrew or unlicensed release too (coverflow.c) */
      "Games released without the console maker's licence, tagged (Unl) in their file names, or from an unlicensed publisher named there ((Aetherbyte), (Games Express), (cabbage)), or with no region in their file names (no (USA), (Japan)...): On hides them all (from every category and from search). Nothing is deleted.",

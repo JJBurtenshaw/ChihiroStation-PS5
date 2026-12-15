@@ -656,6 +656,34 @@ static const StereoGame *stereo_game_for(const char *path)
     return NULL;
 }
 
+#elif defined(STATION_NAOMI)
+/* NaomiStation: Flycast, the Naomi / Naomi 2 / Atomiswave (and Dreamcast) emulator (tools/build-flycast.sh,
+ * tools/flycast-ps5.patch), its libretro core renamed fc_retro_*. It draws through Vulkan, as SwanStation does: it asks
+ * for a context (SET_HW_RENDER), makes its device through the negotiation interface and hands over a finished image
+ * each frame (set_image). */
+void fc_retro_set_environment(retro_environment_t);
+void fc_retro_set_video_refresh(retro_video_refresh_t);
+void fc_retro_set_audio_sample(retro_audio_sample_t);
+void fc_retro_set_audio_sample_batch(retro_audio_sample_batch_t);
+void fc_retro_set_input_poll(retro_input_poll_t);
+void fc_retro_set_input_state(retro_input_state_t);
+void fc_retro_init(void);
+void fc_retro_deinit(void);
+bool fc_retro_load_game(const struct retro_game_info *);
+void fc_retro_unload_game(void);
+void fc_retro_get_system_av_info(struct retro_system_av_info *);
+void fc_retro_set_controller_port_device(unsigned, unsigned);
+void fc_retro_run(void);
+void fc_retro_reset(void);
+size_t fc_retro_serialize_size(void);
+bool fc_retro_serialize(void *, size_t);
+bool fc_retro_unserialize(const void *, size_t);
+void *fc_retro_get_memory_data(unsigned);
+size_t fc_retro_get_memory_size(unsigned);
+void fc_retro_cheat_reset(void);
+void fc_retro_cheat_set(unsigned, bool, const char *);
+static const CoreApi FLYCAST = CORE_API("Flycast", fc_);
+#define APP_CORE (&FLYCAST)
 #elif defined(STATION_TEST_CORE)
 /* StubStation, and a new system until its emulator is in: the built-in test core (src/core/stub_core.c),
  * stub_retro_*. The emulator takes its place:
@@ -2124,6 +2152,21 @@ static void snes_prepare_firmware(void)
 }
 #endif
 
+#if defined(STATION_NAOMI)
+/* NaomiStation: Flycast's options (shell/libretro/libretro_core_options.h, "reicast_" for its libretro history); the
+ * rest stay its defaults. The cabinet's Test and Service buttons on L3 and R3 (Flycast's own places for them), a coin
+ * on a tap of the touchpad (Select), Start on Options. Drawn at 1440x1080, a 1080p screen's height (a vertical game
+ * turned upright is 1080 high too). */
+static void apply_naomi_options(const Settings *s)
+{
+    (void)s;
+    set_option("reicast_allow_service_buttons", "enabled");
+    set_option("reicast_internal_resolution", "1440x1080");
+    set_option("reicast_threaded_rendering", "enabled");
+    set_option("reicast_boot_to_bios", "disabled");
+}
+#endif
+
 static void apply_settings_to_options(const Settings *s)
 {
 #if defined(SwanStationPS5_CORE_YMIR)
@@ -2160,6 +2203,12 @@ static void apply_settings_to_options(const Settings *s)
     if (core == &GEARSYSTEM || core == &MESEN || STEREO_MAME)
     {
         apply_stereo_options(s);
+        return;
+    }
+#elif defined(STATION_NAOMI)
+    if (core == &FLYCAST)
+    {
+        apply_naomi_options(s);
         return;
     }
 #endif
@@ -2737,9 +2786,11 @@ static bool RETRO_CALLCONV environment(unsigned cmd, void *data)
     case RETRO_ENVIRONMENT_SET_HW_RENDER:
     {
         struct retro_hw_render_callback *cb = data;
-        /* SwanStation; OdinStation's core for the Hikaru, whose renderer is Odin's Vulkan one */
+        /* SwanStation; OdinStation's core for the Hikaru, whose renderer is Odin's Vulkan one; NaomiStation's Flycast */
 #if defined(STATION_ODIN)
         const bool renders = core == &SWANSTATION || core == &ODIN;
+#elif defined(STATION_NAOMI)
+        const bool renders = core == &SWANSTATION || core == &FLYCAST;
 #else
         const bool renders = core == &SWANSTATION;
 #endif
@@ -3642,7 +3693,8 @@ static bool zip_ext_is_rom(const char *ext)
     return false;
 }
 
-static bool zip_game_unpack(const char *zip, char *out, size_t out_size, char *error, size_t error_size)
+/* (NaomiStation: unused, Flycast opens the zip itself) */
+__attribute__((unused)) static bool zip_game_unpack(const char *zip, char *out, size_t out_size, char *error, size_t error_size)
 {
     struct stat st;
     void *data = NULL;
@@ -3766,7 +3818,9 @@ bool host_load(const char *game_path, const char *serial, const Paths *paths, co
     bios_unzip(paths->bios); /* a BIOS zip added since: the core (Ymir looks itself) finds its files */
 #endif
     str_copy(loading_path, sizeof(loading_path), game_path);
-#if defined(STATION_ROM_EXTENSIONS)
+    /* (NaomiStation: Flycast reads MAME's sets from the zips themselves, its parent's and the BIOS's too: never
+     * unpacked) */
+#if defined(STATION_ROM_EXTENSIONS) && !defined(STATION_NAOMI)
     static char unzipped[SwanStationPS5_PATH_MAX];
 #if defined(STATION_STEREO)
     if (!str_icmp(path_ext(game_path), "zip") && !stereo_arcade(game_path))

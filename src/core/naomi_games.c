@@ -1,0 +1,49 @@
+/*
+ * NaomiStation's game list: every Naomi, Naomi 2 and Atomiswave game Flycast runs, by its MAME set name (the zip's
+ * name), with its title, maker, year, system and media (naomi_games.inc, made by tools/make-naomi-games.py).
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+#include "../SwanStationPS5.h"
+#if defined(STATION_NAOMI)
+#include "../arcade.h"
+
+#include <string.h>
+#include <strings.h>
+
+static const struct
+{
+    const char *name, *parent, *title, *version, *maker;
+    int year;
+    const char *system, *media;
+    int non_game;
+} GAMES[] = {
+#include "naomi_games.inc"
+};
+
+bool arcade_game_info(const char *path, ArcadeGame *out)
+{
+    if (!path || !out)
+        return false;
+    /* the set: the file's name without its folder and extension (ikaruga.zip, ikaruga.7z) */
+    const char *slash = strrchr(path, '/');
+    const char *name = slash ? slash + 1 : path;
+    const char *dot = strrchr(name, '.');
+    const size_t n = dot ? (size_t)(dot - name) : strlen(name);
+    for (size_t i = 0; i < sizeof(GAMES) / sizeof(GAMES[0]); ++i)
+        if (strlen(GAMES[i].name) == n && !strncasecmp(GAMES[i].name, name, n))
+        {
+            memset(out, 0, sizeof(*out));
+            str_copy(out->title, sizeof(out->title), GAMES[i].title);
+            str_copy(out->set, sizeof(out->set), GAMES[i].parent[0] ? GAMES[i].parent : GAMES[i].name);
+            str_copy(out->version, sizeof(out->version), GAMES[i].version);
+            str_copy(out->maker, sizeof(out->maker), GAMES[i].maker);
+            out->year = GAMES[i].year;
+            out->rank = GAMES[i].parent[0] ? 1 : 0;
+            str_copy(out->board, sizeof(out->board), GAMES[i].system);
+            str_copy(out->media, sizeof(out->media), GAMES[i].media);
+            out->non_game = GAMES[i].non_game != 0;
+            return true;
+        }
+    return false;
+}
+#endif
