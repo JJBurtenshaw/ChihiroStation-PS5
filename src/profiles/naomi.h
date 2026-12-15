@@ -33,8 +33,8 @@
 #define STATION_NO_CHD 1               /* the core shares no libchdr (src/ra/chd_reader.c: no .chd hashes) */
 #define STATION_NO_BIOS 1              /* no BIOS to describe (src/main.c, app_describe_bios): naomi.zip, naomi2.zip and
                                         * awbios.zip go in the BIOS folder (Flycast finds them there, tools/flycast-ps5.patch) */
-#define STATION_VR_UI 1                /* the PS VR2 settings (Settings > PS VR2, the first start's PS VR2 page), without
-                                        * the headset code (STATION_VR: RedStation's): kept for when a system has it */
+/* #define STATION_VR_UI 1 */          /* no PS VR2 settings (Settings > PS VR2, the first start's PS VR2 page):
+                                        * NaomiStation has no headset code */
 
 /* Its settings rows (src/ui/) and its credits (Settings > About) */
 #define STATION_SETTINGS_INC "settings_naomi.inc"
