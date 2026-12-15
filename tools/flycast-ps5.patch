@@ -1,10 +1,10 @@
 diff --git a/.naomistation-stamp b/.naomistation-stamp
 new file mode 100644
-index 0000000..6871a9e
+index 0000000..01250d0
 --- /dev/null
 +++ b/.naomistation-stamp
 @@ -0,0 +1 @@
-+3ca6089 9141b826 a219c1d03f5d1363
++3ca6089 9141b826 45477e2836b47cf7
 diff --git a/CMakeLists.txt b/CMakeLists.txt
 index 0115233..14c8371 100644
 --- a/CMakeLists.txt
@@ -373,10 +373,21 @@ index e618087..9891077 100644
  #define PAGE_SIZE 4096
  #endif
 diff --git a/shell/libretro/libretro.cpp b/shell/libretro/libretro.cpp
-index 1117ca1..2b6e81b 100644
+index 1117ca1..4e77353 100644
 --- a/shell/libretro/libretro.cpp
 +++ b/shell/libretro/libretro.cpp
-@@ -743,6 +743,15 @@ static void setGameGeometry(retro_game_geometry& geometry)
+@@ -437,7 +437,9 @@ void retro_deinit()
+ 	}
+ 	os_UninstallFaultHandler();
+ 	
+-#if defined(__APPLE__) || (defined(__GNUC__) && defined(__linux__) && !defined(__ANDROID__))
++#if defined(__APPLE__) || (defined(__GNUC__) && defined(__linux__) && !defined(__ANDROID__)) || defined(__PROSPERO__)
++	// PS5: the emulator stays set up (as on Linux), so the next retro_init finds it ready: emu.term() would leave it
++	// Terminated, and the next game's retro_init would stop at init's verify(state == Init)
+ 	addrspace::release();
+ #else
+ 	emu.term();
+@@ -743,6 +745,15 @@ static void setGameGeometry(retro_game_geometry& geometry)
  	// Avoid gigantic window size at startup
  	geometry.base_width = 640;
  	geometry.base_height = 480;
@@ -392,7 +403,7 @@ index 1117ca1..2b6e81b 100644
  }
  
  bool setAVInfo(retro_system_av_info& avinfo)
-@@ -1344,6 +1353,11 @@ void retro_run()
+@@ -1344,6 +1355,11 @@ void retro_run()
  		environ_cb(RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO, &avinfo);
  	}
  
@@ -404,7 +415,7 @@ index 1117ca1..2b6e81b 100644
  	video_cb(is_dupe ? 0 : RETRO_HW_FRAME_BUFFER_VALID, framebufferWidth, framebufferHeight, 0);
  
  	if (!config::ThreadedRendering || config::LimitFPS)
-@@ -1378,7 +1392,9 @@ void retro_reset()
+@@ -1378,7 +1394,9 @@ void retro_reset()
  	loadGame();
  	if (rotate_game)
  		config::Widescreen.override(false);
@@ -414,7 +425,7 @@ index 1117ca1..2b6e81b 100644
  
  	retro_game_geometry geometry;
  	setGameGeometry(geometry);
-@@ -2424,7 +2440,14 @@ bool retro_load_game(const struct retro_game_info *game)
+@@ -2424,7 +2442,14 @@ bool retro_load_game(const struct retro_game_info *game)
  	rotate_game = config::Rotate90;
  	if (rotate_game)
  		config::Widescreen.override(false);
