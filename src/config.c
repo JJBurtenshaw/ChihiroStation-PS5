@@ -367,7 +367,7 @@ static bool config_apply(Settings *s, const char *path)
         else if (strcmp(key, "install_to_ext") == 0)
             s->install_to_ext = as_bool(value);
         else if (strcmp(key, "restart_after_game") == 0)
-            s->restart_after_game = as_bool(value);
+            s->restart_after_game = false; /* no longer offered: no app needs it (one turned on before is let go) */
         else if (strcmp(key, "jewel_cases") == 0)
             s->jewel_cases = as_bool(value);
         else if (strcmp(key, "case_style") == 0)
