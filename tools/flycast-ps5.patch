@@ -1,10 +1,10 @@
 diff --git a/.naomistation-stamp b/.naomistation-stamp
 new file mode 100644
-index 0000000..35d64d5
+index 0000000..6871a9e
 --- /dev/null
 +++ b/.naomistation-stamp
 @@ -0,0 +1 @@
-+3ca6089 9141b826 2ef39d7734d629d5
++3ca6089 9141b826 a219c1d03f5d1363
 diff --git a/CMakeLists.txt b/CMakeLists.txt
 index 0115233..14c8371 100644
 --- a/CMakeLists.txt
@@ -29,6 +29,42 @@ index 0115233..14c8371 100644
  	if(NINTENDO_SWITCH)
  		add_subdirectory(shell/switch)
  	endif()
+diff --git a/core/hw/naomi/gdcartridge.cpp b/core/hw/naomi/gdcartridge.cpp
+index f895ad6..d2f2243 100644
+--- a/core/hw/naomi/gdcartridge.cpp
++++ b/core/hw/naomi/gdcartridge.cpp
+@@ -522,6 +522,31 @@ void GDCartridge::device_start(LoadProgress *progress, std::vector<u8> *digest)
+ 					WARN_LOG(NAOMI, "Opening parent chd failed: %s", e.what());
+ 				}
+ 			}
++			if (gdrom == nullptr)
++			{
++				// NaomiStation: MAME's own layout, the CHDs in a chds folder beside the roms folder
++				// (mame/roms/ikaruga.zip, mame/chds/ikaruga/gdl-0010.chd); the parent set's folder too
++				std::string mame(parent);
++				while (!mame.empty() && (mame.back() == '/' || mame.back() == '\\'))
++					mame.pop_back();
++				const size_t cut = mame.find_last_of("/\\");
++				if (cut != std::string::npos)
++				{
++					mame = mame.substr(0, cut + 1) + "chds/";
++					const std::string sets[] = { get_file_basename(settings.content.fileName),
++							gdrom_parent_name != nullptr ? std::string(gdrom_parent_name) : std::string() };
++					for (const std::string& set : sets)
++					{
++						if (set.empty() || gdrom != nullptr)
++							continue;
++						try {
++							gdrom = std::unique_ptr<Disc>(OpenDisc(mame + set + "/" + gdrom_name + ".chd", digest));
++						} catch (const FlycastException& e) {
++							WARN_LOG(NAOMI, "Opening chd in MAME's chds folder failed: %s", e.what());
++						}
++					}
++				}
++			}
+ 			if (gdrom == nullptr)
+ 				throw NaomiCartException(strprintf(i18n::T("Naomi GDROM: Cannot open %s.chd"), gdrom_path.c_str()));
+ 		}
 diff --git a/core/linux/common.cpp b/core/linux/common.cpp
 index 9e20784..a69ff1b 100644
 --- a/core/linux/common.cpp

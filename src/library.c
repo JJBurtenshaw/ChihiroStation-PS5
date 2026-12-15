@@ -1473,6 +1473,15 @@ static void scan_root(Library *lib, const char *root)
     {
         if (skip[i])
             continue;
+#if defined(STATION_NAOMI)
+        {
+            /* a whole MAME ROMs folder: only the sets on Naomi's list are games (the others not even looked at) */
+            ArcadeGame set;
+            const char *ext = path_ext(entries[i]);
+            if ((!str_icmp(ext, "zip") || !str_icmp(ext, "7z")) && !arcade_game_info(entries[i], &set))
+                continue;
+        }
+#endif
         char full[SwanStationPS5_PATH_MAX];
         path_join(full, sizeof(full), root, entries[i]);
         if (path_is_dir(full))
@@ -1482,8 +1491,12 @@ static void scan_root(Library *lib, const char *root)
                 continue; /* the arcade games' samples (MAME's, beside them: subroc3d.zip), not games */
 #endif
 #if defined(STATION_NAOMI)
-            if (naomi_chd_folder(root, entries[i]))
-                continue; /* a GD-ROM game's CHD, in the folder named as its zip (ikaruga/ beside ikaruga.zip) */
+            {
+                ArcadeGame set;
+                if (naomi_chd_folder(root, entries[i]) || arcade_game_info(entries[i], &set))
+                    continue; /* a GD-ROM game's CHD, in the folder named as its set (ikaruga/ beside ikaruga.zip,
+                               * or in MAME's chds folder) */
+            }
 #endif
             if (scan_game_folder(lib, full, entries[i]) && depth < 3)
             {
@@ -1589,8 +1602,8 @@ static void drop_same_path(Library *lib)
 
 #if defined(STATION_ARCADE)
 /* The arcade shelf: the game list names the games (Supermodel: the host's Games.xml titles; NaomiStation: its own,
- * src/core/naomi_games.c); inside another app a file it doesn't know as a game (a BIOS, a part of another set) is left
- * off the shelf, and in NaomiStation it stays, under its file's name. A game's sets (its regions and revisions) are one game on the
+ * src/core/naomi_games.c); a file it doesn't know as a game (a BIOS, a part of another set, another system's game in a
+ * whole MAME ROMs folder) is left off the shelf. A game's sets (its regions and revisions) are one game on the
  * shelf: its best set (the host's first, the console's before a share's), the others hidden and offered as it starts. */
 static void host_titles(Library *lib)
 {
@@ -1600,19 +1613,7 @@ static void host_titles(Library *lib)
         ArcadeGame info;
         memset(&info, 0, sizeof(info));
         if (!arcade_game_info(lib->games[i].path, &info))
-        {
-#if defined(STATION_EMBEDDED)
             continue;
-#else
-            if (kept != i)
-                lib->games[kept] = lib->games[i];
-            Game *g = &lib->games[kept++];
-            str_copy(g->set, sizeof(g->set), g->path);
-            g->set_rank = 0;
-            g->set_hidden = false;
-            continue;
-#endif
-        }
         if (kept != i)
             lib->games[kept] = lib->games[i];
         Game *g = &lib->games[kept];

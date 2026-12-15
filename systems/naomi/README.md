@@ -60,6 +60,12 @@ Each game stands as its title screen, as on Supermodel's shelf: Skraper's `media
 games (or `media/screenshot/`), or a picture picked in Details with Square. With none, it gets a poster with its name,
 maker and year.
 
+### A whole MAME ROMs folder
+
+NaomiStation can use MAME's own folders as they are: add two NFS shares, the ROMs folder and the CHDs folder beside it
+(`nfs://nas/games/mame/roms` and `nfs://nas/games/mame/chds`). The shelf shows only the Naomi, Naomi 2 and Atomiswave
+sets (and finds the BIOS sets among them), and a GD-ROM game's disc is looked for in `chds/<set>/` too.
+
 ## Getting started
 
 1. **Build it** (see *Building from source*), or take the release zip: it has the `PPSA98661` folder.
