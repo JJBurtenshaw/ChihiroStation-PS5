@@ -1,10 +1,10 @@
 diff --git a/.naomistation-stamp b/.naomistation-stamp
 new file mode 100644
-index 0000000..9745287
+index 0000000..35d64d5
 --- /dev/null
 +++ b/.naomistation-stamp
 @@ -0,0 +1 @@
-+3ca6089 9141b826 5238119b7814c15a
++3ca6089 9141b826 2ef39d7734d629d5
 diff --git a/CMakeLists.txt b/CMakeLists.txt
 index 0115233..14c8371 100644
 --- a/CMakeLists.txt
@@ -394,19 +394,33 @@ index 1117ca1..2b6e81b 100644
  	setRotation();
  
 diff --git a/shell/libretro/oslib.cpp b/shell/libretro/oslib.cpp
-index 87c41a8..03db832 100644
+index 87c41a8..6148474 100644
 --- a/shell/libretro/oslib.cpp
 +++ b/shell/libretro/oslib.cpp
-@@ -124,7 +124,12 @@ std::string findNaomiBios(const std::string& name)
+@@ -124,7 +124,26 @@ std::string findNaomiBios(const std::string& name)
  		// File not found in system dir, try game dir instead
  		basepath = g_roms_dir + name;
  		if (!path_is_valid(basepath.c_str()))
 -			return "";
 +		{
-+			// NaomiStation: then the system folder itself (the app's BIOS folder, naomi.zip directly in it)
-+			basepath = std::string(retro_get_system_directory()) + PATH_DEFAULT_SLASH() + name;
-+			if (!path_is_valid(basepath.c_str()))
-+				return "";
++			// NaomiStation: then the system folder itself (the app's BIOS folder, naomi.zip directly in it), then
++			// a bios folder in the game's folder or beside it (games and BIOS on an NFS share)
++			std::string beside(g_roms_dir); // the game's folder without its last part (no "..": the NFS layer has none)
++			if (!beside.empty())
++				beside.pop_back();
++			beside = beside.substr(0, beside.find_last_of("/\\") + 1);
++			const std::string candidates[] = {
++				std::string(retro_get_system_directory()) + PATH_DEFAULT_SLASH() + name,
++				std::string(g_roms_dir) + "bios" + PATH_DEFAULT_SLASH() + name,
++				beside.empty() ? std::string() : beside + "bios" + PATH_DEFAULT_SLASH() + name,
++			};
++			basepath.clear();
++			for (const std::string& candidate : candidates)
++				if (!candidate.empty() && path_is_valid(candidate.c_str()))
++				{
++					basepath = candidate;
++					break;
++				}
 +		}
  	}
  	return basepath;

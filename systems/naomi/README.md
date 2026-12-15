@@ -33,11 +33,12 @@ Put them, still zipped, in `/data/NaomiStation/bios/`:
 | `naomi2.zip` | Naomi 2 games |
 | `awbios.zip` | Atomiswave games |
 
-A BIOS zip copied into `games/` by mistake is left off the shelf, but the BIOS must be in `bios/` for the game to start.
+They can also be on an NFS share with the games: in the games' folder, in a `bios` folder inside it, or in a `bios`
+folder beside it (`/naomi/games` and `/naomi/bios`, say). The shelf leaves BIOS zips out.
 
 ## Games
 
-Each game is its MAME zip in `/data/NaomiStation/games/`. A GD-ROM game also has its `.chd` disc, in a folder named
+Each game is its MAME zip in `/data/NaomiStation/games/` or on an NFS share (Settings > System). A GD-ROM game also has its `.chd` disc, in a folder named
 after the zip:
 
 ```text
