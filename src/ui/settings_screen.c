@@ -1123,8 +1123,8 @@ static void host_rows(Tab *tab)
 #endif
 
 #if defined(SwanStationPS5_STATION) && !defined(STATION_EMBEDDED)
-/* Every Station app: what is left of Graphics (Upscale, YmirStation's video rows) goes at the end of Display, and the
- * Graphics tab is taken out */
+/* Every Station app: what is left of Graphics (Upscale, YmirStation's video rows) goes into Display right after its
+ * Picture group, and the Graphics tab is taken out */
 static void station_graphics_into_display(void)
 {
     int display = -1, graphics = -1;
@@ -1143,8 +1143,20 @@ static void station_graphics_into_display(void)
         return;
     if (rows)
     {
-        int n = 0;
+        /* where the Picture group ends (the last one so named: the app's own rows come first under it too): the next
+         * row that starts a group, else the end */
+        int at = TABS[display].count, picture = -1;
         for (int i = 0; i < TABS[display].count; ++i)
+            if (TABS[display].rows[i].group && strcmp(TABS[display].rows[i].group, "Picture") == 0)
+                picture = i;
+        for (int i = picture + 1; picture >= 0 && i < TABS[display].count; ++i)
+            if (TABS[display].rows[i].group)
+            {
+                at = i;
+                break;
+            }
+        int n = 0;
+        for (int i = 0; i < at; ++i)
             rows[n++] = TABS[display].rows[i];
         for (int i = 0; i < extra; ++i)
         {
@@ -1153,6 +1165,8 @@ static void station_graphics_into_display(void)
                 rows[n].group = "Graphics";
             ++n;
         }
+        for (int i = at; i < TABS[display].count; ++i)
+            rows[n++] = TABS[display].rows[i];
         TABS[display].rows = rows;
         TABS[display].count = n;
     }
