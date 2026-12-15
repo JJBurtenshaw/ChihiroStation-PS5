@@ -464,6 +464,21 @@ static void menu_reset_confirmed(void)
 static void menu_reset_confirmed(void)
 {
     state_save_flush();
+#if defined(STATION_ODIN)
+    /* Odin's own way, its session started over: the board built again from its files (a Hikaru board reset in place,
+     * with the renderer kept, came back black: Virtual-On Force) */
+    if (app.game && app.game_index >= 0)
+    {
+        const int index = app.game_index;
+        const bool restart = app.global.restart_after_game;
+        SwanStationPS5_log("reset: the game started again");
+        app.global.restart_after_game = false; /* (not the app: only the game starts over) */
+        app_stop_game();
+        app.global.restart_after_game = restart;
+        app_start_game(index, false);
+        return;
+    }
+#endif
     if (app.md_bios_reload && app.game && app.game_index >= 0)
     {
         /* a BIOS is read when a game starts: start it again with the one just chosen */
@@ -743,7 +758,7 @@ void menu_screen(uint32_t pressed)
         text_draw_fit(cx, cy + 20, 32, FONT_BOLD, TH_TEXT, ALIGN_LEFT, px + pw - cx - 40, shelf_game_title(g));
         /* the serial and the storage, as pills like the shelf's (the second wraps if it does not fit) */
         char folder[64];
-#if defined(STATION_SUPERMODEL)
+#if defined(STATION_ARCADE_SHELF)
         shelf_controls_tag(g, folder, sizeof(folder)); /* its controls, as the shelf shows them */
 #else
         shelf_folder_tag(g, folder, sizeof(folder));

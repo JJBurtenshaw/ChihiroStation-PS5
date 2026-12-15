@@ -333,7 +333,7 @@ static const Row ACHIEVEMENTS[] = {
 };
 
 static const Row LIBRARY[] = {
-#if defined(STATION_SUPERMODEL)
+#if defined(STATION_ARCADE_SHELF)
     {"Shelf", "Theme", "The look of " SwanStationPS5_TITLE ": colours, fonts and the shelf's background. Your own themes come after the built-in ones: .ini files in the themes folder of " SwanStationPS5_DATA_ROOT " or at the top of an NFS share (example.ini.txt there shows how).", K_CHOICE, APPLY_NOW, SP_THEME,
      true, INT_FIELD(theme), (const char *const *)THEME_LABELS, THEME_COUNT, 0},
 #else
@@ -1255,7 +1255,7 @@ static void refresh_bios_rows(void)
         }
 }
 
-#if defined(STATION_SUPERMODEL)
+#if defined(STATION_ARCADE_SHELF)
 /* Settings > Library > Theme: the built-in themes and the custom ones, read again as Settings opens */
 static void refresh_theme_rows(void)
 {
@@ -1300,7 +1300,7 @@ void settings_opened(void)
         video_out_at_start = app.global.video_out;
     sync_framegen_rows();
     refresh_bios_rows();
-#if defined(STATION_SUPERMODEL)
+#if defined(STATION_ARCADE_SHELF)
     refresh_theme_rows();
 #endif
     S.cursor = -1;
@@ -2645,7 +2645,7 @@ static void draw_help(const Row *r)
     if (r->offset == (int)offsetof(Settings, theme) && y + 80 < top + 630)
     {
         /* the theme chosen: what it looks like */
-#if defined(STATION_SUPERMODEL)
+#if defined(STATION_ARCADE_SHELF)
         const int t = app.global.theme;
         text_draw_fit(x + 32, y, 24, FONT_BOLD, TH_TEXT, ALIGN_LEFT, w - 64, tr(theme_label(t)));
         y += 38;
@@ -3127,7 +3127,7 @@ static void activate(const Row *r)
         S.nfs_cursor = 0;
         S.nfs_y = 0;
         return;
-#if defined(STATION_SUPERMODEL)
+#if defined(STATION_ARCADE_SHELF)
     case SP_EXPORT_ART:
     {
         char zip[SwanStationPS5_PATH_MAX], note[SwanStationPS5_PATH_MAX + 64];
@@ -3141,7 +3141,7 @@ static void activate(const Row *r)
     }
 #endif
     case SP_COVERS_ALL:
-#if defined(STATION_SUPERMODEL)
+#if defined(STATION_ARCADE_SHELF)
         app_toast(covers_fetch_all(false) ? "Looking for every game's cover on the console and your shares"
                                           : "Already looking");
         sfx_play(SFX_SELECT);
