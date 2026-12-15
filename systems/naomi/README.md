@@ -73,7 +73,7 @@ sets (and finds the BIOS sets among them), and a GD-ROM game's disc is looked fo
    (in FileZilla: right-click the folder → *File permissions* → `777`, recurse into subdirectories).
 3. **Restart ShadowMountPlus** (or the console), and start NaomiStation once: it creates `/data/NaomiStation/`.
 4. **Copy the BIOS zips and the games** in as above, and restart NaomiStation.
-5. **Start a game**, tap the touchpad to insert a coin, and press Options to start.
+5. **Start a game**, press the touchpad to insert a coin, and press Options to start.
 
 ### Folders
 
@@ -93,12 +93,12 @@ sets (and finds the BIOS sets among them), and a GD-ROM game's disc is looked fo
 
 | DualSense | Arcade |
 |---|---|
-| Touchpad tap | insert coin |
+| Touchpad press (alone) | insert coin |
 | Options | start |
 | D-pad, left stick | joystick |
 | Cross, Circle, Square, Triangle | buttons 1 to 4 |
 | R1, L1, R2, L2 | buttons 5 to 8 |
-| L3 | test (the operator menu) |
+| D-pad up, held 2 seconds | test (the operator menu) |
 | R3 | service |
 
 **During a game**, hold the touchpad and press: R2 fast forward, Square screenshot. The game menu (save states,
