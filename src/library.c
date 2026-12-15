@@ -1114,6 +1114,26 @@ static bool folder_is_one_game(NameBuf *discs, int disc_count)
 }
 
 #if defined(STATION_NAOMI)
+/* A whole MAME ROMs or CHDs folder, left out as it is read: a zip or 7z that isn't on Naomi's list, and a folder named
+ * as a MAME set is (lower-case letters, digits and '_', at most 16: another system's CHDs, or a GD-ROM game's, which
+ * Flycast finds by itself). A folder named otherwise (Naomi, "Atomiswave games") is still looked in. */
+static bool naomi_skip_entry(const char *name)
+{
+    const char *ext = path_ext(name);
+    if (!str_icmp(ext, "zip") || !str_icmp(ext, "7z"))
+    {
+        ArcadeGame set;
+        return !arcade_game_info(name, &set);
+    }
+    if (ext[0])
+        return false;
+    size_t n = 0;
+    for (; name[n]; ++n)
+        if (!((name[n] >= 'a' && name[n] <= 'z') || (name[n] >= '0' && name[n] <= '9') || name[n] == '_'))
+            return false;
+    return n > 0 && n <= 16;
+}
+
 /* MAME's layout, as Flycast reads it: a GD-ROM game is its zip (the PIC chip) and a folder of the same name beside it
  * with its CHD (ikaruga.zip, ikaruga/gdl-0010.chd): the folder is part of the zip's game, not a game of its own. */
 static bool naomi_chd_folder(const char *root, const char *folder)
@@ -1296,6 +1316,10 @@ static void scan_root(Library *lib, const char *root)
     {
         if (e->d_name[0] == '.')
             continue;
+#if defined(STATION_NAOMI)
+        if (naomi_skip_entry(e->d_name))
+            continue; /* (a whole MAME folder has tens of thousands: only Naomi's take a place) */
+#endif
         str_copy(entries[n++], sizeof(NameBuf), e->d_name);
     }
     closedir(d);
