@@ -101,7 +101,8 @@ sets (and finds the BIOS sets among them), and a GD-ROM game's disc is looked fo
 | D-pad up, held 2 seconds | test (the operator menu) |
 | R3 | service |
 | Left stick | a trackball or dial (Dynamic Golf, Shootout Pool, Kick '4' Cash), as far as it is pushed |
-| Left stick up / down, right stick up / down | Crackin' DJ's left and right turntables (the left stick's left / right is its fader) |
+| Left stick up / down, right stick up / down | Crackin' DJ's left and right turntables |
+| L2 / R2 | Crackin' DJ's fader: L2 slides it left, R2 right, as far as each is pressed |
 
 **During a game**, hold the touchpad and press: R2 fast forward, Square screenshot. The game menu (save states,
 settings) opens with the buttons chosen in Settings > Controls > Game menu: touchpad + R3, L3 + R3 or Options +

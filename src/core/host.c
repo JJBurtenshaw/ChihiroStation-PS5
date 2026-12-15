@@ -3327,6 +3327,12 @@ static int16_t RETRO_CALLCONV input_state_cb(unsigned port, unsigned device, uns
             return (int16_t)(p->buttons & 0xffff);
         return id < 16 ? (int16_t)((p->buttons >> id) & 1) : 0;
     case RETRO_DEVICE_ANALOG:
+#if defined(STATION_NAOMI)
+        /* Crackin' DJ's fader (the left stick's X to Flycast) on the triggers, so the sticks only spin the
+         * turntables: L2 slides it left, R2 right, as far as each is pressed */
+        if (naomi_turntables && index == RETRO_DEVICE_INDEX_ANALOG_LEFT && id == RETRO_DEVICE_ID_ANALOG_X)
+            return (int16_t)((p->r2 * 128 + (p->r2 >> 1)) - (p->l2 * 128 + (p->l2 >> 1)));
+#endif
         if (index == RETRO_DEVICE_INDEX_ANALOG_LEFT)
             return id == RETRO_DEVICE_ID_ANALOG_X ? p->lx : p->ly;
         if (index == RETRO_DEVICE_INDEX_ANALOG_RIGHT)
