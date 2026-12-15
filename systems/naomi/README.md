@@ -19,7 +19,7 @@ share it: each app is a profile of the same code, chosen when building (`make SY
 
 - **A jailbroken PS5** with [etaHEN](https://github.com/etaHEN/etaHEN) and kstuff loaded.
 - **[ShadowMountPlus](https://github.com/drakmor/ShadowMountPlus)**, loaded at every boot: it puts NaomiStation on the
-  home screen from `/data/homebrew/PPSA98660/`.
+  home screen from `/data/homebrew/PPSA98661/`.
 - **An FTP client**, such as etaHEN's FTP server on port 2121 with FileZilla.
 - **Your own BIOS and game dumps** (MAME's romsets: Flycast's are the same files).
 
@@ -51,8 +51,8 @@ after the zip:
 
 ## Getting started
 
-1. **Build it** (see *Building from source*), or take the release zip: it has the `PPSA98660` folder.
-2. **Install the app**: copy the `PPSA98660` folder to `/data/homebrew/` over FTP, then set its permissions to `777`
+1. **Build it** (see *Building from source*), or take the release zip: it has the `PPSA98661` folder.
+2. **Install the app**: copy the `PPSA98661` folder to `/data/homebrew/` over FTP, then set its permissions to `777`
    (in FileZilla: right-click the folder → *File permissions* → `777`, recurse into subdirectories).
 3. **Restart ShadowMountPlus** (or the console), and start NaomiStation once: it creates `/data/NaomiStation/`.
 4. **Copy the BIOS zips and the games** in as above, and restart NaomiStation.
@@ -61,7 +61,7 @@ after the zip:
 ### Folders
 
 ```text
-/data/homebrew/PPSA98660/     the app
+/data/homebrew/PPSA98661/     the app
 /data/NaomiStation/
 ├── games/                    the games: MAME zips (and GD-ROM folders)
 ├── bios/                     naomi.zip, naomi2.zip, awbios.zip
@@ -98,7 +98,7 @@ git clone <this repository> NaomiStation && cd NaomiStation
 git submodule update --init --recursive third_party/rcheevos
 git submodule update --init third_party/swanstation      # its libretro headers
 git clone --recursive https://github.com/flyinghead/flycast third_party/flycast
-SYSTEM=naomi make                                         # -> dist/PPSA98660/ and NaomiStation-PS5-v<version>.zip
+SYSTEM=naomi make                                         # -> dist/PPSA98661/ and NaomiStation-PS5-v<version>.zip
 ```
 
 `tools/build-flycast.sh` copies Flycast to `build/flycast-src`, applies `tools/flycast-ps5.patch` and builds it into
