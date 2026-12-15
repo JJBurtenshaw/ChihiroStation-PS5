@@ -1113,6 +1113,38 @@ static bool folder_is_one_game(NameBuf *discs, int disc_count)
     return same_title || all_marked;
 }
 
+#if defined(STATION_NAOMI)
+/* MAME's layout, as Flycast reads it: a GD-ROM game is its zip (the PIC chip) and a folder of the same name beside it
+ * with its CHD (ikaruga.zip, ikaruga/gdl-0010.chd): the folder is part of the zip's game, not a game of its own. */
+static bool naomi_chd_folder(const char *root, const char *folder)
+{
+    static const char *const exts[] = {".zip", ".7z"};
+    char path[SwanStationPS5_PATH_MAX];
+    for (size_t i = 0; i < sizeof(exts) / sizeof(exts[0]); ++i)
+    {
+        snprintf(path, sizeof(path), "%s/%s%s", root, folder, exts[i]);
+        if (path_exists(path))
+            return true;
+    }
+    return false;
+}
+
+/* The boards' BIOS sets, MAME's names: beside the games they are BIOSes, not games */
+static bool naomi_bios_zip(const char *name)
+{
+    static const char *const bios[] = {"naomi", "naomi2", "naomigd", "awbios", "hod2bios", "f355bios", "f355dlx",
+                                       "airlbios", "naomi2gd", "triforce"};
+    const char *ext = path_ext(name);
+    if (str_icmp(ext, "zip") && str_icmp(ext, "7z"))
+        return false;
+    const size_t n = strlen(name) - strlen(ext) - 1;
+    for (size_t i = 0; i < sizeof(bios) / sizeof(bios[0]); ++i)
+        if (strlen(bios[i]) == n && !strncasecmp(name, bios[i], n))
+            return true;
+    return false;
+}
+#endif
+
 /* One folder = one game. Returns true instead when the folder holds several games (a "games" folder with a CHD each):
  * then nothing was added, and the caller scans it as a root, each file its own game. */
 static bool scan_game_folder(Library *lib, const char *dir, const char *folder_name)
@@ -1449,6 +1481,10 @@ static void scan_root(Library *lib, const char *root)
             if (!str_icmp(entries[i], "samples"))
                 continue; /* the arcade games' samples (MAME's, beside them: subroc3d.zip), not games */
 #endif
+#if defined(STATION_NAOMI)
+            if (naomi_chd_folder(root, entries[i]))
+                continue; /* a GD-ROM game's CHD, in the folder named as its zip (ikaruga/ beside ikaruga.zip) */
+#endif
             if (scan_game_folder(lib, full, entries[i]) && depth < 3)
             {
                 if (sub_count == sub_cap)
@@ -1468,6 +1504,10 @@ static void scan_root(Library *lib, const char *root)
         int rank = image_rank(entries[i]);
         if (rank == 0 || (rank == 1 && root_has_sheet))
             continue;
+#if defined(STATION_NAOMI)
+        if (naomi_bios_zip(entries[i]))
+            continue; /* a BIOS beside the games (Flycast finds it there too), not a game */
+#endif
 #if defined(STATION_STEREO)
         {
             /* an arcade game's other ROM sets: one game, its best set beside it (the others are offered as it starts) */
