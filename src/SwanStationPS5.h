@@ -57,7 +57,8 @@
 #ifndef STATION_SAVE_SUFFIX
 #define STATION_SAVE_SUFFIX "_1.mcd" /* SwanStationPS5's memory card */
 #endif
-#define SwanStationPS5_NO_UPDATES 1 /* SwanStationPS5's releases would replace it: see update.c */
+/* Updates come from the app's own GitHub releases (src/update.h: UPDATE_REPO); a profile can define
+ * SwanStationPS5_NO_UPDATES to have none */
 /* the shelf's tag for a game without a serial: none for a system whose games have none (TurboStation) */
 #if defined(STATION_NAME_REGIONS)
 #define STATION_NO_SERIAL_TAG ""
