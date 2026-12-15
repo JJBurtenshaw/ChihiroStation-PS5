@@ -23,6 +23,7 @@ typedef struct
     char about[240];   /* a line about the game, for Details ("" for none) */
     char controls[48]; /* its cabinet's controls, English, a %d the number of buttons ("Joystick, %d buttons") */
     int buttons;
+    bool non_game;     /* not a game to play: a firmware or setup disc, a satellite unit (Settings > Library > Hide non-games) */
 } ArcadeGame;
 
 /* What the game list knows of the game at path (or of a file name); false when it isn't a game it knows. */

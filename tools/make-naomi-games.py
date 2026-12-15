@@ -53,6 +53,12 @@ def split_title(desc):
     return m.group(1), ", ".join(re.findall(r"\(([^()]*)\)", m.group(2)))
 
 
+# not a game to play: a firmware or update disc, a setup or test utility, the satellite or server unit of a linked
+# cabinet (Settings > Library > Hide non-games)
+NON_GAME = re.compile(r"DIMM FIRM|firmware|Update Disc|\bupdater?\b|\bsetup\b|\btest\b|\bchecker\b|diagnostic|"
+                      r"\binstaller\b|\bsatellite\b|\bserver\b", re.I)
+
+
 def c_quote(s):
     return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
@@ -94,11 +100,12 @@ def main():
         key = key_of[title]
         if key != (parent or name):
             parent = key  # (another parent set of the same game: its key)
+        non_game = 1 if NON_GAME.search(title) or NON_GAME.search(version) else 0
         rows.append(f"    {{{c_quote(name)}, {c_quote(parent)}, {c_quote(title)}, {c_quote(version)}, {c_quote(maker)}, "
-                    f"{year}, {c_quote(system)}, {c_quote(media)}}},")
+                    f"{year}, {c_quote(system)}, {c_quote(media)}, {non_game}}},")
     sys.stdout.write("/* NaomiStation's game list, made by tools/make-naomi-games.py from Flycast's naomi_roms.cpp and\n"
                      " * MAME's naomi.cpp and dc_atomiswave.cpp: set, parent set, title, version, maker, year, system,\n"
-                     " * media. */\n" + "\n".join(rows) + "\n")
+                     " * media, not a game (1: a firmware, update or setup disc, a satellite or server unit). */\n" + "\n".join(rows) + "\n")
     print(f"{len(rows)} games ({sum(1 for o in out if o[0] in mame)} with MAME's maker and year)", file=sys.stderr)
 
 

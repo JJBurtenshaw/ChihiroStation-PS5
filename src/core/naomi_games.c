@@ -15,6 +15,7 @@ static const struct
     const char *name, *parent, *title, *version, *maker;
     int year;
     const char *system, *media;
+    int non_game;
 } GAMES[] = {
 #include "naomi_games.inc"
 };
@@ -40,6 +41,7 @@ bool arcade_game_info(const char *path, ArcadeGame *out)
             out->rank = GAMES[i].parent[0] ? 1 : 0;
             str_copy(out->board, sizeof(out->board), GAMES[i].system);
             str_copy(out->media, sizeof(out->media), GAMES[i].media);
+            out->non_game = GAMES[i].non_game != 0;
             return true;
         }
     return false;

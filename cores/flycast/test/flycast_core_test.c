@@ -320,7 +320,9 @@ static unsigned frame_now;
 /* After 20 s, a coin; from 30 s, Start pressed every 2 s, as a player would, so the game leaves its title screen */
 static int16_t state(unsigned port, unsigned dev, unsigned idx, unsigned id)
 {
-    (void)idx;
+    /* a racing game's pedal (R2's analog side): pressed now and then, as Start is, to get through its menus */
+    if (port == 0 && dev == RETRO_DEVICE_ANALOG && idx == RETRO_DEVICE_INDEX_ANALOG_BUTTON && id == RETRO_DEVICE_ID_JOYPAD_R2)
+        return frame_now >= 1800 && frame_now % 240 >= 60 && frame_now % 240 < 72 ? 0x7fff : 0;
     if (port != 0 || dev != RETRO_DEVICE_JOYPAD)
         return 0;
     const bool coin = frame_now >= 1200 && frame_now < 1206, start = frame_now >= 1800 && frame_now % 120 < 6;

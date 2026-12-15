@@ -1647,6 +1647,7 @@ static void host_titles(Library *lib)
         str_copy(g->maker, sizeof(g->maker), info.maker);
         str_copy(g->board, sizeof(g->board), info.board);
         str_copy(g->media, sizeof(g->media), info.media);
+        g->non_game = info.non_game;
         str_copy(g->about, sizeof(g->about), info.about);
         g->year = info.year;
         g->set_rank = info.rank * 2 + (strncmp(g->path, "/nfs/", 5) == 0);

@@ -362,10 +362,14 @@ static bool unlicensed_name(const char *name)
 
 static bool hidden_game(const Game *g)
 {
-#if defined(STATION_EMBEDDED)
+#if defined(STATION_ARCADE)
     if (g->set_hidden)
         return true; /* another set of a game on the shelf: offered as it starts (V) */
-    return false;    /* (no Hide unlicensed games inside Supermodel) */
+#if defined(STATION_NAOMI)
+    return app.global.hide_unlicensed && g->non_game; /* NaomiStation: Hide non-games (the same setting) */
+#else
+    return false;    /* (no Hide unlicensed games among arcade sets) */
+#endif
 #endif
     if (!app.global.hide_unlicensed)
         return false;

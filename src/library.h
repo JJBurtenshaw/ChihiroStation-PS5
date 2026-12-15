@@ -28,6 +28,7 @@ typedef struct
     int year;
     int set_rank;      /* the host's order of the game's sets (its parent set first), then the console's before a share's */
     bool set_hidden;   /* one of the game's other sets: not on the shelf */
+    bool non_game;     /* not a game to play (a firmware or setup disc): left off with Hide non-games */
 #endif
 } Game;
 
