@@ -4479,6 +4479,12 @@ static void vr_options_hold(PadState *pads)
 #endif
 
 #if defined(STATION_EMBEDDED)
+/* embed.h: the sandbox refuses fstatfs (EPERM), so About > Drives and the extended and USB drives need the unlock */
+bool station_embedded_unlock(char *error, size_t size)
+{
+    return plat_prepare_storage(error, size);
+}
+
 bool station_embedded_copy(const char *from, const char *to, EmbedProgressFn progress, void *user, char *error,
                            size_t size)
 {
