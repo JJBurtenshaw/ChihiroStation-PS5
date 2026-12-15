@@ -22,6 +22,11 @@ extern "C" {
  * screen must be open. Sound is the Station's own while it runs and closed when it returns. */
 int station_embedded_run(char *path, size_t size);
 
+/* For the host's main(), first thing and still single-threaded: asks for the unlock the standalone Station apps ask
+ * for (a loaded HEN, then the Lapy helper, lapy.elf, beside the app), so the shelf can read the drives' space. False,
+ * and why in error, when nothing answered (the host runs sandboxed, as before). */
+bool station_embedded_unlock(char *error, size_t size);
+
 /* Copies a file the shelf can read (a game on its NFS share, /nfs/...) to a path of the host's, through the Station's
  * own file layer; progress (may be NULL) is called now and then and returns false to stop. A copy already there with
  * the same size is kept. Returns false with the reason in error (ENOENT's "not found" when there is no such file). */

@@ -83,7 +83,8 @@ while read -r symbol; do
     renames+=(--redefine-sym "$symbol=${symbol#__real_}")
 done < <("$llvm_nm" -u "$out/station-all.o" | awk '$2 ~ /^__real_/ {print $2}')
 # common symbols (OpenSSL's OPENSSL_ia32cap_P) stay global: a local one would be absolute, which lld can't relocate
-keep=(--keep-global-symbol=station_embedded_run --keep-global-symbol=station_embedded_copy --keep-global-symbol=station_embedded_menu --keep-global-symbol=station_embedded_look)
+keep=(--keep-global-symbol=station_embedded_run --keep-global-symbol=station_embedded_copy --keep-global-symbol=station_embedded_menu --keep-global-symbol=station_embedded_look
+    --keep-global-symbol=station_embedded_unlock)
 while read -r symbol; do
     keep+=("--keep-global-symbol=$symbol")
 done < <("$llvm_nm" "$out/station-all.o" | awk '$2 == "C" {print $3}')
