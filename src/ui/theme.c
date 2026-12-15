@@ -197,19 +197,28 @@ static const Theme THEMES[THEME_COUNT] = {
         .font_regular = "fonts/SatellaSans-500.ttf", .font_bold = "fonts/SatellaSans-700.ttf"},
     STATION_SHARED_THEMES
 };
-#elif defined(STATION_SUPERMODEL)
+#elif defined(STATION_ARCADE_SHELF)
+#if defined(STATION_SUPERMODEL)
 const char *const THEME_NAMES[THEME_COUNT] = {"Model 3", "Real3D", "Neon Arcade", "Sunset", "Midnight", "Silver"};
+#else
+const char *const THEME_NAMES[THEME_COUNT] = {"Asgard", "Graphite", "Neon Arcade", "Sunset", "Midnight", "Silver"};
+#endif
 const char *const THEME_ABOUT[THEME_COUNT] = {
+#if defined(STATION_SUPERMODEL)
     "A synthwave dusk after Supermodel's logo: a striped sun setting over the sea, its orange and gold.",
+#else
+    "OdinStation's own: the nebula of its home screen, deep blue and gold, with a carved serif for the titles.",
+#endif
     "Graphite and silver, cool and clean: the title screens on a lit stage.",
     "Synthwave: a glowing magenta grid floor and cyan lights.",
     "A racing dusk: warm red and orange under a lamp.",
     "True black for OLED screens, with white accents. With Background set to Black, the whole screen too.",
     "Light: a pale silver ground with Sega's blue."};
 
-/* Fonts: Kanit (Supermodel's build adds it, with its licence), Inter, Chakra Petch, Fira Sans (SIL Open Font License,
- * assets/fonts/OFL-theme-fonts.txt) */
+/* Fonts: Kanit (Supermodel's build adds it) or Cinzel and Philosopher (systems/odin/assets/fonts), Inter, Chakra Petch,
+ * Fira Sans (SIL Open Font License, their licences beside them and in assets/fonts/OFL-theme-fonts.txt) */
 static const Theme THEMES[THEME_COUNT] = {
+#if defined(STATION_SUPERMODEL)
     [THEME_MODEL3] = { /* Supermodel's own: the logo's sunset (assets/station/shelf_bg.jpg, from Supermodel's build) */
         .bg = 0xff0d0a22u, .bg_deep = 0xff07051au, .card = 0xff1d1238u, .card_soft = 0xe01d1238u,
         .row_selected = 0xff5a1f3cu, .focus = 0xffffa41fu, .pill = 0xff2a1a48u, .switch_on = 0xffff5a2bu,
@@ -218,6 +227,16 @@ static const Theme THEMES[THEME_COUNT] = {
         .divider = 0xff33204fu, .cover_outline = 0xffffa41fu, .backdrop_tint = 0xffff8a5cu, .backdrop = BACKDROP_LAMP,
         .plain_selection = true, .wallpaper = "shelf_bg.jpg",
         .font_regular = "fonts/Kanit-500.ttf", .font_bold = "fonts/Kanit-600.ttf"},
+#else
+    [THEME_MODEL3] = { /* Asgard, OdinStation's own: its nebula (systems/odin/assets/shelf_bg.jpg), deep blue and gold */
+        .bg = 0xff060a18u, .bg_deep = 0xff03050eu, .card = 0xff0e1630u, .card_soft = 0xe00e1630u,
+        .row_selected = 0xff3a2c12u, .focus = 0xfff2b23cu, .pill = 0xff131d3cu, .switch_on = 0xffe8a52au,
+        .switch_off = 0xff2c3658u, .text = 0xfff2f4fau, .text_dim = 0xff8f9bbcu, .text_soft = 0xffd2dbf0u,
+        .hint = 0xff97a3c4u, .gold = 0xfff2c14eu, .danger = 0xffff8a80u, .good = 0xff6fd3b0u,
+        .divider = 0xff1a2446u, .cover_outline = 0xfff2b23cu, .backdrop_tint = 0xff6f9be8u, .backdrop = BACKDROP_LAMP,
+        .plain_selection = true, .wallpaper = "shelf_bg.jpg",
+        .font_regular = "fonts/Philosopher-400.ttf", .font_bold = "fonts/Cinzel-700.ttf"},
+#endif
     [THEME_REAL3D] = {
         .bg = 0xff16181cu, .bg_deep = 0xff0f1013u, .card = 0xff212429u, .card_soft = 0xe0212429u,
         .row_selected = 0xff3a3f48u, .focus = 0xffdfe4ecu, .pill = 0xff2a2d33u, .switch_on = 0xffc9d1dcu,
@@ -453,7 +472,7 @@ static const Theme THEMES[THEME_COUNT] = {
 };
 #endif
 
-#if defined(STATION_SUPERMODEL)
+#if defined(STATION_ARCADE_SHELF)
 /* ---------------------------------------------------------------- custom themes */
 
 #include "../nfs/nfs.h"
@@ -766,7 +785,7 @@ const char *theme_about_line(int id)
 
 void theme_apply(int id)
 {
-#if defined(STATION_SUPERMODEL)
+#if defined(STATION_ARCADE_SHELF)
     if (!THEME_LABELS[0])
         for (int i = 0; i < THEME_COUNT; ++i)
             THEME_LABELS[i] = THEME_NAMES[i];
