@@ -185,9 +185,130 @@ bool embedded_host_capture(uint8_t *rgba, int w, int h)
     return true;
 }
 
+#endif
+/* The in-game menu's Screenshot, in every app (menu_screen.c, shot_page) */
 void *tdefl_write_image_to_png_file_in_memory(const void *image, int w, int h, int num_chans, size_t *len_out);
 void mz_free(void *p);
 
+/* A picture of the game (a PNG) kept: for the shelf (as a cover picked by hand), for Details, or as a file in
+ * screenshots/ (the in-game menu's Screenshot); freed here */
+static bool shot_keep(int where, const Game *g, void *png, size_t len, char *msg, size_t size)
+{
+    bool ok = false;
+    char path[SwanStationPS5_PATH_MAX], dir[SwanStationPS5_PATH_MAX], name[128];
+    if (where == SHOT_DETAILS)
+    {
+        ok = art_set_own(g, ART_SNAP, png, len);
+        str_copy(msg, size, tr(ok ? "Details will show this picture" : "Couldn't keep the picture for Details"));
+    }
+    else
+    {
+        if (where == SHOT_SHELF)
+        {
+            /* as a cover picked by hand (Details, then Square): covers/custom/<key>.png, ahead of any other */
+            char key[80];
+            covers_custom_dir(dir, sizeof(dir));
+            library_cover_key(g, key, sizeof(key));
+            static const char *const exts[] = {"png", "jpg", "jpeg"};
+            for (int i = 0; i < 3; ++i)
+            {
+                snprintf(name, sizeof(name), "%s.%s", key, exts[i]);
+                path_join(path, sizeof(path), dir, name);
+                remove(path);
+            }
+            snprintf(name, sizeof(name), "%s.png", key);
+        }
+        else
+        {
+            /* <root>/screenshots/<game>-<date>-<time>.png */
+            path_join(dir, sizeof(dir), app.paths.root, STATION_SCREENSHOTS);
+            char base[64] = "game";
+            if (g)
+#if defined(STATION_EMBEDDED)
+                str_copy(base, sizeof(base), g->set[0] ? g->set : g->id);
+#else
+                str_copy(base, sizeof(base), g->id);
+#endif
+            const time_t now = time(NULL);
+            struct tm tm;
+            localtime_r(&now, &tm);
+            snprintf(name, sizeof(name), "%s-%04d%02d%02d-%02d%02d%02d.png", base, tm.tm_year + 1900, tm.tm_mon + 1,
+                     tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec);
+        }
+        make_dirs(dir);
+        path_join(path, sizeof(path), dir, name);
+        FILE *f = fopen(path, "wb");
+        ok = f && fwrite(png, 1, len, f) == len;
+        if (f && fclose(f) != 0)
+            ok = false;
+        if (!ok)
+            remove(path);
+        if (ok && where == SHOT_SHELF)
+        {
+            /* every set of the game that shows this picture: the one played can be a version hidden behind the
+             * shelf's own (Air Rescue's arescue under arescueu) */
+            char key[80], other[80];
+            library_cover_key(g, key, sizeof(key));
+            for (int i = 0; i < app.library.count; ++i)
+            {
+                library_cover_key(&app.library.games[i], other, sizeof(other));
+                if (!strcmp(key, other))
+                    covers_reload(i);
+            }
+        }
+        if (where == SHOT_SHELF)
+            str_copy(msg, size, tr(ok ? "The shelf will show this picture" : "Couldn't keep the picture for the shelf"));
+        else if (ok)
+            snprintf(msg, size, tr("Saved to %s"), path);
+        else
+            str_copy(msg, size, tr("Couldn't save the screenshot"));
+        SwanStationPS5_log("screenshot: %s %s", path, ok ? "written" : "failed");
+    }
+    mz_free(png);
+    return ok;
+}
+
+#if !defined(STATION_EMBEDDED)
+/* The in-game menu's Screenshot (menu_screen.c, as Supermodel-PS5's: every Station app): the game's last frame, kept for the shelf, for
+ * Details or as a file */
+bool app_game_screenshot(int where, char *msg, size_t size)
+{
+    const Game *g = app.game;
+    if (!g)
+    {
+        str_copy(msg, size, tr("There's no picture of the game to keep"));
+        return false;
+    }
+    int gx, gy, w, h;
+    plat_game_rect(&gx, &gy, &w, &h);
+    if (w <= 0 || h <= 0)
+        w = 640, h = 480;
+    if (w > 1280) /* (as big as a poster needs, the game's shape kept) */
+    {
+        h = h * 1280 / w;
+        w = 1280;
+    }
+    uint8_t *rgba = malloc((size_t)w * h * 4);
+    if (!rgba || !host_capture(rgba, w, h))
+    {
+        free(rgba);
+        str_copy(msg, size, tr("There's no picture of the game to keep"));
+        return false;
+    }
+    for (size_t i = 0, n = (size_t)w * h; i < n; ++i) /* RGBA to RGB, in place */
+        memmove(rgba + i * 3, rgba + i * 4, 3);
+    size_t len = 0;
+    void *png = tdefl_write_image_to_png_file_in_memory(rgba, w, h, 3, &len);
+    free(rgba);
+    if (!png)
+    {
+        str_copy(msg, size, tr("Couldn't keep the picture"));
+        return false;
+    }
+    return shot_keep(where, g, png, len, msg, size);
+}
+#endif
+#if defined(STATION_EMBEDDED)
 bool embedded_screenshot(int where, char *msg, size_t size)
 {
     const EmbedMenu *m = embedded_menu;
@@ -240,74 +361,7 @@ bool embedded_screenshot(int where, char *msg, size_t size)
         str_copy(msg, size, tr("Couldn't keep the picture"));
         return false;
     }
-    bool ok = false;
-    char path[SwanStationPS5_PATH_MAX], dir[SwanStationPS5_PATH_MAX], name[128];
-    if (where == SHOT_DETAILS)
-    {
-        ok = art_set_own(g, ART_SNAP, png, len);
-        str_copy(msg, size, tr(ok ? "Details will show this picture" : "Couldn't keep the picture for Details"));
-    }
-    else
-    {
-        if (where == SHOT_SHELF)
-        {
-            /* as a cover picked by hand (Details, then Square): covers/custom/<key>.png, ahead of any other */
-            char key[80];
-            covers_custom_dir(dir, sizeof(dir));
-            library_cover_key(g, key, sizeof(key));
-            static const char *const exts[] = {"png", "jpg", "jpeg"};
-            for (int i = 0; i < 3; ++i)
-            {
-                snprintf(name, sizeof(name), "%s.%s", key, exts[i]);
-                path_join(path, sizeof(path), dir, name);
-                remove(path);
-            }
-            snprintf(name, sizeof(name), "%s.png", key);
-        }
-        else
-        {
-            /* <root>/screenshots/<game>-<date>-<time>.png */
-            path_join(dir, sizeof(dir), app.paths.root, STATION_SCREENSHOTS);
-            char base[64] = "game";
-            if (g)
-                str_copy(base, sizeof(base), g->set[0] ? g->set : g->id);
-            const time_t now = time(NULL);
-            struct tm tm;
-            localtime_r(&now, &tm);
-            snprintf(name, sizeof(name), "%s-%04d%02d%02d-%02d%02d%02d.png", base, tm.tm_year + 1900, tm.tm_mon + 1,
-                     tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec);
-        }
-        make_dirs(dir);
-        path_join(path, sizeof(path), dir, name);
-        FILE *f = fopen(path, "wb");
-        ok = f && fwrite(png, 1, len, f) == len;
-        if (f && fclose(f) != 0)
-            ok = false;
-        if (!ok)
-            remove(path);
-        if (ok && where == SHOT_SHELF)
-        {
-            /* every set of the game that shows this picture: the one played can be a version hidden behind the
-             * shelf's own (Air Rescue's arescue under arescueu) */
-            char key[80], other[80];
-            library_cover_key(g, key, sizeof(key));
-            for (int i = 0; i < app.library.count; ++i)
-            {
-                library_cover_key(&app.library.games[i], other, sizeof(other));
-                if (!strcmp(key, other))
-                    covers_reload(i);
-            }
-        }
-        if (where == SHOT_SHELF)
-            str_copy(msg, size, tr(ok ? "The shelf will show this picture" : "Couldn't keep the picture for the shelf"));
-        else if (ok)
-            snprintf(msg, size, tr("Saved to %s"), path);
-        else
-            str_copy(msg, size, tr("Couldn't save the screenshot"));
-        SwanStationPS5_log("screenshot: %s %s", path, ok ? "written" : "failed");
-    }
-    mz_free(png);
-    return ok;
+    return shot_keep(where, g, png, len, msg, size);
 }
 #endif
 static bool sound_low_reset; /* a game started: Low sound delay back to one frame (see the pacing) */

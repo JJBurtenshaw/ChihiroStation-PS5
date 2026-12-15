@@ -23,6 +23,9 @@
 #if defined(STATION_EMBEDDED)
 #include "../embed.h"
 int app_embedded_menu_end(int result); /* main.c: the in-game menu over the host's game ends with this */
+#else
+bool app_game_screenshot(int where, char *msg, size_t size); /* main.c: the game's picture kept (shot_page) */
+#define embedded_screenshot app_game_screenshot
 #endif
 
 #include <math.h>
@@ -46,7 +49,7 @@ enum Item
     MI_TEST,
     MI_BUTTONS, /* Supermodel's shelf: the game's buttons, changed (buttons_page) */
     MI_SCREENS, /* Supermodel's shelf, a game on two screens (Multi 32): the left one alone, or both */
-    MI_SHOT,    /* Supermodel's shelf: the game's picture kept, for the shelf, Details or a file (shot_page) */
+    MI_SHOT,    /* every app: the game's picture kept, for the shelf, Details or a file (shot_page) */
     MI_SETTINGS,
     MI_RESET,
     MI_QUIT,
@@ -152,8 +155,10 @@ static bool item_shown_now(int i)
     if (i == MI_SAVE || i == MI_LOAD)
         return embedded_host_active() ? embedded_host_can_save() : true;
 #else
-    if (i == MI_COIN || i == MI_TEST || i == MI_BUTTONS || i == MI_SHOT || i == MI_SCREENS)
+    if (i == MI_COIN || i == MI_TEST || i == MI_BUTTONS || i == MI_SCREENS)
         return false;
+    if (i == MI_SHOT) /* the game's picture for the shelf, Details or a file: every app (app_game_screenshot) */
+        return app.game != NULL;
 #endif
 #if defined(SwanStationPS5_STATION)
     if (i == MI_CHEATS || i == MI_ACHIEVEMENTS) /* the PS1's cheat library; achievements later (ra_init) */
@@ -366,7 +371,9 @@ static void buttons_page(uint32_t pressed)
     app_draw_toast();
 }
 
-/* Screenshot: the game's picture as the menu came up, kept for the shelf, for Details, or as a file */
+#endif
+
+/* Screenshot, in every app: the game's picture as the menu came up, kept for the shelf, for Details, or as a file */
 static void shot_page(uint32_t pressed)
 {
     static const struct
@@ -429,9 +436,30 @@ static void shot_page(uint32_t pressed)
     app_draw_hints(glyphs, labels, 2, NULL);
     app_draw_toast();
 }
-#endif
 
-#if !defined(STATION_EMBEDDED)
+/* the game menu's Quit to shelf, once confirmed (app_confirm_open) */
+static void menu_quit_confirmed(void)
+{
+    app_save_settings();
+    sfx_play(SFX_BACK);
+#if defined(STATION_EMBEDDED)
+    app_embedded_menu_end(EMBED_MENU_QUIT);
+    app.screen = SCREEN_GAME;
+#else
+    app_stop_game();
+    shelf_select_game(app.global.last_game);
+#endif
+}
+
+#if defined(STATION_EMBEDDED)
+/* the game menu's Reset, once confirmed (app_confirm_open): the host resets its board */
+static void menu_reset_confirmed(void)
+{
+    state_save_flush();
+    host_reset();
+    app.screen = SCREEN_GAME;
+}
+#else
 /* the game menu's Reset, once confirmed (app_confirm_open) */
 static void menu_reset_confirmed(void)
 {
@@ -455,12 +483,12 @@ static void menu_reset_confirmed(void)
 
 void menu_screen(uint32_t pressed)
 {
-#if defined(STATION_EMBEDDED)
     if (M.shot)
     {
         shot_page(pressed);
         return;
     }
+#if defined(STATION_EMBEDDED)
     if (M.buttons)
     {
         buttons_page(pressed);
@@ -641,6 +669,12 @@ void menu_screen(uint32_t pressed)
             sfx_play(SFX_SELECT);
             app_open_settings(SCREEN_MENU);
             return;
+        case MI_SHOT:
+            sfx_play(SFX_SELECT);
+            M.shot = true;
+            M.shot_cursor = 0;
+            M.shot_y = 0;
+            return;
 #if defined(STATION_EMBEDDED)
         case MI_BUTTONS:
             sfx_play(SFX_SELECT);
@@ -657,12 +691,6 @@ void menu_screen(uint32_t pressed)
             sfx_play(SFX_CLICK);
             return;
         }
-        case MI_SHOT:
-            sfx_play(SFX_SELECT);
-            M.shot = true;
-            M.shot_cursor = 0;
-            M.shot_y = 0;
-            return;
         case MI_COIN:
         case MI_TEST:
             sfx_play(SFX_SELECT);
@@ -671,30 +699,17 @@ void menu_screen(uint32_t pressed)
             return;
 #endif
         case MI_RESET:
-#if defined(STATION_EMBEDDED)
-            state_save_flush();
-            host_reset();
-            app.screen = SCREEN_GAME;
-#else
-            /* asked first: what isn't saved is lost (menu_reset_confirmed) */
+            /* asked first, X to go ahead: what isn't saved is lost (menu_reset_confirmed) */
             app_confirm_open(ICON_REFRESH, "Reset the game?",
                              "The game starts again from the beginning, as when the console's reset button is pressed. "
                              "Anything you haven't saved will be lost.",
                              "Reset", menu_reset_confirmed);
-#endif
             return;
         case MI_QUIT:
-#if defined(STATION_EMBEDDED)
-            app_save_settings();
-            sfx_play(SFX_BACK);
-            app_embedded_menu_end(EMBED_MENU_QUIT);
-            app.screen = SCREEN_GAME;
-            return;
-#endif
-            app_save_settings();
-            sfx_play(SFX_BACK);
-            app_stop_game();
-            shelf_select_game(app.global.last_game);
+            /* asked first too (menu_quit_confirmed) */
+            app_confirm_open(ICON_DOOR_EXIT, "Quit to the shelf?",
+                             "The game stops and the shelf opens. Anything you haven't saved will be lost.", "Quit",
+                             menu_quit_confirmed);
             return;
         default:
             break;
