@@ -2548,17 +2548,35 @@ void plat_asset_path(char *out, size_t size, const char *relative)
 #endif
     static const char *const bases[] = {"/app0" STATION_ASSETS, "/system_ex/app/" SwanStationPS5_TITLE_ID STATION_ASSETS,
                                         "/data/homebrew/" SwanStationPS5_TITLE_ID STATION_ASSETS};
+    /* the first whose files can be read, checked again whenever the one chosen stops being readable: out of the
+     * sandbox (the unlock), /app0 may still be listed while its files can't be opened (Supermodel-PS5 rc20: no
+     * logo, no splash picture) */
     static int chosen = -1;
-    if (chosen < 0)
+    char probe[SwanStationPS5_PATH_MAX];
+    FILE *f = NULL;
+    if (chosen >= 0)
     {
+        path_join(probe, sizeof(probe), bases[chosen], "nocover.png");
+        f = fopen(probe, "rb");
+    }
+    if (f)
+        fclose(f);
+    else
+    {
+        const int before = chosen;
         chosen = 0;
         for (int i = 0; i < 3; ++i)
-            if (path_is_dir(bases[i]))
+        {
+            path_join(probe, sizeof(probe), bases[i], "nocover.png");
+            if ((f = fopen(probe, "rb")) != NULL)
             {
+                fclose(f);
                 chosen = i;
                 break;
             }
-        SwanStationPS5_log("assets: %s", bases[chosen]);
+        }
+        if (chosen != before)
+            SwanStationPS5_log("assets: %s", bases[chosen]);
     }
     path_join(out, size, bases[chosen], relative);
 #else
