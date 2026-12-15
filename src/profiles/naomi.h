@@ -9,7 +9,7 @@
 #define STATION_NAOMI 1                               /* this system's own code: #if defined(STATION_NAOMI) */
 #define SwanStationPS5_NAME "NaomiStation"            /* identifiers: network requests' User-Agent, Vulkan's app name */
 #define SwanStationPS5_TITLE "NaomiStation"           /* what is shown on screen */
-#define SwanStationPS5_TITLE_ID "PPSA98649"          /* also in systems/naomi/sce_sys/param.json */
+#define SwanStationPS5_TITLE_ID "PPSA98660"          /* also in systems/naomi/sce_sys/param.json */
 #define SwanStationPS5_DATA_ROOT "/data/NaomiStation" /* the data folder on the PS5 */
 #define SwanStationPS5_VERSION "1.2.0" STATION_RC_SUFFIX
 #define STATION_VRR 1 /* 120 Hz and VRR: the game's frames by its own clock (src/main.c, clock_wait) */
