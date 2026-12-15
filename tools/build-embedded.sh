@@ -35,6 +35,13 @@ patch_subject=$(git -C "$root" log -1 --format=%s 2>/dev/null | tr -cd 'A-Za-z0-
 printf '#define BUILD_PATCH "%s (embedded)"\n' "${patch_subject:-unknown patch}" > "$out/gen/build_patch.h"
 
 defines=(-DSwanStationPS5_HAVE_CURL=1 -DSwanStationPS5_VULKAN=1 -DSTATION_SYSTEM_SUPERMODEL=1)
+# a test build's number, shown in About > Version as the standalone apps show theirs: RC=19 (X.Y.Z-rc19), BETA=N, DEV=N
+for kind in RC BETA DEV; do
+    value=${!kind:-}
+    [[ -z $value ]] && continue
+    [[ $value =~ ^[1-9][0-9]*$ ]] || { echo "$kind must be a number from 1" >&2; exit 2; }
+    defines+=("-DSTATION_$kind=$value")
+done
 includes=()
 for include in third_party/swanstation/dep/libretro-common/include third_party/stb examples/update-check \
         third_party/rcheevos/include third_party/swanstation/dep/libchdr/include third_party/libnfs/include \
