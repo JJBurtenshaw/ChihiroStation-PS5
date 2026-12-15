@@ -1,5 +1,5 @@
 /*
- * The arcade shelf (STATION_ARCADE): Supermodel's shelf and NaomiStation. A game is a ROM set; what is known of it comes
+ * The arcade shelf (STATION_ARCADE_SHELF): Supermodel's shelf and NaomiStation. A game is a ROM set; what is known of it comes
  * from a game list, by its file's name: the host's inside another app (embed_game_info, STATION_EMBEDDED), else the
  * app's own (NaomiStation: src/core/naomi_games.c). The sets of one game (its releases and revisions) share `set`: one
  * game on the shelf, its sets offered as it starts.

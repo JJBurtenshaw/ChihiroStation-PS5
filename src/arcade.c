@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 #include "SwanStationPS5.h"
-#if defined(STATION_ARCADE) && defined(STATION_EMBEDDED)
+#if defined(STATION_ARCADE_SHELF) && defined(STATION_EMBEDDED)
 #include "arcade.h"
 #include "embed.h"
 

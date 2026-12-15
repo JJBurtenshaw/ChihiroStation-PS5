@@ -208,7 +208,7 @@ static bool config_apply(Settings *s, const char *path)
         else if (strcmp(key, "upscale_filter") == 0)
             s->upscale_filter = atoi(value) % UPSCALE_FILTER_COUNT;
         else if (strcmp(key, "cover_style") == 0)
-#if defined(STATION_ARCADE)
+#if defined(STATION_ARCADE_SHELF)
             s->cover_style = atoi(value) & 3; /* Supermodel's shelf: the art shown (flyer, logo, cabinet, title) */
 #else
             s->cover_style = atoi(value) % COVER_STYLE_COUNT;

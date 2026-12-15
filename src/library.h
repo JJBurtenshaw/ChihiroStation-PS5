@@ -16,7 +16,7 @@ typedef struct
     char disc_name[160];           /* first disc file name without extension, for .cht lookup */
     char folder[SwanStationPS5_PATH_MAX];   /* directory holding the game files */
     int discs;
-#if defined(STATION_ARCADE)
+#if defined(STATION_ARCADE_SHELF)
     /* the host's: one game's ROM sets are one game on the shelf (the best set, rank 0 first), the others hidden and
      * offered as it starts (coverflow.c); its maker and year for a poster made without a flyer */
     char set[96];      /* the game's key: the sets of one game share it */

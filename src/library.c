@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 #include "library.h"
-#if defined(STATION_ARCADE)
+#if defined(STATION_ARCADE_SHELF)
 #include "arcade.h"
 #endif
 
@@ -1624,7 +1624,7 @@ static void drop_same_path(Library *lib)
     lib->count = kept;
 }
 
-#if defined(STATION_ARCADE)
+#if defined(STATION_ARCADE_SHELF)
 /* The arcade shelf: the game list names the games (Supermodel: the host's Games.xml titles; NaomiStation: its own,
  * src/core/naomi_games.c); a file it doesn't know as a game (a BIOS, a part of another set, another system's game in a
  * whole MAME ROMs folder) is left off the shelf. A game's sets (its regions and revisions) are one game on the
@@ -1679,7 +1679,7 @@ void library_scan_append(Library *lib, const char *const *roots, int root_count)
         if (path_is_dir(roots[i]))
             scan_root(lib, roots[i]);
     drop_same_path(lib);
-#if defined(STATION_ARCADE)
+#if defined(STATION_ARCADE_SHELF)
     host_titles(lib);
 #endif
     if (lib->count > 1)
