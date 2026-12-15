@@ -388,6 +388,34 @@ void gg_retro_cheat_reset(void);
 void gg_retro_cheat_set(unsigned, bool, const char *);
 static const CoreApi GEARGRAFX = CORE_API("Geargrafx", gg_);
 #define APP_CORE (&GEARGRAFX)
+#elif defined(STATION_ODIN)
+/* OdinStation: Odin, the SEGA Hikaru and Gaelco arcade emulator (tools/build-odin.sh), through OdinStation's own
+ * libretro core for its Gaelco 3D board (cores/odin/odin_libretro.cpp), renamed odin_retro_*. The board draws its
+ * picture on the CPU: frames arrive through video_cb as XRGB8888. */
+void odin_retro_set_environment(retro_environment_t);
+void odin_retro_set_video_refresh(retro_video_refresh_t);
+void odin_retro_set_audio_sample(retro_audio_sample_t);
+void odin_retro_set_audio_sample_batch(retro_audio_sample_batch_t);
+void odin_retro_set_input_poll(retro_input_poll_t);
+void odin_retro_set_input_state(retro_input_state_t);
+void odin_retro_init(void);
+void odin_retro_deinit(void);
+bool odin_retro_load_game(const struct retro_game_info *);
+void odin_retro_unload_game(void);
+void odin_retro_get_system_av_info(struct retro_system_av_info *);
+void odin_retro_set_controller_port_device(unsigned, unsigned);
+void odin_retro_run(void);
+void odin_retro_reset(void);
+size_t odin_retro_serialize_size(void);
+bool odin_retro_serialize(void *, size_t);
+bool odin_retro_unserialize(const void *, size_t);
+void *odin_retro_get_memory_data(unsigned);
+size_t odin_retro_get_memory_size(unsigned);
+void odin_retro_cheat_reset(void);
+void odin_retro_cheat_set(unsigned, bool, const char *);
+static const CoreApi ODIN = CORE_API("Odin", odin_);
+static char odin_core_message[256]; /* why the core refused a game (a missing file...): host_load shows it */
+#define APP_CORE (&ODIN)
 #elif defined(STATION_MD)
 /* MegaStation: BlastEm, the Mega Drive / Genesis and Sega CD emulator (tools/build-blastem.sh), its libretro core
  * renamed md_retro_*. It draws in software (XRGB8888, through video_cb) and reads the game's files itself. */
@@ -689,12 +717,6 @@ static const CoreApi STUB = CORE_API("Stub", stub_);
 #endif
 
 static const CoreApi *core = APP_CORE;
-/* the cores that draw through Vulkan (SET_HW_RENDER): SwanStation, and NaomiStation's Flycast */
-#if defined(STATION_NAOMI)
-#define CORE_RENDERS_VULKAN (core == &FLYCAST)
-#else
-#define CORE_RENDERS_VULKAN (core == &SWANSTATION)
-#endif
 #if defined(STATION_STEREO)
 /* before each frame: the game's 3D kept on */
 static void stereo_game_frame(void)
@@ -2610,6 +2632,20 @@ static bool RETRO_CALLCONV environment(unsigned cmd, void *data)
         *(const char **)data = host_paths->bios;
         return true;
     case RETRO_ENVIRONMENT_GET_CORE_ASSETS_DIRECTORY: /* where the core keeps its shader cache */
+#if defined(STATION_ODIN)
+        { /* Odin's game list, odin-games.json, is one of the app's assets (cores/odin/odin_libretro.cpp) */
+            static char odin_assets[512];
+            if (!odin_assets[0])
+            {
+                plat_asset_path(odin_assets, sizeof(odin_assets), "odin-games.json");
+                char *slash = strrchr(odin_assets, '/');
+                if (slash)
+                    *slash = '\0';
+            }
+            *(const char **)data = odin_assets;
+            return true;
+        }
+#endif
         *(const char **)data = host_paths->cache;
         return true;
     case RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY:
@@ -2712,6 +2748,10 @@ static bool RETRO_CALLCONV environment(unsigned cmd, void *data)
             return true;
         }
 #endif
+#if defined(STATION_ODIN)
+        if (msg && msg[0] && !loaded && !odin_core_message[0]) /* Odin's first reason for refusing a game: host_load shows it */
+            str_copy(odin_core_message, sizeof(odin_core_message), msg);
+#endif
 #if defined(STATION_MD)
         if (msg && msg[0] && !loaded) /* BlastEm says why it refused a game: host_load shows it */
         {
@@ -2746,7 +2786,15 @@ static bool RETRO_CALLCONV environment(unsigned cmd, void *data)
     case RETRO_ENVIRONMENT_SET_HW_RENDER:
     {
         struct retro_hw_render_callback *cb = data;
-        if (!CORE_RENDERS_VULKAN || cb->context_type != RETRO_HW_CONTEXT_VULKAN || !vkp_describe()[0])
+        /* SwanStation; OdinStation's core for the Hikaru, whose renderer is Odin's Vulkan one; NaomiStation's Flycast */
+#if defined(STATION_ODIN)
+        const bool renders = core == &SWANSTATION || core == &ODIN;
+#elif defined(STATION_NAOMI)
+        const bool renders = core == &SWANSTATION || core == &FLYCAST;
+#else
+        const bool renders = core == &SWANSTATION;
+#endif
+        if (!renders || cb->context_type != RETRO_HW_CONTEXT_VULKAN || !vkp_describe()[0])
             return false;
         hw = *cb;
         hw_requested = true;
@@ -3776,6 +3824,8 @@ bool host_load(const char *game_path, const char *serial, const Paths *paths, co
     static char unzipped[SwanStationPS5_PATH_MAX];
 #if defined(STATION_STEREO)
     if (!str_icmp(path_ext(game_path), "zip") && !stereo_arcade(game_path))
+#elif defined(STATION_ODIN)
+    if (false) /* a MAME set: Odin opens the zip itself (and its shared sets beside it), by the game list's CRCs */
 #else
     if (!str_icmp(path_ext(game_path), "zip"))
 #endif
@@ -3909,11 +3959,18 @@ bool host_load(const char *game_path, const char *serial, const Paths *paths, co
 #endif
     sbi_missing = false;
     core_stopped = false;
+#if defined(STATION_ODIN)
+    odin_core_message[0] = '\0';
+#endif
     if (!core->load_game(&info))
     {
         snprintf(error, error_size, "%s",
                  sbi_missing ? "This game has libcrypt protection: put its .sbi file next to the disc."
                              : "The core could not load this game.");
+#if defined(STATION_ODIN)
+        if (odin_core_message[0])
+            snprintf(error, error_size, "%s", odin_core_message);
+#endif
 #if defined(STATION_MD)
         if (md_core_message[0])
             snprintf(error, error_size, "%s", md_core_message);

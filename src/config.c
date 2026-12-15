@@ -30,7 +30,11 @@ void config_defaults(Settings *s)
     s->upscale_filter = UPSCALE_SHARP;
     s->region = REGION_AUTO;
     s->dithering = true;
+#if defined(STATION_ODIN)
+    s->lightgun = 0; /* Automatic: Brave Firefighters aims with the motion sensor */
+#else
     s->lightgun = 1; /* Off */
+#endif
 #if defined(STATION_JEWEL_ONLY)
     s->case_size = 1; /* every game in a CD jewel case */
 #endif
@@ -63,6 +67,7 @@ void config_defaults(Settings *s)
     s->menu_hold = 1;
     s->menu_reminder = true;
     s->notice_time = 1;
+    s->game_help = 2;
     s->video_out = 2; /* Automatic: 120 Hz when the screen has it */
     s->quick_resume = true;
     s->update_check = true;
@@ -186,6 +191,8 @@ static bool config_apply(Settings *s, const char *path)
             s->setup_next_start = as_bool(value);
         else if (strcmp(key, "menu_reminder") == 0)
             s->menu_reminder = as_bool(value);
+        else if (strcmp(key, "game_help") == 0)
+            s->game_help = atoi(value) >= 0 && atoi(value) < 5 ? atoi(value) : 2;
         else if (strcmp(key, "notice_time") == 0)
             s->notice_time = atoi(value) >= 0 && atoi(value) < 4 ? atoi(value) : 1;
         else if (strcmp(key, "menu_hold") == 0)
@@ -259,7 +266,7 @@ static bool config_apply(Settings *s, const char *path)
         else if (strcmp(key, "theme") == 0)
         {
             int theme = atoi(value); /* a number that is not a theme (an older or newer file) leaves the default */
-#if defined(STATION_SUPERMODEL)
+#if defined(STATION_ARCADE_SHELF)
             if (theme >= 0 && theme < THEME_MAX) /* (a custom theme's: kept, its file read once the shares are up) */
 #else
             if (theme >= 0 && theme < THEME_COUNT)
@@ -367,7 +374,7 @@ static bool config_apply(Settings *s, const char *path)
         else if (strcmp(key, "install_to_ext") == 0)
             s->install_to_ext = as_bool(value);
         else if (strcmp(key, "restart_after_game") == 0)
-            s->restart_after_game = as_bool(value);
+            s->restart_after_game = false; /* no longer offered: no app needs it (one turned on before is let go) */
         else if (strcmp(key, "jewel_cases") == 0)
             s->jewel_cases = as_bool(value);
         else if (strcmp(key, "case_style") == 0)
@@ -539,7 +546,11 @@ static bool config_apply(Settings *s, const char *path)
         else if (strcmp(key, "quick_resume") == 0)
             s->quick_resume = as_bool(value);
         else if (strcmp(key, "crt") == 0)
+#if defined(SwanStationPS5_STATION)
+            s->crt = 0; /* the Station apps have no CRT scanlines row: the Shader list's CRT shaders instead */
+#else
             s->crt = atoi(value) % 3;
+#endif
         else if (strcmp(key, "border") == 0)
             s->border = atoi(value) % 3;
         else if (strcmp(key, "remote") == 0)
@@ -632,6 +643,7 @@ bool config_load_game(Settings *out, const Settings *global, const char *path)
     out->setup_next_start = global->setup_next_start;
     out->hide_unlicensed = global->hide_unlicensed;
     out->notice_time = global->notice_time;
+    out->game_help = global->game_help;
     out->quick_resume = global->quick_resume;
     return true;
 }
@@ -778,6 +790,7 @@ bool config_save(const Settings *s, const char *path)
             s->crosshair_size);
     fprintf(f, "black_frames=%d\n", s->black_frames);
     fprintf(f, "black_frame_intensity=%d\n", s->black_frame_intensity);
+    fprintf(f, "game_help=%d\n", s->game_help);
     fprintf(f, "menu_reminder=%d\nnotice_time=%d\nhide_unlicensed=%d\nsetup_next_start=%d\n", s->menu_reminder, s->notice_time, s->hide_unlicensed, s->setup_next_start);
     fprintf(f, "touch_mouse=%d\nrun_ahead=%d\nfast_effects=%d\nframegen=%d\nvideo_mode=%d\nfsr=%d\nframe_pacing=%d\nnostalgia=%d\n", s->touch_mouse, s->run_ahead,
             s->fast_effects, s->framegen, s->video_out, s->fsr, s->frame_pacing, s->nostalgia);

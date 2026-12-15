@@ -549,11 +549,11 @@ bool plat_prepare_storage(char *error, size_t size)
     if (plat_unlock_disabled())
     {
         snprintf(error, size, "unlock turned off in Settings");
-        return ps5_data_listable();
+        return ps5_unlock_done();
     }
     /* The way that worked at the last start goes first, so a console that always answers the same way does not wait
      * for the others to stay silent (each takes a second or more). If it fails, the usual order runs. */
-    const bool lapy_first = !ps5_data_listable() && unlock_route_remembered() == UNLOCK_ROUTE_LAPY;
+    const bool lapy_first = !ps5_unlock_done() && unlock_route_remembered() == UNLOCK_ROUTE_LAPY;
     const char *route = "none";
     int status = -1;
     bool lapy_tried = false;
@@ -567,7 +567,7 @@ bool plat_prepare_storage(char *error, size_t size)
         }
         status = SwanStationPS5_elevate(&route);
         lapy_tried = true;
-        if (status == 0 && ps5_data_listable())
+        if (status == 0 && ps5_unlock_done())
             return true;
     }
     /* 1. etaHEN's jailbreak-on-demand (answered on 13.60). */
@@ -584,7 +584,7 @@ bool plat_prepare_storage(char *error, size_t size)
     if (!lapy_tried)
     {
         status = SwanStationPS5_elevate(&route);
-        if (status == 0 && ps5_data_listable())
+        if (status == 0 && ps5_unlock_done())
         {
             unlock_route_remember(UNLOCK_ROUTE_LAPY);
             return true;

@@ -30,6 +30,8 @@
 #define STATION_RC_SUFFIX "-rc" STATION_STR(STATION_RC)
 #elif defined(STATION_BETA) /* BETA=N (make BETA=1): a beta, "X.Y.Z-beta1", counted as the updater counts a candidate */
 #define STATION_RC_SUFFIX "-beta" STATION_STR(STATION_BETA)
+#elif defined(STATION_DEV) /* DEV=N (make DEV=24): a development build, "X.Y.Z-dev24", counted as the updater counts a candidate */
+#define STATION_RC_SUFFIX "-dev" STATION_STR(STATION_DEV)
 #else
 #define STATION_RC_SUFFIX ""
 #endif
@@ -49,6 +51,8 @@
 #include "profiles/stereo.h"
 #elif defined(STATION_SYSTEM_NAOMI)
 #include "profiles/naomi.h"
+#elif defined(STATION_SYSTEM_ODIN)
+#include "profiles/odin.h"
 /* NEW-STATION: tools/new-station.py adds a new system's profile here */
 #else
 #include "profiles/saturn.h"
@@ -57,7 +61,8 @@
 #ifndef STATION_SAVE_SUFFIX
 #define STATION_SAVE_SUFFIX "_1.mcd" /* SwanStationPS5's memory card */
 #endif
-#define SwanStationPS5_NO_UPDATES 1 /* SwanStationPS5's releases would replace it: see update.c */
+/* Updates come from the app's own GitHub releases (src/update.h: UPDATE_REPO); a profile can define
+ * SwanStationPS5_NO_UPDATES to have none */
 /* the shelf's tag for a game without a serial: none for a system whose games have none (TurboStation) */
 #if defined(STATION_NAME_REGIONS)
 #define STATION_NO_SERIAL_TAG ""
@@ -158,6 +163,7 @@ typedef struct
     bool hide_unlicensed; /* the shelf leaves out games tagged (Unl) */
     bool setup_next_start; /* the setup before the shelf at the next start (then off) */
     bool menu_reminder; /* the "Hold L3 + R3 to open the game menu" notice when a game starts */
+    int game_help;    /* the buttons' help as a game starts: 0 off, 1..4 = 3, 5, 10, 15 s (OdinStation, as Supermodel-PS5's) */
     int notice_time;  /* how long notices stay up: 0 short (half), 1 normal, 2 long (1.5x), 3 longer (double) */
     int language;     /* enum Lang in i18n.h */
     int vibration;        /* controller vibration: 0 off, 1..4 = 25/50/75/100 % */

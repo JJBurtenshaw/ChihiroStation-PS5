@@ -464,6 +464,21 @@ static void menu_reset_confirmed(void)
 static void menu_reset_confirmed(void)
 {
     state_save_flush();
+#if defined(STATION_ODIN)
+    /* Odin's own way, its session started over: the board built again from its files (a Hikaru board reset in place,
+     * with the renderer kept, came back black: Virtual-On Force) */
+    if (app.game && app.game_index >= 0)
+    {
+        const int index = app.game_index;
+        const bool restart = app.global.restart_after_game;
+        SwanStationPS5_log("reset: the game started again");
+        app.global.restart_after_game = false; /* (not the app: only the game starts over) */
+        app_stop_game();
+        app.global.restart_after_game = restart;
+        app_start_game(index, false);
+        return;
+    }
+#endif
     if (app.md_bios_reload && app.game && app.game_index >= 0)
     {
         /* a BIOS is read when a game starts: start it again with the one just chosen */
@@ -999,8 +1014,10 @@ void cheats_screen(uint32_t pressed)
         char where[SwanStationPS5_PATH_MAX + 64];
         snprintf(where, sizeof(where), tr("Put .cht files in %s, or one next to the game."), app.paths.cheats);
         text_draw_fit(plat_width() * 0.5f, by + 168, 22, FONT_REGULAR, TH_TEXT_DIM, ALIGN_CENTER, bw - 80, where);
+#if !defined(SwanStationPS5_STATION) /* the PC tool is SwanStationPS5's: it uploads to its folder, not a Station app's */
         text_draw(plat_width() * 0.5f, by + 206, 22, FONT_REGULAR, TH_TEXT_DIM, ALIGN_CENTER,
                   tr("tools/SwanStationPS5_sync.py cheats installs the libretro cheat library."));
+#endif
     }
     else
     {

@@ -1,10 +1,10 @@
 /*
- * The arcade shelf's game list inside another app (STATION_EMBEDDED): the host's (embed_game_info). NaomiStation has
- * its own (src/core/naomi_games.c).
+ * The arcade shelf's game list from embed_game_info: the host's inside another app (STATION_EMBEDDED), OdinStation's
+ * (src/library.c, from odin_titles.h). NaomiStation has its own (src/core/naomi_games.c).
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 #include "SwanStationPS5.h"
-#if defined(STATION_ARCADE_SHELF) && defined(STATION_EMBEDDED)
+#if defined(STATION_ARCADE_SHELF) && (defined(STATION_EMBEDDED) || defined(STATION_ODIN))
 #include "arcade.h"
 #include "embed.h"
 

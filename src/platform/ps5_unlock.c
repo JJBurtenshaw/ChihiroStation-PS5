@@ -20,6 +20,7 @@
  */
 #if defined(__PROSPERO__)
 #include "ps5_unlock.h"
+#include "../SwanStationPS5.h" /* SwanStationPS5_TITLE */
 
 #include <arpa/inet.h>
 #include <dirent.h>
@@ -49,6 +50,19 @@ bool ps5_data_listable(void)
         return false;
     closedir(d);
     return true;
+}
+
+/* what counts as unlocked: /data listed, unless the app asked for more (ps5_unlock_goal) */
+static bool (*unlock_goal)(void);
+
+void ps5_unlock_goal(bool (*done)(void))
+{
+    unlock_goal = done;
+}
+
+bool ps5_unlock_done(void)
+{
+    return unlock_goal ? unlock_goal() : ps5_data_listable();
 }
 
 static bool publish(const char *path, int pid)
@@ -130,7 +144,7 @@ static bool wait_listable(int polls)
     for (int poll = 0; poll < polls; ++poll)
     {
         sceKernelUsleep(16667);
-        if (ps5_data_listable())
+        if (ps5_unlock_done())
             return true;
     }
     return false;
@@ -138,7 +152,7 @@ static bool wait_listable(int polls)
 
 UnlockResult ps5_unlock_etahen(void)
 {
-    if (ps5_data_listable())
+    if (ps5_unlock_done())
         return UNLOCK_ALREADY;
     if (access(CRASH_MARKER, F_OK) == 0)
     {
@@ -181,7 +195,7 @@ UnlockResult ps5_unlock_etahen(void)
 
 UnlockResult ps5_unlock_quick(void)
 {
-    if (ps5_data_listable())
+    if (ps5_unlock_done())
         return UNLOCK_ALREADY;
     if (access(CRASH_MARKER, F_OK) == 0)
         return UNLOCK_SKIPPED_AFTER_CRASH; /* ps5_unlock_etahen clears it and skips once */
@@ -221,7 +235,7 @@ const char *ps5_unlock_describe(UnlockResult r)
     case UNLOCK_ALREADY: return "already unlocked";
     case UNLOCK_NO_ANSWER: return "no unlock service answered (LegacyJB, etaHEN, PS5SX2 Helper)";
     case UNLOCK_CANT_REQUEST: return "couldn't write the request";
-    case UNLOCK_SKIPPED_AFTER_CRASH: return "skipped once after the last request closed SwanStationPS5 (start again to retry)";
+    case UNLOCK_SKIPPED_AFTER_CRASH: return "skipped once after the last request closed " SwanStationPS5_TITLE " (start again to retry)";
     }
     return "?";
 }

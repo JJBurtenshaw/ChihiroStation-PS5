@@ -333,7 +333,7 @@ static const Row ACHIEVEMENTS[] = {
 };
 
 static const Row LIBRARY[] = {
-#if defined(STATION_SUPERMODEL)
+#if defined(STATION_ARCADE_SHELF)
     {"Shelf", "Theme", "The look of " SwanStationPS5_TITLE ": colours, fonts and the shelf's background. Your own themes come after the built-in ones: .ini files in the themes folder of " SwanStationPS5_DATA_ROOT " or at the top of an NFS share (example.ini.txt there shows how).", K_CHOICE, APPLY_NOW, SP_THEME,
      true, INT_FIELD(theme), (const char *const *)THEME_LABELS, THEME_COUNT, 0},
 #else
@@ -416,20 +416,18 @@ static const Row SYSTEM[] = {
      APPLY_NOW, SP_NONE, true, BOOL_FIELD(disc_ask), OFF_ON, 2, 0},
     {NULL, "Install to external memory", "A disc is installed on the extended storage when it has at least 1 GB free, in its " SwanStationPS5_TITLE "/games folder, instead of /data. Off: it is installed in /data.", K_TOGGLE,
      APPLY_NOW, SP_NONE, true, BOOL_FIELD(install_to_ext), OFF_ON, 2, 0},
-    {NULL, "Restart after a game", "Closing a game starts " SwanStationPS5_TITLE " again, which gives back all the memory the game used.", K_TOGGLE,
-     APPLY_NOW, SP_NONE, true, BOOL_FIELD(restart_after_game), OFF_ON, 2, 0},
     {NULL, "Games folders", "Folders of your own to look for games in, by their full path: on the console (/data/roms) or on one drive (/mnt/usb0/roms). The list, to add one, change one or take one off. The folders in them are looked in too.",
      K_ACTION, APPLY_NOW, SP_GAMEFOLDERS, true, NO_FIELD, NULL, 0, 0},
     {NULL, "NFS shares", "Games on NFS servers of your network: the list of their nfs:// addresses, to add one, change one or take one off. Example: nfs://192.168.1.85/" STATION_USB_FOLDER ". The shelf lists them like a drive's; only " SwanStationPS5_TITLE " sees them. The server has to export the folder to the console. Rescan library connects the ones that did not.",
      K_ACTION, APPLY_NOW, SP_NFSHARES, true, NO_FIELD, NULL, 0, 0},
+    {NULL, "NFS timeout", "How long a read from an NFS server may take before the connection is given up and the game is left. While it waits, the game stays paused and tries to reconnect. Raise it if the server or the network is slow.",
+     K_CHOICE, APPLY_NOW, SP_NONE, true, INT_FIELD(nfs_timeout), NFS_TIMEOUTS, 5, 0},
     {NULL, "NTFS disks", "Games on a USB disk formatted as NTFS, read straight from the disk and never copied. The shelf lists the " STATION_USB_FOLDER "/ and " SwanStationPS5_TITLE "/games folders of each disk; only " SwanStationPS5_TITLE " sees them. Rescan library looks for disks plugged in after the start. A disk Windows left in Fast Startup may not show its latest changes.", K_TOGGLE,
      APPLY_NOW, SP_NONE, true, BOOL_FIELD(ntfs_enabled), OFF_ON, 2, 0},
     {NULL, "Load whole disc into memory", "A disc game on an NFS share: after what the game reads next, the rest of its image is read too, until it is all in memory (up to 1 GB), so no later read waits for the server: no hitch when a game jumps across its disc. Off: only what is just ahead (128 MB). Nothing is written to the console; it is let go when the game ends.",
      K_TOGGLE, APPLY_NOW, SP_NONE, true, BOOL_FIELD(nfs_whole_disc), OFF_ON, 2, 0},
     {NULL, "Keep disc copies on the console", "A disc game on an NFS share, once all of it has been read, is written to the console and read from there the next time it starts: no waiting for the server from the first second. On an extended storage drive when one is plugged in (" SwanStationPS5_TITLE "/disc-copies), " SwanStationPS5_DATA_ROOT "/cache/discs otherwise. The least recently played go past the size chosen; off, the copies are removed.",
      K_CHOICE, APPLY_NOW, SP_NONE, true, INT_FIELD(nfs_disc_copies), DISC_COPIES, 5, 0},
-    {NULL, "NFS timeout", "How long a read from an NFS server may take before the connection is given up and the game is left. While it waits, the game stays paused and tries to reconnect. Raise it if the server or the network is slow.",
-     K_CHOICE, APPLY_NOW, SP_NONE, true, INT_FIELD(nfs_timeout), NFS_TIMEOUTS, 5, 0},
     {"Emulation", "Region", "Auto follows the disc; force 50 or 60 Hz, or the Japanese console, if a game misbehaves.", K_CHOICE,
      APPLY_NEXT_GAME, SP_NONE, false, INT_FIELD(region), REGIONS, 3, 0},
     {NULL, "Fast CD loading", "Shorter loading screens; the higher, the faster. Rarely, a game glitches.", K_CHOICE, APPLY_NOW,
@@ -550,7 +548,9 @@ static Tab TABS[] = {
     TAB("System", ICON_CPU, SYSTEM),
     TAB("About", ICON_INFO_CIRCLE, ABOUT),
 };
-#define TAB_COUNT (int)(sizeof(TABS) / sizeof(TABS[0]))
+#define TAB_MAX (int)(sizeof(TABS) / sizeof(TABS[0]))
+static int tab_count = TAB_MAX; /* fewer once the Station apps' Graphics tab is folded into Display (ensure_rows) */
+#define TAB_COUNT tab_count
 
 /* SwanStation's own core options (swanstation_options.h, made by tools/gen_swanstation_options.py), added to
  * the tab each belongs to: console and advanced to System, enhancements to Graphics, display to Display, and
@@ -894,11 +894,6 @@ static const char *const STATION_STICK[] = {"Off", "On"}; /* a switch: Off, then
 
 static const unsigned char STATION_STICK_ORDER[] = {STICK_DPAD_OFF, STICK_DPAD_AUTO};
 
-static const Row STATION_HOTKEYS[] = {
-    {"Buttons", "Touchpad shortcuts", "Hold the {Touchpad} and press: {R2} fast forward, {Square} screenshot, {Triangle} start/pause the timer, {Circle} reset it.",
-     K_INFO, APPLY_NOW, SP_HOTKEYS, true, NO_FIELD, NULL, 0, 0, NULL},
-};
-
 static const Row STATION_GAME_MENU[] = {
     {"Game menu", "Game menu combination", "The buttons that open the game menu during a game: {Touchpad} + {R3}, {L3} + {R3} or {Options} + {Touchpad}. How long they must be held is set in Game menu hold time.",
      K_CHOICE, APPLY_NOW, SP_NONE, true, INT_FIELD(menu_combo), MENU_COMBOS, 3, 0, NULL},
@@ -906,6 +901,8 @@ static const Row STATION_GAME_MENU[] = {
      K_CHOICE, APPLY_NOW, SP_NONE, true, INT_FIELD(menu_hold), MENU_HOLDS, 3, 0, NULL},
     {NULL, "Game menu reminder", "When a game starts, a notice says which buttons open the game menu. Off: no notice; the combination still works.",
      K_TOGGLE, APPLY_NOW, SP_NONE, true, BOOL_FIELD(menu_reminder), OFF_ON, 2, 0, NULL},
+    {NULL, "Touchpad shortcuts", "Hold the {Touchpad} and press: {R2} fast forward, {Square} screenshot, {Triangle} start/pause the timer, {Circle} reset it.",
+     K_INFO, APPLY_NOW, SP_HOTKEYS, true, NO_FIELD, NULL, 0, 0, NULL},
 };
 
 static const Row STATION_PICTURE[] = {
@@ -1041,6 +1038,15 @@ static void station_rows(Tab *tab)
         for (size_t w = 0; w < sizeof(STATION_SWAPS) / sizeof(STATION_SWAPS[0]); ++w)
             if (STATION_SWAPS[w].tab == base && !strcmp(STATION_SWAPS[w].name, base[i].name))
                 swap = &STATION_SWAPS[w];
+        /* every Station app: no CRT scanlines (the Shader list's CRT shaders do it better), and the PS5SX2 Helper row
+         * only when that helper is installed (its list, /data/whitelist.txt, is there) */
+        if (!strcmp(base[i].name, "CRT scanlines") ||
+            (base[i].special == SP_WHITELIST && access("/data/whitelist.txt", F_OK) != 0))
+        {
+            if (base[i].group && !carry)
+                carry = base[i].group;
+            continue;
+        }
         if (!swap)
         {
             rows[n] = base[i];
@@ -1116,6 +1122,46 @@ static void host_rows(Tab *tab)
 }
 #endif
 
+#if defined(SwanStationPS5_STATION) && !defined(STATION_EMBEDDED)
+/* Every Station app: what is left of Graphics (Upscale, YmirStation's video rows) goes at the end of Display, and the
+ * Graphics tab is taken out */
+static void station_graphics_into_display(void)
+{
+    int display = -1, graphics = -1;
+    for (int t = 0; t < tab_count; ++t)
+    {
+        if (TABS[t].base == DISPLAY)
+            display = t;
+        if (TABS[t].base == GRAPHICS)
+            graphics = t;
+    }
+    if (display < 0 || graphics < 0)
+        return;
+    const int extra = TABS[graphics].count;
+    Row *rows = extra ? malloc(sizeof(Row) * (size_t)(TABS[display].count + extra)) : NULL;
+    if (extra && !rows)
+        return;
+    if (rows)
+    {
+        int n = 0;
+        for (int i = 0; i < TABS[display].count; ++i)
+            rows[n++] = TABS[display].rows[i];
+        for (int i = 0; i < extra; ++i)
+        {
+            rows[n] = TABS[graphics].rows[i];
+            if (i == 0 && !rows[n].group)
+                rows[n].group = "Graphics";
+            ++n;
+        }
+        TABS[display].rows = rows;
+        TABS[display].count = n;
+    }
+    for (int t = graphics; t + 1 < tab_count; ++t)
+        TABS[t] = TABS[t + 1];
+    --tab_count;
+}
+#endif
+
 static void ensure_rows(void)
 {
     if (ss_rows_built)
@@ -1129,6 +1175,9 @@ static void ensure_rows(void)
         host_rows(&TABS[t]);
 #endif
     }
+#if !defined(STATION_EMBEDDED)
+    station_graphics_into_display();
+#endif
     return;
 #endif
     for (int t = 0; t < TAB_COUNT; ++t)
@@ -1208,7 +1257,7 @@ static void refresh_bios_rows(void)
         }
 }
 
-#if defined(STATION_SUPERMODEL)
+#if defined(STATION_ARCADE_SHELF)
 /* Settings > Library > Theme: the built-in themes and the custom ones, read again as Settings opens */
 static void refresh_theme_rows(void)
 {
@@ -1253,7 +1302,7 @@ void settings_opened(void)
         video_out_at_start = app.global.video_out;
     sync_framegen_rows();
     refresh_bios_rows();
-#if defined(STATION_SUPERMODEL)
+#if defined(STATION_ARCADE_SHELF)
     refresh_theme_rows();
 #endif
     S.cursor = -1;
@@ -2598,7 +2647,7 @@ static void draw_help(const Row *r)
     if (r->offset == (int)offsetof(Settings, theme) && y + 80 < top + 630)
     {
         /* the theme chosen: what it looks like */
-#if defined(STATION_SUPERMODEL)
+#if defined(STATION_ARCADE_SHELF)
         const int t = app.global.theme;
         text_draw_fit(x + 32, y, 24, FONT_BOLD, TH_TEXT, ALIGN_LEFT, w - 64, tr(theme_label(t)));
         y += 38;
@@ -2752,7 +2801,7 @@ static void draw_header(void)
 static void draw_tabs(void)
 {
     const float y = 146, h = 58, icon = 28, size = 22, gap = 6;
-    float widths[TAB_COUNT], total = 0;
+    float widths[TAB_MAX], total = 0;
     for (int i = 0; i < TAB_COUNT; ++i)
     {
         widths[i] = 28 + icon + 12 + text_width(size, i == S.tab ? FONT_BOLD : FONT_REGULAR, tr(TABS[i].name)) + 28;

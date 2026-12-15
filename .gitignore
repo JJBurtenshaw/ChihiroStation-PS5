@@ -40,3 +40,5 @@ ymirstation-kit/
 
 # NaomiStation: Flycast, cloned by hand (tools/build-flycast.sh says how)
 third_party/flycast/
+systems/odin/assets/odin-games.json
+systems/odin/assets/shaders/
