@@ -2164,6 +2164,10 @@ static void apply_naomi_options(const Settings *s)
     set_option("reicast_internal_resolution", "1440x1080");
     set_option("reicast_threaded_rendering", "enabled");
     set_option("reicast_boot_to_bios", "disabled");
+    /* one vblank each frame the app runs, drawn or not: the app paces the game by its clock, so a game drawing at
+     * 30 fps (King of Route 66) or a loading screen would otherwise hand over two or more frames of sound at once,
+     * and the queue grew until it was dropped (chopped voices) */
+    set_option("reicast_vblank_pacing", "enabled");
 }
 #endif
 
