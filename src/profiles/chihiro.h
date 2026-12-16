@@ -27,8 +27,8 @@
 #define STATION_SYSTEM_NAME "Chihiro"                   /* the system, in the interface's texts */
 #define STATION_CORE_NAME "xbased"                      /* the emulator */
 #define STATION_USB_FOLDER "chihiro"                    /* games on a USB drive or extended storage: /mnt/usb0/chihiro... */
-#define STATION_THEME_MAIN "Station"                    /* the names of the first two themes (src/ui/theme.c) */
-#define STATION_THEME_LIGHT "Station Grey"
+#define STATION_THEME_MAIN "Xbox"                       /* the names of the first two themes (src/ui/theme.c) */
+#define STATION_THEME_LIGHT "Crystal"
 #define STATION_SAVE_SUFFIX ".sav"                      /* a game's save RAM: <saves>/<game file's name>.sav */
 #define STATION_NO_QUICK_RESUME 1                       /* Quick resume off at first: a state holds the board's 128 MB */
 
