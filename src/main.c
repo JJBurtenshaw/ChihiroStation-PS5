@@ -62,6 +62,24 @@
 #include <string.h>
 #include <time.h>
 #include "embed.h" /* (EmbedProgressFn: copy_file's, which OdinStation uses too) */
+#if defined(STATION_CHIHIRO)
+/* ChihiroStation's cabinet buttons, as the D-pad gave them (play's arcade pads): frames left of each, per pad */
+static int arcade_test_frames[SwanStationPS5_MAX_PADS], arcade_service_frames[SwanStationPS5_MAX_PADS];
+/* the pads as the core gets them: L3 and R3 are the cabinet's Test and Service there, so the sticks' own clicks are
+ * taken off and only the D-pad's Test and Service put on */
+static void arcade_cabinet_buttons(PadState *pads)
+{
+    for (int i = 0; i < SwanStationPS5_MAX_PADS; ++i)
+    {
+        pads[i].buttons &= ~(BIT(BTN_L3) | BIT(BTN_R3));
+        if (arcade_test_frames[i] > 0)
+            pads[i].buttons |= BIT(BTN_L3), --arcade_test_frames[i];
+        if (arcade_service_frames[i] > 0)
+            pads[i].buttons |= BIT(BTN_R3), --arcade_service_frames[i];
+    }
+}
+#endif
+
 #if defined(STATION_EMBEDDED)
 /* Inside another app (src/embed.h): the game picked on the shelf, handed to the host by station_embedded_run */
 static char embedded_path[SwanStationPS5_PATH_MAX];
@@ -3302,11 +3320,19 @@ static void game_help_draw(void)
         str_copy(menu, sizeof(menu), combo);
     char test[48];
     snprintf(test, sizeof(test), "{Up} %s", tr("(hold)")); /* the core's TestButton: D-pad up held a second */
+#if defined(STATION_CHIHIRO)
+    char service[48];
+    snprintf(service, sizeof(service), "{Down} %s", tr("(hold)")); /* ChihiroStation: Service on the D-pad, not R3 */
+#endif
     const char *lines[][2] = {{menu, tr("Game menu")},
                               {"{Touchpad}", tr("Insert coin")},
                               {"{Options}", tr("Start")},
                               {test, tr("Test menu")},
+#if defined(STATION_CHIHIRO)
+                              {service, tr("Service")}};
+#else
                               {"{R3}", tr("Service")}};
+#endif
     const int n = (int)(sizeof(lines) / sizeof(lines[0]));
     const float shown = (now - help_start) / 1000.0f, left = (help_until - now) / 1000.0f;
     const float a = left < 0.4f ? left / 0.4f : shown < 0.25f ? shown / 0.25f : 1.0f;
@@ -4264,6 +4290,56 @@ static void game_screen(PadState *pads)
         if (touch_of[i])
             pads[i].buttons &= ~(BIT(BTN_L3) | BIT(BTN_R3));
         pads[i].buttons &= ~BIT(BTN_L3);
+#if defined(STATION_CHIHIRO)
+        /* ChihiroStation: no stick ever reaches Test, Service or a coin. L3 and R3 go to no cabinet button (R3 still
+         * centres the gun games' sight, in controls_apply, then is taken off: arcade_cabinet_buttons). Test and Service
+         * come only from the D-pad itself, read here before the stick can drive it: Up held 2 s is Test, Down held 2 s
+         * Service. After Test, the cabinet's test menu is worked from the D-pad: Down is Service (the next item), Cross
+         * is Test (choose); that ends 20 s after its last press. */
+        {
+            static uint64_t up_since[SwanStationPS5_MAX_PADS], down_since[SwanStationPS5_MAX_PADS];
+            static bool up_fired[SwanStationPS5_MAX_PADS], down_fired[SwanStationPS5_MAX_PADS];
+            static uint64_t test_menu_until[SwanStationPS5_MAX_PADS];
+            static uint32_t prev[SwanStationPS5_MAX_PADS];
+            const uint32_t b = pads[i].buttons, newly_b = b & ~prev[i];
+            prev[i] = b;
+            const bool in_test_menu = t_now < test_menu_until[i];
+            if (!(b & BIT(BTN_UP)))
+                up_since[i] = 0, up_fired[i] = false;
+            else if (!up_since[i])
+                up_since[i] = t_now;
+            else if (!up_fired[i] && t_now - up_since[i] >= 2000000)
+            {
+                up_fired[i] = true;
+                arcade_test_frames[i] = 6;
+                test_menu_until[i] = t_now + 20000000;
+                SwanStationPS5_log("arcade: up held 2 s on pad %d: Test (the test menu's D-pad on)", i + 1);
+            }
+            if (in_test_menu)
+            {
+                if (newly_b & BIT(BTN_DOWN))
+                    arcade_service_frames[i] = 6, test_menu_until[i] = t_now + 20000000;
+                if (newly_b & BIT(BTN_CROSS))
+                    arcade_test_frames[i] = 6, test_menu_until[i] = t_now + 20000000;
+                if (newly_b & (BIT(BTN_UP) | BIT(BTN_DOWN) | BIT(BTN_CROSS)))
+                    test_menu_until[i] = t_now + 20000000;
+                /* (the game sees no D-pad or Cross while its test menu is worked) */
+                pads[i].buttons &= ~(BIT(BTN_UP) | BIT(BTN_DOWN) | BIT(BTN_CROSS));
+                down_since[i] = 0, down_fired[i] = false;
+            }
+            else if (!(b & BIT(BTN_DOWN)))
+                down_since[i] = 0, down_fired[i] = false;
+            else if (!down_since[i])
+                down_since[i] = t_now;
+            else if (!down_fired[i] && t_now - down_since[i] >= 2000000)
+            {
+                down_fired[i] = true;
+                arcade_service_frames[i] = 6;
+                SwanStationPS5_log("arcade: down held 2 s on pad %d: Service", i + 1);
+            }
+        }
+        if (0)
+#endif
         {
             static uint64_t up_since[SwanStationPS5_MAX_PADS];
             static bool up_fired[SwanStationPS5_MAX_PADS];
@@ -4320,6 +4396,9 @@ static void game_screen(PadState *pads)
         }
     }
     controls_apply(pads, &app.settings, app.dt);
+#if defined(STATION_CHIHIRO)
+    arcade_cabinet_buttons(pads);
+#endif
     host_set_pads(pads);
 
     /* Pace by the audio queue: the core's 59.94/50 Hz never matches the TV
