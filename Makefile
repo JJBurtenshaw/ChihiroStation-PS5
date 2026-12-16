@@ -69,9 +69,15 @@ STATION_DEFINITIONS := STATION_SYSTEM_ODIN=1
 APP_CORE ?= odin
 APP_PARAM ?= systems/odin/sce_sys/param.json
 APP_SCE_SYS ?= systems/odin/sce_sys
+else ifeq ($(SYSTEM),chihiro)
+# ChihiroStation: Sega Chihiro, xbased's core going in (docs/CHIHIRO.md); the test core until then
+STATION_DEFINITIONS := STATION_SYSTEM_CHIHIRO=1
+APP_CORE ?= stub
+APP_PARAM ?= systems/chihiro/sce_sys/param.json
+APP_SCE_SYS ?= systems/chihiro/sce_sys
 # NEW-STATION: a new system's block goes here (tools/new-station.py writes it)
 else
-$(error SYSTEM must be saturn, pce, md, snes, vb, stereo, naomi or stub (or a system tools/new-station.py added))
+$(error SYSTEM must be saturn, pce, md, snes, vb, stereo, naomi, odin, chihiro or stub (or a system tools/new-station.py added))
 endif
 export SYSTEM
 # RC=N: a release candidate, its version X.Y.Z-rcN (src/SwanStationPS5.h), its zip <App>-PS5-vX.Y.Z-rcN.zip

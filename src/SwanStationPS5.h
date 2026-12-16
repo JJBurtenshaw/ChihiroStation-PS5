@@ -53,6 +53,8 @@
 #include "profiles/naomi.h"
 #elif defined(STATION_SYSTEM_ODIN)
 #include "profiles/odin.h"
+#elif defined(STATION_SYSTEM_CHIHIRO)
+#include "profiles/chihiro.h"
 /* NEW-STATION: tools/new-station.py adds a new system's profile here */
 #else
 #include "profiles/saturn.h"

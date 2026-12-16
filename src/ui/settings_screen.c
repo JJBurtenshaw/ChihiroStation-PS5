@@ -392,7 +392,7 @@ static const Row LIBRARY[] = {
      APPLY_NOW, SP_STATS, true, NO_FIELD, NULL, 0, 0},
     {NULL, "Memory cards", "Every game's memory card: see the saves, export a card, import one.", K_ACTION,
      APPLY_NOW, SP_MEMCARDS, true, NO_FIELD, NULL, 0, 0},
-#if defined(STATION_NAOMI)
+#if defined(STATION_NON_GAMES)
     {NULL, "Hide non-games",
      "Sets that aren't games to play: firmware and update discs, setup and test utilities, the satellite units of linked cabinets. On hides them (from every category and from search). Nothing is deleted.",
      K_TOGGLE, APPLY_NOW, SP_NONE, true, BOOL_FIELD(hide_unlicensed), SHOWN_HIDDEN, 2, 0},

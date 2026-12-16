@@ -8,6 +8,15 @@
 
 #define STATION_NAOMI 1                               /* this system's own code: #if defined(STATION_NAOMI) */
 #define STATION_ARCADE_SHELF 1                              /* the arcade shelf, as Supermodel's: ROM sets, title screens as posters */
+#define STATION_ARCADE_SETS 1                               /* an arcade app of its own: a game's sets one game, picked from a
+                                                             * menu as it starts (src/ui/coverflow.c) */
+#define STATION_MAME_FOLDER 1                               /* a MAME ROMs folder read as it is: the sets on the game list, a
+                                                             * GD-ROM's CHD in a folder of its set's name (src/library.c) */
+#define STATION_BIOS_SETS "naomi", "naomi2", "naomigd", "awbios", "hod2bios", "f355bios", "f355dlx", "airlbios", \
+                          "naomi2gd", "triforce"            /* the boards' BIOS sets: beside the games, not games */
+#define STATION_ARCADE_PADS 1                               /* a coin on a touchpad press, Test on the D-pad's up held 2 s */
+#define STATION_NON_GAMES 1                                 /* Settings > Library > Hide non-games */
+#define STATION_NO_QUICK_RESUME 1                           /* Quick resume off at first: a state is 40 to 80 MB */
 #define STATION_ARCADE_SYSTEMS "Sega Naomi, Naomi 2 and Sammy Atomiswave" /* under the logo as it starts */
 #define SwanStationPS5_NAME "NaomiStation"            /* identifiers: network requests' User-Agent, Vulkan's app name */
 #define SwanStationPS5_TITLE "NaomiStation"           /* what is shown on screen */

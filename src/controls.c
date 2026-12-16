@@ -11,6 +11,9 @@
 
 #include "cheats.h"
 #include "core/host.h"
+#if defined(STATION_CHIHIRO)
+#include "core/chihiro_games.h"
+#endif
 #include "gamedb.h"
 #include "platform/platform.h"
 #include "ui/draw.h"
@@ -288,6 +291,15 @@ int controls_gun_for(const Game *g, const Settings *s)
         return 0;
     return strstr(g->title, "Brave Firefighters") ? 1 : 0; /* the one game with a gun's sight: never another (Virtual-On
                                                             * Force's twin sticks are the sticks) */
+#elif defined(STATION_CHIHIRO)
+    /* ChihiroStation: the gun games' sight aimed by tilting player 1's controller (Settings > Controls > Gyro aiming;
+     * Automatic: the games whose cabinet has light guns, in the game list) */
+    if (s->lightgun == 1 || !g)
+        return 0;
+    {
+        const ChihiroGame *game = chihiro_game(g->path);
+        return game && !strcmp(game->controls, "Light guns") ? 1 : 0;
+    }
 #elif defined(SwanStationPS5_STATION)
     (void)g, (void)s;
     return 0; /* no light gun on this system */
