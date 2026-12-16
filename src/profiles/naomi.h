@@ -14,6 +14,7 @@
                                                              * GD-ROM's CHD in a folder of its set's name (src/library.c) */
 #define STATION_BIOS_SETS "naomi", "naomi2", "naomigd", "awbios", "hod2bios", "f355bios", "f355dlx", "airlbios", \
                           "naomi2gd", "triforce"            /* the boards' BIOS sets: beside the games, not games */
+#define STATION_ARCADE_ART 1                                /* title screens and gameplay pictures downloaded (arcade_art_url) */
 #define STATION_ARCADE_PADS 1                               /* a coin on a touchpad press, Test on the D-pad's up held 2 s */
 #define STATION_NON_GAMES 1                                 /* Settings > Library > Hide non-games */
 #define STATION_NO_QUICK_RESUME 1                           /* Quick resume off at first: a state is 40 to 80 MB */

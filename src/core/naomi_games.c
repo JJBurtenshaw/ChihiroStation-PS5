@@ -81,7 +81,7 @@ static const struct
 #include "naomi_art.inc"
 };
 
-bool naomi_art_url(const char *set, bool snap, char *url, size_t size)
+bool arcade_art_url(const char *set, bool snap, char *url, size_t size)
 {
     if (!set || !url || size < 200)
         return false;

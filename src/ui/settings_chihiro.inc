@@ -41,6 +41,11 @@ static const Row CHIHIRO_HELP[] = {
      K_CHOICE, APPLY_NOW, SP_NONE, true, INT_FIELD(game_help), CHIHIRO_HELP_TIMES, 5, 0, NULL},
 };
 
+static const Row CHIHIRO_ART_DOWNLOAD[] = {
+    {NULL, "Download missing covers", "Fetches each game's title screen (its picture on the shelf) and a gameplay picture (on Details) from ArcadeDB, for the sets that have none on your NFS shares or the console. A set with no picture there keeps its name poster.", K_TOGGLE,
+     APPLY_NOW, SP_NONE, true, BOOL_FIELD(cover_download), OFF_ON, 2, 0, NULL},
+};
+
 static const Row CHIHIRO_COVERS_ALL[] = {
     {NULL, "Look for missing covers", "Goes through the whole library now, in the background, looking again for each game's title screen on the console and your NFS shares (Skraper's screenshottitle beside the sets, or its screenshot when there's none). Another picture (a flyer, a logo) can be picked by hand: on the shelf, Details, then {Square}.", K_ACTION,
      APPLY_NOW, SP_COVERS_ALL, true, NO_FIELD, NULL, 0, 0, NULL},
@@ -111,7 +116,7 @@ static const StationSwap STATION_SWAPS[] = {
     DROP(LIBRARY, "Game logos"), /* (the title screens have the logo) */
     DROP(LIBRARY, "Spines"),
     DROP(LIBRARY, "Cover lighting"),
-    DROP(LIBRARY, "Download missing covers"),
+    SWAP(LIBRARY, "Download missing covers", CHIHIRO_ART_DOWNLOAD), /* title screens and gameplay pictures (arcade_art_url) */
     SWAP(LIBRARY, "Look for every missing cover", CHIHIRO_COVERS_ALL),
     DROP(SYSTEM, "Start BIOS"),
     DROP(SYSTEM, "Region"), /* a new system's emulation rows go in its place: SWAP(SYSTEM, "Region", ...) */
