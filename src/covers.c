@@ -1585,8 +1585,10 @@ static uint8_t *produce(const Slot *job, int *w, int *h, bool *placeholder, int 
         char file[140], url[700];
         snprintf(file, sizeof(file), "titles/%.100s.png", job->file_name);
         path_join(path, sizeof(path), paths.covers, file);
-        if (!path_exists(path) && download_enabled && network_failures < 3 && !missed_recently(job->key) &&
-            naomi_art_url(job->file_name, false, url, sizeof(url)))
+        /* (ArcadeDB's are asked whatever an earlier look remembered: those weren't looked for then) */
+        if (!path_exists(path) && download_enabled && network_failures < 3 &&
+            naomi_art_url(job->file_name, false, url, sizeof(url)) &&
+            (strstr(url, "arcadeitalia") || !missed_recently(job->key)))
         {
             SDL_LockMutex(net_lock);
             char dir[SwanStationPS5_PATH_MAX], target[300];
