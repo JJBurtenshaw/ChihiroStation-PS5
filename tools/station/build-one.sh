@@ -6,7 +6,8 @@
 #
 # Settings (environment variables, all optional):
 #   SYSTEM       stub (StubStation, the default), saturn (YmirStation), pce (TurboStation), md (MegaStation), snes (CycleStation),
-#                vb (RedStation), stereo (StereoStation), naomi (NaomiStation)
+#                vb (RedStation), stereo (StereoStation), naomi (NaomiStation), chihiro (ChihiroStation: the test core
+#                until xbased's is in, docs/CHIHIRO.md)
 #   YMIR_SOURCE  YmirStation: a checkout of Ymir, cloned there if missing                 (default: ~/Ymir)
 #   YMIR_COMMIT  the Ymir commit to build (default: the one the app is tested on); "current": as checked out
 #   SATURN_BIOS  a folder holding your Saturn BIOS, with SATURN_GAME a disc image: also build and run the PC test of the
