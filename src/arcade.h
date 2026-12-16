@@ -31,7 +31,8 @@ bool arcade_game_info(const char *path, ArcadeGame *out);
 
 #if defined(STATION_NAOMI)
 /* NaomiStation: where libretro-thumbnails keeps a set's title screen (snap false) or gameplay picture (snap true), its
- * file name made a URL; false when it has none (src/core/naomi_games.c, naomi_art.inc) */
+ * file name made a URL, or else ArcadeDB's by the set's name; false for a set not on the list (src/core/naomi_games.c,
+ * naomi_art.inc) */
 bool naomi_art_url(const char *set, bool snap, char *url, size_t size);
 #endif
 

@@ -1615,9 +1615,10 @@ static uint8_t *produce(const Slot *job, int *w, int *h, bool *placeholder, int 
                 network_failures = 0;
             if (r != NET_OK || !picture_ok(path, job->title))
                 remove(path);
-            if (!path_exists(path) && network_failures == 0)
+            /* (ArcadeDB, for a set libretro-thumbnails lacks: asked again next time, not remembered as none) */
+            if (!path_exists(path) && network_failures == 0 && !strstr(url, "arcadeitalia"))
                 remember_miss(job->key);
-            SwanStationPS5_log("covers: %s's title screen: %s", job->title, path_exists(path) ? "ok" : "none");
+            SwanStationPS5_log("covers: %s's title screen (%s): %s", job->title, url, path_exists(path) ? "ok" : "none");
             SDL_UnlockMutex(net_lock);
         }
         uint8_t *px = path_exists(path) ? load_image(path, w, h) : NULL;

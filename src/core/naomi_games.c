@@ -70,6 +70,7 @@ bool arcade_game_info(const char *path, ArcadeGame *out)
     return false;
 }
 /* libretro-thumbnails' pictures of each set (tools/make-naomi-art.py) */
+#define NAOMI_ART_ADB "https://adb.arcadeitalia.net/media/mame.current/"
 static const char *const NAOMI_ART_REPOS[] = {"Sega_-_Naomi", "Sega_-_Naomi_2", "Atomiswave"};
 static const struct
 {
@@ -103,6 +104,14 @@ bool naomi_art_url(const char *set, bool snap, char *url, size_t size)
         url[w] = '\0';
         return true;
     }
+    /* a set libretro-thumbnails doesn't have (medal, prize and card games, Club Kart for Cycraft, Dragon Treasure...):
+     * ArcadeDB's pictures of MAME's sets, by the set's name */
+    for (size_t i = 0; i < sizeof(GAMES) / sizeof(GAMES[0]); ++i)
+        if (!strcasecmp(GAMES[i].name, set))
+        {
+            snprintf(url, size, "%s%s/%s.png", NAOMI_ART_ADB, snap ? "ingames" : "titles", GAMES[i].name);
+            return true;
+        }
     return false;
 }
 #endif
