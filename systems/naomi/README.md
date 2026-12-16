@@ -57,8 +57,11 @@ revisions, `cvs2mf.zip` beside `cvs2.zip`) are one game on the shelf, offered as
 `src/core/naomi_games.inc`, made by `tools/make-naomi-games.py` from Flycast's and MAME's.
 
 Each game stands as its title screen, as on Supermodel's shelf: Skraper's `media/screenshottitle/<set>.png` beside the
-games (or `media/screenshot/`), or a picture picked in Details with Square. With none, it gets a poster with its name,
-maker and year.
+games (or `media/screenshot/`), or a picture picked in Details with Square. With none of those, its title screen is
+downloaded from libretro-thumbnails (its Sega - Naomi, Sega - Naomi 2 and Atomiswave folders), and Details shows a
+gameplay picture from there too, while Settings > Library > Download missing covers is on. The sets' pictures are listed
+in `src/core/naomi_art.inc`, made by `tools/make-naomi-art.py`. A game with no picture anywhere gets a poster with its
+name, maker and year.
 
 ### A whole MAME ROMs folder
 

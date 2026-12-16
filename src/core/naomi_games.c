@@ -7,6 +7,7 @@
 #if defined(STATION_NAOMI)
 #include "../arcade.h"
 
+#include <ctype.h>
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
@@ -66,6 +67,42 @@ bool arcade_game_info(const char *path, ArcadeGame *out)
             out->non_game = GAMES[i].non_game != 0;
             return true;
         }
+    return false;
+}
+/* libretro-thumbnails' pictures of each set (tools/make-naomi-art.py) */
+static const char *const NAOMI_ART_REPOS[] = {"Sega_-_Naomi", "Sega_-_Naomi_2", "Atomiswave"};
+static const struct
+{
+    const char *set;
+    int repo;
+    const char *title, *snap;
+} ART[] = {
+#include "naomi_art.inc"
+};
+
+bool naomi_art_url(const char *set, bool snap, char *url, size_t size)
+{
+    if (!set || !url || size < 200)
+        return false;
+    for (size_t i = 0; i < sizeof(ART) / sizeof(ART[0]); ++i)
+    {
+        if (strcasecmp(ART[i].set, set))
+            continue;
+        const char *file = snap ? ART[i].snap : ART[i].title;
+        if (!file[0])
+            return false;
+        size_t w = (size_t)snprintf(url, size, "https://raw.githubusercontent.com/libretro-thumbnails/%s/master/%s/",
+                                    NAOMI_ART_REPOS[ART[i].repo], snap ? "Named_Snaps" : "Named_Titles");
+        for (const unsigned char *p = (const unsigned char *)file; *p && w + 4 < size; ++p)
+        {
+            if (isalnum(*p) || strchr("-._~", *p))
+                url[w++] = (char)*p;
+            else
+                w += (size_t)snprintf(url + w, size - w, "%%%02X", *p);
+        }
+        url[w] = '\0';
+        return true;
+    }
     return false;
 }
 #endif

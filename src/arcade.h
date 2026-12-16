@@ -29,4 +29,10 @@ typedef struct
 /* What the game list knows of the game at path (or of a file name); false when it isn't a game it knows. */
 bool arcade_game_info(const char *path, ArcadeGame *out);
 
+#if defined(STATION_NAOMI)
+/* NaomiStation: where libretro-thumbnails keeps a set's title screen (snap false) or gameplay picture (snap true), its
+ * file name made a URL; false when it has none (src/core/naomi_games.c, naomi_art.inc) */
+bool naomi_art_url(const char *set, bool snap, char *url, size_t size);
+#endif
+
 #endif
