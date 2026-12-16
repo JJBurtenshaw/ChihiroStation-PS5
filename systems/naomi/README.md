@@ -57,8 +57,11 @@ revisions, `cvs2mf.zip` beside `cvs2.zip`) are one game on the shelf, offered as
 `src/core/naomi_games.inc`, made by `tools/make-naomi-games.py` from Flycast's and MAME's.
 
 Each game stands as its title screen, as on Supermodel's shelf: Skraper's `media/screenshottitle/<set>.png` beside the
-games (or `media/screenshot/`), or a picture picked in Details with Square. With none, it gets a poster with its name,
-maker and year.
+games (or `media/screenshot/`), or a picture picked in Details with Square. With none of those, its title screen is
+downloaded from libretro-thumbnails (its Sega - Naomi, Sega - Naomi 2 and Atomiswave folders), and Details shows a
+gameplay picture from there too (ArcadeDB's, by the set, for a game libretro-thumbnails lacks), while Settings > Library >
+Download missing covers is on. The sets' pictures are listed in `src/core/naomi_art.inc`, made by
+`tools/make-naomi-art.py`. A game with no picture anywhere gets a poster with its name, maker and year.
 
 ### A whole MAME ROMs folder
 
@@ -100,6 +103,9 @@ sets (and finds the BIOS sets among them), and a GD-ROM game's disc is looked fo
 | R1, L1, R2, L2 | buttons 5 to 8 |
 | D-pad up, held 2 seconds | test (the operator menu) |
 | R3 | service |
+| Left stick | a trackball or dial (Dynamic Golf, Shootout Pool, Kick '4' Cash), as far as it is pushed |
+| Left stick up / down, right stick up / down | Crackin' DJ's left and right turntables |
+| L2 / R2 | Crackin' DJ's fader: L2 slides it left, R2 right, as far as each is pressed |
 
 **During a game**, hold the touchpad and press: R2 fast forward, Square screenshot. The game menu (save states,
 settings) opens with the buttons chosen in Settings > Controls > Game menu: touchpad + R3, L3 + R3 or Options +

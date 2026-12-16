@@ -364,6 +364,11 @@ static bool fetch_start(int s, bool verify)
     library_title_id(slot->game, local_title, sizeof(local_title));
 #endif
     fetch_url[0] = '\0';
+#if defined(STATION_NAOMI)
+    if (remote && !verify && !strncmp(slot->name, "https://", 8))
+        str_copy(fetch_url, sizeof(fetch_url), slot->name); /* (naomi_art_of: the whole address) */
+    else
+#endif
     if (remote && !verify)
     {
         str_copy(fetch_url, sizeof(fetch_url), KINDS[library_media(slot->game)][slot->kind].base);
@@ -394,6 +399,17 @@ static bool fetch_start(int s, bool verify)
     SDL_AtomicSet(&busy, 0);
     return false;
 }
+
+#if defined(STATION_NAOMI)
+#include "arcade.h"
+/* the address of a game's picture of this kind in libretro-thumbnails, by its set (the file's name) */
+static bool naomi_art_of(const Game *g, int kind, char *url, size_t size)
+{
+    char set[160];
+    covers_file_name(g, set, sizeof(set));
+    return set[0] && naomi_art_url(set, kind == ART_SNAP, url, size);
+}
+#endif
 
 static bool load(Slot *slot)
 {
@@ -472,6 +488,16 @@ PlatTexture *art_get(const Game *g, int kind)
             snprintf(src, sizeof(src), "%s.src", path);
             slot->verify = app.global.local_art && path_exists(src); /* (on the console: no trip to a share) */
         }
+#if defined(STATION_NAOMI)
+        /* NaomiStation: its set's title screen and gameplay picture in libretro-thumbnails (src/core/naomi_art.inc),
+         * the name its whole address */
+        else if ((kind == ART_SNAP || kind == ART_TITLE) && app.global.cover_download &&
+                 naomi_art_of(g, kind, slot->name, sizeof(slot->name)))
+        {
+            SwanStationPS5_log("art: %s %s -> %s", KINDS[0][kind].folder, g->title, slot->name);
+            slot->state = ST_WAITING;
+        }
+#endif
 #if defined(STATION_ARCADE_SHELF)
         else if (kind < ART_DISC && kind == ART_BEZEL &&
 #else
