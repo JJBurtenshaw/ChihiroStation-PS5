@@ -418,8 +418,12 @@ static void context_reset(void)
         g_core_state = -1;
     }
     pthread_attr_destroy(&attr);
+    /* the profile only when asked for (a file named run-xbased-profile in the data folder): it reads the guest
+     * CPU's thread's stack from a signal, and a read past that stack's end can reach memory the PS5 doesn't let be
+     * read (SYSTEM_XO_VIOLATION) */
     pthread_t prof;
-    if (created == 0 && pthread_create(&prof, NULL, prof_thread, NULL) == 0)
+    if (created == 0 && access("/data/ChihiroStation/run-xbased-profile", F_OK) == 0 &&
+        pthread_create(&prof, NULL, prof_thread, NULL) == 0)
         pthread_detach(prof);
 }
 

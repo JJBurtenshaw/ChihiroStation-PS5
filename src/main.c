@@ -5860,21 +5860,18 @@ resume:;
         }
 #endif
 #if defined(STATION_CHIHIRO) && defined(__PROSPERO__)
-        /* ChihiroStation, while xbased's core is ported: the memory test (src/core/chihiro_probe.c), once for each
-         * version, the first time the shelf shows */
+        /* ChihiroStation: xbased's memory test (src/core/chihiro_probe.c), the first time the shelf shows, only when
+         * asked for: a file named run-xbased-probe in the data folder, taken away as the test starts */
         static bool probed;
         if (!probed && app.screen == SCREEN_LIBRARY)
         {
             probed = true;
             const char *log_path = SwanStationPS5_DATA_ROOT "/xbased-probe-app.log";
-            char marker[SwanStationPS5_PATH_MAX];
-            snprintf(marker, sizeof(marker), "%s/xbased-probe-%s.done", SwanStationPS5_DATA_ROOT, SwanStationPS5_VERSION);
-            if (!path_exists(marker))
+            const char *marker = SwanStationPS5_DATA_ROOT "/run-xbased-probe";
+            if (path_exists(marker))
             {
                 extern int xbased_probe_run(const char *log_path, int to_stdout);
-                FILE *f = fopen(marker, "w"); /* first: a test that crashes the app isn't run again */
-                if (f)
-                    fclose(f);
+                remove(marker); /* first: a test that crashes the app isn't run again */
                 SwanStationPS5_log("xbased: the memory test, into %s", log_path);
                 const int failed = xbased_probe_run(log_path, 0);
                 SwanStationPS5_log("xbased: the memory test: %d failed", failed);
