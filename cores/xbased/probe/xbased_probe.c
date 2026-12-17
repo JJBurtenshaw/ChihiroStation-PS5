@@ -18,6 +18,9 @@
  *   6. protection of 4 KiB inside a 16 KiB page
  *   7. what a fault costs (protect, touch, handler opens it), the way dirty tracking takes them
  *   8. executable memory: code written and run, outside and inside the reservation
+ *  10. what the port does instead (the app's code is at 0x400000, inside the low 4 GiB): 4 GiB of address space
+ *      reserved anywhere (sceKernelReserveVirtualRange), RAM mapped into it, and the guest's 32-bit addresses reached
+ *      through the GS segment's base (the translator's gs: and addr32 prefixes), which a signal leaves as it was
  *   9. what xbased itself asks: the guest's 4 GiB at host address 0 (from 0x10000, its translated code runs guest code
  *      at the guest's own addresses), RAM at 0x80000000 there, code run there; or, failing that, what is in the way
  *
@@ -577,6 +580,123 @@ static void test_low(void)
     munmap(r, len);
 }
 
+/* ------------------------------------------------- the guest through %gs */
+
+#if defined(__x86_64__) && defined(__FreeBSD__)
+#include <machine/sysarch.h>
+#endif
+
+/* a 32-bit address read through %gs (65 67 8b 00: mov eax, gs:[eax]) */
+__attribute__((noinline)) static uint32_t gs_read(uint32_t addr)
+{
+    uint32_t v = addr;
+    __asm__ volatile(".byte 0x65, 0x67, 0x8b, 0x00" : "+a"(v) : : "memory");
+    return v;
+}
+
+static void test_gs(void)
+{
+    say("\n10. The guest's 4 GiB anywhere, reached through %%gs\n");
+#if !defined(__x86_64__) || !defined(AMD64_SET_GSBASE)
+    say("  (FreeBSD's sysarch only)\n");
+#else
+    uint8_t *base = NULL;
+#if defined(__PROSPERO__)
+    {
+        void *at = NULL;
+        int rc = sceKernelReserveVirtualRange(&at, GIB4, 0, 0x10000);
+        say("  sceKernelReserveVirtualRange(4 GiB): %#x at %p\n", (unsigned)rc, at);
+        if (rc == 0)
+            base = at;
+    }
+#endif
+    if (!base)
+    {
+        void *p = mmap(NULL, GIB4, PROT_NONE, MAP_ANON | MAP_PRIVATE, -1, 0);
+        base = p == MAP_FAILED ? NULL : p;
+    }
+    result(base != NULL, "4 GiB of address space reserved");
+    if (!base)
+        return;
+    /* RAM at its window: shared memory, or else direct memory */
+    uint8_t *window = base + WINDOW;
+    int ram = 0;
+    int fd = shm_open(SHM_ANON, O_RDWR | O_CREAT, 0600);
+    if (fd >= 0 && ftruncate(fd, RAM_SIZE) == 0 &&
+        mmap(window, RAM_SIZE, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0) == window)
+    {
+        uint8_t *low = base + 0x10000;
+        ram = mmap(low, 16384, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0x10000) == low &&
+              same_bytes(low, window + 0x10000, 0x77);
+        say("  shared memory: RAM at +0x80000000, a page of it again at +0x10000: %s\n", ram ? "the same bytes" : "no");
+    }
+    else
+        say("  shared memory (128 MiB) into it: %s\n", strerror(errno));
+    result(ram, "shared memory mapped twice inside it (the guest's RAM)");
+#if defined(__PROSPERO__)
+    if (!ram)
+    {
+        int64_t phys = 0;
+        int rc = sceKernelAllocateDirectMemory(0, sceKernelGetDirectMemorySize(), RAM_SIZE, 0x200000, 0, &phys);
+        void *at = window;
+        int rc2 = rc < 0 ? rc : sceKernelMapDirectMemory(&at, RAM_SIZE, 0x3, 0x10, phys, 0x200000);
+        void *low = base + 0x10000;
+        int rc3 = rc2 < 0 ? rc2 : sceKernelMapDirectMemory(&low, 16384, 0x3, 0x10, phys + 0x10000, 16384);
+        ram = rc3 >= 0 && at == window && low == base + 0x10000 && same_bytes(low, window + 0x10000, 0x78);
+        say("  direct memory instead: %#x, %#x, %#x\n", (unsigned)rc, (unsigned)rc2, (unsigned)rc3);
+        result(ram, "direct memory mapped twice inside it (the guest's RAM)");
+    }
+#endif
+    if (!ram)
+        return;
+    /* %gs's base the guest's 0: its addresses read through it */
+    uint64_t old = 0, now = 0;
+    sysarch(AMD64_GET_GSBASE, &old);
+    uint64_t want = (uint64_t)(uintptr_t)base;
+    int rc = sysarch(AMD64_SET_GSBASE, &want);
+    sysarch(AMD64_GET_GSBASE, &now);
+    say("  sysarch(AMD64_SET_GSBASE, %p): %d (it was %#lx, now %#lx)\n", (void *)base, rc, (unsigned long)old,
+        (unsigned long)now);
+    *(volatile uint32_t *)(window + 0x123450) = 0x12345678u;
+    *(volatile uint32_t *)(window + 0x10000) = 0xcafef00du;
+    int ok = 0, ok2 = 0, kept = 0;
+    if (rc == 0 && !sigsetjmp(recover, 1))
+    {
+        fault_mode = MODE_UNEXPECTED;
+        ok = gs_read(WINDOW + 0x123450) == 0x12345678u;
+        ok2 = gs_read(0x10000) == 0xcafef00du; /* (the alias at +0x10000) */
+        /* a signal in between (a fault caught and gone past) leaves %gs's base as it was */
+        raise(SIGBUS);
+    }
+    else if (rc == 0)
+    {
+        uint64_t after = 0;
+        sysarch(AMD64_GET_GSBASE, &after);
+        kept = after == want && gs_read(0x10000) == 0xcafef00du;
+        say("  after a signal: %%gs's base %#lx\n", (unsigned long)after);
+    }
+    result(ok, "a guest address read through %gs (gs: and a 32-bit address)");
+    result(ok2, "the same page through its other address");
+    result(kept, "%gs's base kept through a signal");
+    sysarch(AMD64_SET_GSBASE, &old);
+    /* a fault through %gs: its address is the host's (base + the guest's) */
+    if (rc == 0)
+    {
+        sysarch(AMD64_SET_GSBASE, &want);
+        fault_count = 0;
+        if (!sigsetjmp(recover, 1))
+        {
+            fault_mode = MODE_UNEXPECTED;
+            (void)gs_read(0x40000000u); /* nothing mapped there */
+        }
+        sysarch(AMD64_SET_GSBASE, &old);
+        say("  a read of guest 0x40000000 faults at %#lx (the base + 0x40000000: %#lx)\n", (unsigned long)fault_addr,
+            (unsigned long)(want + 0x40000000u));
+        result(fault_count == 1 && fault_addr == want + 0x40000000u, "a fault through %gs gives the host's address");
+    }
+#endif
+}
+
 int xbased_probe_run(const char *log_path, int to_stdout)
 {
     passed = failed = 0;
@@ -600,6 +720,7 @@ int xbased_probe_run(const char *log_path, int to_stdout)
     test_direct();
     test_faults();
     test_exec();
+    test_gs();
     test_low();
 
     sigaction(SIGSEGV, &old_segv, NULL);
