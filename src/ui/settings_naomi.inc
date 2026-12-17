@@ -31,11 +31,6 @@ static const Row NAOMI_LAUNCH[] = {
      K_TOGGLE, APPLY_NOW, SP_NONE, true, BOOL_FIELD(cart_animation), OFF_ON, 2, 0, NULL},
 };
 
-static const Row NAOMI_SAVES[] = {
-    {NULL, "Saves", "Each game's save RAM (the test core counts {Circle} presses in it): see them, export them, delete them, or import a .sav file. Also on the shelf with {Touchpad}.",
-     K_ACTION, APPLY_NOW, SP_MEMCARDS, true, NO_FIELD, NULL, 0, 0, NULL},
-};
-
 #if defined(STATION_CASE_CHOICE)
 static const char *const NAOMI_CASE_STYLES[] = {"Jewel case", "DVD case", "By cover"};
 
@@ -91,7 +86,7 @@ static const StationSwap STATION_SWAPS[] = {
     DROP(CONTROLS, "Light gun"),
     DROP(CONTROLS, "Stick response"),
     DROP(CONTROLS, "Touchpad shortcuts"),
-    SWAP(LIBRARY, "Memory cards", NAOMI_SAVES),
+    DROP(LIBRARY, "Memory cards"), /* no Saves screen (STATION_NO_SAVES_SCREEN): Flycast keeps its own */
     SWAP(LIBRARY, "Disc animation", NAOMI_LAUNCH), /* discs and cartridges, each on its own */
 #if defined(STATION_JEWEL_ONLY) || defined(STATION_DVD_ONLY)
     DROP(LIBRARY, "Case size"), /* every game in one kind of case: no tall ones */

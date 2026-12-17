@@ -3682,6 +3682,11 @@ static void nfs_copy_input(uint32_t *pressed)
     nc.start = true;
 }
 
+bool app_game_loading(void)
+{
+    return nc.active || nc.start;
+}
+
 static void nfs_copy_draw(void)
 {
     if (nc.start)
@@ -3693,7 +3698,7 @@ static void nfs_copy_draw(void)
     if (!nc.active)
         return;
     const float w = (float)plat_width(), h = (float)plat_height();
-    draw_rect(0, 0, w, h, argb_alpha(0xff000000u, 0.85f));
+    draw_rect(0, 0, w, h, argb_alpha(0xff000000u, 0.6f)); /* (over the game's picture, the shelf's launch) */
     const uint64_t done = (uint64_t)SDL_AtomicGet(&nc.done_kb) << 10, total = (uint64_t)SDL_AtomicGet(&nc.total_kb) << 10;
     const uint32_t now = SDL_GetTicks();
     if (done != nc.last_done)
@@ -3722,6 +3727,12 @@ static void nfs_copy_draw(void)
         text_draw(w * 0.5f, by + 84, 26, FONT_REGULAR, 0xffffc060u, ALIGN_CENTER, wait);
     }
     text_draw(w * 0.5f, by + 128, 24, FONT_REGULAR, 0xff9098a8u, ALIGN_CENTER, tr("{Circle} Stop"));
+}
+#endif
+#if !defined(STATION_ARCADE_SETS)
+bool app_game_loading(void)
+{
+    return false; /* (no copy before a game starts: "Loading..." under its picture until it does) */
 }
 #endif
 

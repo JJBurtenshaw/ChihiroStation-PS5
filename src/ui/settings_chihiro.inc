@@ -53,11 +53,6 @@ static const Row CHIHIRO_COVERS_ALL[] = {
      APPLY_NOW, SP_EXPORT_ART, true, NO_FIELD, NULL, 0, 0, NULL},
 };
 
-static const Row CHIHIRO_SAVES[] = {
-    {NULL, "Saves", "Each game's saved data (the board's settings, high scores and records): see them, export them, delete them, or import a .sav file. Also on the shelf with {Touchpad}.",
-     K_ACTION, APPLY_NOW, SP_MEMCARDS, true, NO_FIELD, NULL, 0, 0, NULL},
-};
-
 #if defined(STATION_CASE_CHOICE)
 static const char *const CHIHIRO_CASE_STYLES[] = {"Jewel case", "DVD case", "By cover"};
 
@@ -106,7 +101,7 @@ static const StationSwap STATION_SWAPS[] = {
     SWAP(CONTROLS, "Light gun", CHIHIRO_AIM),
     DROP(CONTROLS, "Stick response"),
     DROP(CONTROLS, "Touchpad shortcuts"),
-    SWAP(LIBRARY, "Memory cards", CHIHIRO_SAVES),
+    DROP(LIBRARY, "Memory cards"), /* no Saves screen (STATION_NO_SAVES_SCREEN): xbased keeps its own */
     /* the arcade shelf (Supermodel-PS5's): title screens as posters, no discs or cases */
     DROP(LIBRARY, "Disc animation"),
     DROP(LIBRARY, "Disc in tray"),
