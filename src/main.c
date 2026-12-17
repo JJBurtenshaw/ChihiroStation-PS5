@@ -5742,12 +5742,12 @@ resume:;
             if (!path_exists(marker))
             {
                 extern int xbased_probe_run(const char *log_path, int to_stdout);
+                FILE *f = fopen(marker, "w"); /* first: a test that crashes the app isn't run again */
+                if (f)
+                    fclose(f);
                 SwanStationPS5_log("xbased: the memory test, into %s", log_path);
                 const int failed = xbased_probe_run(log_path, 0);
                 SwanStationPS5_log("xbased: the memory test: %d failed", failed);
-                FILE *f = fopen(marker, "w");
-                if (f)
-                    fclose(f);
                 char note[200];
                 snprintf(note, sizeof(note), "Memory test for xbased: %s. Report: %s", failed ? "some checks failed" : "all passed",
                          log_path);

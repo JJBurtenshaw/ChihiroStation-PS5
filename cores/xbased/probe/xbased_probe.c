@@ -446,6 +446,19 @@ static void test_exec(void)
     if (code == MAP_FAILED)
         say("  mmap(read-write-execute): %s\n", strerror(errno));
     result(code != MAP_FAILED && run_code(code), "read-write-execute memory: code written and run");
+#if defined(__PROSPERO__)
+    {
+        /* as LindberghStation's guest: direct memory, mapped read-write, then made executable */
+        int64_t phys = 0;
+        void *at = NULL;
+        int rc = sceKernelAllocateDirectMemory(0, sceKernelGetDirectMemorySize(), 1u << 20, 0x200000, 0, &phys);
+        int rc2 = rc < 0 ? rc : sceKernelMapDirectMemory(&at, 1u << 20, 0x3, 0, phys, 0x200000);
+        int rc3 = rc2 < 0 ? rc2 : sceKernelMprotect(at, 1u << 20, 0x7);
+        say("  direct memory: %#x, mapped %#x at %p, made executable %#x\n", (unsigned)rc, (unsigned)rc2, at,
+            (unsigned)rc3);
+        result(rc3 >= 0 && run_code(at), "direct memory made executable: code written and run");
+    }
+#endif
     if (reservation)
     {
         uint8_t *in = reservation + 0x100000;
@@ -483,6 +496,25 @@ static void test_low(void)
         reservation = NULL;
     }
     const size_t len = GIB4 - 0x10000;
+    if ((uintptr_t)test_low < GIB4 || (uintptr_t)&passed < GIB4)
+    {
+        /* this program is itself in the low 4 GiB (the PS5 loads an app's code at 0x400000): there's no asking for
+         * them (the PS5 took MAP_FIXED over the app's own code, and it crashed); what's free is mapped instead */
+        say("  this program is inside the low 4 GiB: they can't be the guest's as they are\n");
+        result(0, "the low 4 GiB free for the guest");
+        say("  the low 4 GiB in 64 MiB steps (. free, # in use):\n  ");
+        for (uintptr_t a = 0x4000000; a < GIB4; a += 64u << 20)
+        {
+            void *p = mmap((void *)a, 16384, PROT_NONE, MAP_ANON | MAP_PRIVATE, -1, 0); /* a hint, never fixed */
+            say("%c", p == (void *)a ? '.' : '#');
+            if (p != MAP_FAILED)
+                munmap(p, 16384);
+            if ((a >> 26) % 64 == 63)
+                say("\n  ");
+        }
+        say("\n");
+        return;
+    }
     void *r = mmap((void *)0x10000, len, PROT_NONE, MAP_ANON | MAP_PRIVATE | MAP_FIXED | MAP_EXCL, -1, 0);
     if (r == MAP_FAILED)
         say("  mmap(0x10000, 4 GiB - 64 KiB, fixed, exclusive): %s\n", strerror(errno));
