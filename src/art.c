@@ -753,6 +753,8 @@ bool arcade_art_resolve(char *url, size_t size)
             ok = w > 8 && !strncmp(url, "http", 4);
         }
     }
+    if (!ok && body) /* what it said instead: its first bytes, for a report */
+        SwanStationPS5_log("art: ArcadeDB answered %.300s", body);
     SwanStationPS5_log("art: ArcadeDB %s (%d): %s", key, status, ok ? url : "none");
     free(body);
     return ok;
