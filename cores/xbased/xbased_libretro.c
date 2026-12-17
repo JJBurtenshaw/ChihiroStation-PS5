@@ -88,7 +88,6 @@ static void say(const char *fmt, ...)
     if (g_log)
     {
         fprintf(g_log, "core: %s\n", line);
-        fflush(g_log);
     }
 }
 
@@ -108,6 +107,8 @@ static void put_hex(char **p, uint64_t v)
 /* A line for the fault no handler of xbased's took, then whatever handled it before (the app's, or the crash) */
 static void on_crash(int sig, siginfo_t *si, void *ucp)
 {
+    if (g_log)
+        fflush(g_log); /* (not async-signal-safe: the app is going down anyway) */
     if (g_log_fd >= 0)
     {
         char line[200], *p = line;
@@ -149,8 +150,29 @@ static void on_crash(int sig, siginfo_t *si, void *ucp)
     raise(sig);
 }
 
+static void *log_flusher(void *arg)
+{
+    (void)arg;
+    const struct timespec half = {0, 500000000};
+    for (;;)
+    {
+        nanosleep(&half, NULL);
+        if (g_log)
+            fflush(g_log);
+    }
+    return NULL;
+}
+
 static void crash_log_install(void)
 {
+    static bool flushing;
+    if (!flushing)
+    {
+        pthread_t t;
+        flushing = pthread_create(&t, NULL, log_flusher, NULL) == 0;
+        if (flushing)
+            pthread_detach(t);
+    }
     static const int sigs[] = {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT};
     xbased_ps5_calibrate();
     for (size_t i = 0; i < sizeof(sigs) / sizeof(sigs[0]); ++i)
@@ -521,7 +543,9 @@ bool retro_load_game(const struct retro_game_info *game)
     FILE *log = fopen(XBASED_LOG, "w");
     if (log)
     {
-        setvbuf(log, NULL, _IONBF, 0); /* each line as it comes: a crash keeps the last */
+        /* buffered, flushed twice a second (log_flusher): unbuffered, each line was a write to /data that held the
+         * guest's CPU for tens of ms (beta15's profile: its thread mostly in nc_log); a crash flushes it (on_crash) */
+        setvbuf(log, NULL, _IOFBF, 1u << 16);
         nc_log_set_file(log);
         g_log = log;
         g_log_fd = fileno(log);
