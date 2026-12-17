@@ -280,7 +280,7 @@ static const Theme THEMES[THEME_COUNT] = {
         .switch_off = 0xff4a3e34u, .text = 0xfffff3e8u, .text_dim = 0xffb9a493u, .text_soft = 0xffeedccbu,
         .hint = 0xffbfa996u, .gold = 0xffffc24au, .danger = 0xffff7a7au, .good = 0xff8fd68au,
         .divider = 0xff33281fu, .cover_outline = 0xffff7a1au, .backdrop_tint = 0xffff8c33u, .backdrop = BACKDROP_LAMP,
-        .plain_selection = true,
+        .plain_selection = true, .wallpaper = "shelf_bg.jpg", /* its galaxy (systems/naomi/assets/shelf_bg.jpg) */
         .font_regular = "fonts/Montserrat-500.ttf", .font_bold = "fonts/Montserrat-700.ttf"},
     [THEME_REAL3D] = { /* Naomi 2 */
         .bg = 0xff0a1222u, .bg_deep = 0xff060b16u, .card = 0xff122038u, .card_soft = 0xe0122038u,
