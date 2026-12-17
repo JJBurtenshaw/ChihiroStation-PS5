@@ -810,20 +810,38 @@ bool arcade_art_plain(const char *path)
     uint8_t *rgba = stbi_load(path, &w, &h, &n, 4);
     if (!rgba)
         return false;
-    /* colours in 8 levels a channel, counted on a grid of about 100 x 100 points */
-    static uint32_t bins[512];
+    /* the commonest colour (16 levels a channel) on a grid of about 100 x 100 points, then how much of the picture is
+     * within 24 levels of it (a shaded ground counted whole) */
+    static uint32_t bins[4096];
     memset(bins, 0, sizeof(bins));
     const int sx = w > 100 ? w / 100 : 1, sy = h > 100 ? h / 100 : 1;
-    uint32_t total = 0, top = 0;
+    uint32_t total = 0, top = 0, near = 0;
+    int top_bin = 0;
     for (int y = 0; y < h; y += sy)
         for (int x = 0; x < w; x += sx)
         {
             const uint8_t *p = rgba + ((size_t)y * w + x) * 4;
-            const uint32_t b = ++bins[(p[0] >> 5) << 6 | (p[1] >> 5) << 3 | p[2] >> 5];
-            top = b > top ? b : top;
+            const int b = (p[0] >> 4) << 8 | (p[1] >> 4) << 4 | p[2] >> 4;
+            if (++bins[b] > top)
+                top = bins[b], top_bin = b;
             ++total;
         }
+    const int c[3] = {(top_bin >> 8 & 15) * 16 + 8, (top_bin >> 4 & 15) * 16 + 8, (top_bin & 15) * 16 + 8};
+    for (int y = 0; y < h; y += sy)
+        for (int x = 0; x < w; x += sx)
+        {
+            const uint8_t *p = rgba + ((size_t)y * w + x) * 4;
+            int d = 0;
+            for (int k = 0; k < 3; ++k)
+                d = abs(p[k] - c[k]) > d ? abs(p[k] - c[k]) : d;
+            near += d <= 24;
+        }
     stbi_image_free(rgba);
-    return total && top * 10 >= total * 9;
+    if (!total)
+        return false;
+    /* nearly all one colour (a black frame, the BIOS's "naomi multi system." screen); or mostly a mid grey, the BIOS's
+     * NAOMI logo on its grey (a title on black, as Cosmic Smash's, is 95% black and stays) */
+    const bool grey = abs(c[0] - c[1]) <= 16 && abs(c[1] - c[2]) <= 16 && c[1] >= 88 && c[1] <= 216;
+    return near * 100 >= total * 98 || (grey && near * 100 >= total * 85);
 }
 #endif
