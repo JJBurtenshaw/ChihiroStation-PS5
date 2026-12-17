@@ -515,10 +515,10 @@ index 95d6613..08a606d 100644
          return true;
      }
 diff --git a/native/core/vm.c b/native/core/vm.c
-index 24bada4..82686b1 100644
+index 24bada4..5a2a9c6 100644
 --- a/native/core/vm.c
 +++ b/native/core/vm.c
-@@ -47,9 +47,18 @@ bool nc_vmos_map(NcVm *vm, uint32_t va, uint32_t pa, uint32_t len);
+@@ -47,12 +47,109 @@ bool nc_vmos_map(NcVm *vm, uint32_t va, uint32_t pa, uint32_t len);
  bool nc_vmos_unmap(NcVm *vm, uint32_t va, uint32_t len);
  void nc_vmos_protect(NcVm *vm, uint32_t va, uint32_t len, int prot);
  #else
@@ -537,7 +537,106 @@ index 24bada4..82686b1 100644
  }
  #endif
  
-@@ -93,6 +102,20 @@ bool nc_vm_init(NcVm *vm, uint32_t ram_size)
++#ifdef XBASED_PS5
++/* The PS5's pages are 16 KiB, the guest's 4: the host maps and protects a guest VA block of 16 KiB at once.
++ * - A block maps one 16 KiB block of RAM (g_hmap), so a page's physical address must be its VA's modulo 16 KiB,
++ *   and the block's four pages one physical block: a commit takes physical blocks whole for the VA blocks it
++ *   touches (nc_vm_alloc_phys_for), the pages of one the title hasn't committed held for it (g_hold) until it
++ *   does, and freed with the last of them (nc_vm_free_phys). A held page is reachable unmapped: no fault.
++ * - A block's protection is the strictest its mapped pages want (block_prot); an access a page allows but its
++ *   block doesn't faults and is run against RAM instead (hle/dirty.c, nc_vm_host_allows).
++ * - No page moves alone (movable): a contiguous allocation doesn't compact. */
++#define HPAGE 0x4000u
++#define HSUB (HPAGE / NC_PAGE)
++static uint32_t *g_hmap;  /* per guest VA block: the physical block mapped there + 1, 0 none */
++static uint32_t *g_pblk;  /* per physical block: the user VA block it backs + 1, 0 none (a window's or free) */
++static uint8_t *g_hold;   /* per physical page: held for its block's VA page, not committed */
++
++/* What a mapped guest page wants: none (nc_vm_noaccess), read (tracked, or the title's read-only), or all */
++static int page_wants(const NcVm *vm, uint32_t va)
++{
++    const uint32_t e = vm->pte[va / NC_PAGE];
++    if (!(e & NC_PTE_VALID)) {
++        return PROT_READ | PROT_WRITE; /* (unmapped: no say) */
++    }
++    const uint32_t page = e / NC_PAGE;
++    if (g_na && __atomic_load_n(&g_na[page], __ATOMIC_ACQUIRE)) {
++        return PROT_NONE;
++    }
++    if (__atomic_load_n(&vm->wp[page], __ATOMIC_ACQUIRE) == NC_WP_CLEAN || guest_ro(va)) {
++        return PROT_READ;
++    }
++    return PROT_READ | PROT_WRITE;
++}
++
++/* Block vb's protection: prot for its pages in [lo, hi), what the others want for the rest */
++static int block_prot(const NcVm *vm, uint32_t vb, uint64_t lo, uint64_t hi, int prot)
++{
++    int r = PROT_READ | PROT_WRITE;
++    for (uint32_t i = 0; i < HSUB; i++) {
++        const uint32_t va = vb + i * NC_PAGE;
++        r &= va >= lo && va < hi ? prot : page_wants(vm, va);
++    }
++    return r;
++}
++
++static void guest_protect(NcVm *vm, uint32_t va, size_t len, int prot)
++{
++    if (!len) {
++        return;
++    }
++    const uint64_t lo = va, hi = (uint64_t)va + len;
++    uint64_t vb = lo & ~(uint64_t)(HPAGE - 1);
++    while (vb < hi) {
++        if (vb >= lo && vb + HPAGE <= hi) {
++            /* whole blocks: one call for the run of them */
++            uint64_t end = vb;
++            while (end + HPAGE <= hi) {
++                end += HPAGE;
++            }
++            mprotect(vm->base + vb, (size_t)(end - vb), prot);
++            vb = end;
++            continue;
++        }
++        if (g_hmap[vb / HPAGE]) {
++            mprotect(vm->base + vb, HPAGE, block_prot(vm, (uint32_t)vb, lo, hi, prot));
++        }
++        vb += HPAGE;
++    }
++}
++
++/* Block vb's protection again, from what its pages want */
++static void block_reprotect(NcVm *vm, uint32_t vb)
++{
++    if (g_hmap[vb / HPAGE]) {
++        mprotect(vm->base + vb, HPAGE, block_prot(vm, vb, 0, 0, 0));
++    }
++}
++
++bool nc_vm_host_allows(const NcVm *vm, uint32_t va, bool write)
++{
++    const int p = block_prot(vm, va & ~(HPAGE - 1), 0, 0, 0);
++    return write ? (p & PROT_WRITE) != 0 : (p & PROT_READ) != 0;
++}
++
++bool nc_vm_page_allows(const NcVm *vm, uint32_t va, bool write)
++{
++    const int p = page_wants(vm, va & ~(NC_PAGE - 1));
++    return write ? (p & PROT_WRITE) != 0 : (p & PROT_READ) != 0;
++}
++#else
+ /* prot over the guest's [va, va + len) */
+ static void guest_protect(NcVm *vm, uint32_t va, size_t len, int prot)
+ {
+@@ -62,6 +159,7 @@ static void guest_protect(NcVm *vm, uint32_t va, size_t len, int prot)
+     mprotect(vm->base + va, len, prot);
+ #endif
+ }
++#endif
+ 
+ const char *nc_vm_why;
+ 
+@@ -93,6 +191,26 @@ bool nc_vm_init(NcVm *vm, uint32_t ram_size)
       * guest's 4 GiB at host address 0, from 0x10000 (the kernel keeps the
       * first 64 KiB, mmap_min_addr; no title maps there). A PIE executable
       * and its libraries live far above. */
@@ -551,14 +650,20 @@ index 24bada4..82686b1 100644
 +        return false;
 +    }
 +    vm->base = vm->reservation;
-+    nc_log("xbased-native", "vm: the guest's 4 GiB at %p (reserved)", (void *)vm->base);
++    g_hmap = calloc((1ull << 32) / HPAGE, sizeof(uint32_t));
++    g_pblk = calloc(backing / HPAGE, sizeof(uint32_t));
++    g_hold = calloc(backing / NC_PAGE, 1);
++    if (!g_hmap || !g_pblk || !g_hold) {
++        return false;
++    }
++    nc_log("xbased-native", "vm: the guest's 4 GiB at %p (reserved), mapped by 16 KiB blocks", (void *)vm->base);
 +    if (0)
 +#endif
 +    {
      vm->reservation_len = (1ull << 32) - 0x10000;
  #ifndef MAP_FIXED_NOREPLACE
  #define MAP_FIXED_NOREPLACE 0x100000
-@@ -124,6 +147,7 @@ bool nc_vm_init(NcVm *vm, uint32_t ram_size)
+@@ -124,6 +242,7 @@ bool nc_vm_init(NcVm *vm, uint32_t ram_size)
          }
          nc_log("xbased-native", "vm: the 4 GiB above the guest's aren't free to keep empty");
      }
@@ -566,6 +671,304 @@ index 24bada4..82686b1 100644
  
      /* Guest RAM: a memfd, mapped at every address the guest sees it */
      vm->ram_fd = memfd("xbased-ram");
+@@ -190,19 +309,56 @@ static bool map_at(NcVm *vm, uint32_t va, uint32_t pa, uint32_t at, uint32_t len
+     if (!nc_vmos_map(vm, va, at, len)) {
+         return false;
+     }
+-#else
+-    void *want = vm->base + va;
+-    void *m = mmap(want, len, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, vm->ram_fd, at);
+-    if (m != want) {
+-        nc_log("xbased-native", "vm: map va=%08x pa=%08x len=%x failed: %s", va, pa, len,
+-               strerror(errno));
+-        return false;
+-    }
+ #endif
+     /* the views of RAM (contiguous, GPU) and of the hidden memory (contiguous, twice) */
+     const bool window = va == NC_CONTIG_WINDOW || va == NC_GPU_WINDOW || va == NC_GPU_WINDOW + vm->ram_size ||
+                         (vm->shadow_size && (va == NC_CONTIG_WINDOW + vm->shadow_base ||
+                                              va == NC_CONTIG_WINDOW + nc_vm_shadow_mirror(vm)));
++#if defined(XBASED_PS5)
++    if (window || !((va | at | len) & (HPAGE - 1))) {
++        /* whole blocks (a window, or a commit's own blocks): mapped as they are */
++        void *want = vm->base + va;
++        if (mmap(want, len, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, vm->ram_fd, at) != want) {
++            nc_log("xbased-native", "vm: map va=%08x pa=%08x len=%x failed: %s", va, pa, len, strerror(errno));
++            return false;
++        }
++        for (uint32_t b = 0; b < len; b += HPAGE) {
++            g_hmap[(va + b) / HPAGE] = at + b + 1;
++        }
++    } else {
++        for (uint32_t off = 0; off < len; off += NC_PAGE) {
++            const uint32_t v = va + off, a = at + off, vb = v & ~(HPAGE - 1);
++            uint32_t blk = a - (v & (HPAGE - 1));
++            if ((v ^ a) & (HPAGE - 1)) {
++                /* a page whose address doesn't match its VA's place in the block (a title's own page
++                 * tables): the block shows another block's page there */
++                static unsigned s_warned;
++                if (s_warned++ < 16) {
++                    nc_log("xbased-native", "vm: va %08x -> pa %08x can't be mapped by 16 KiB blocks", v, a);
++                }
++                blk = a & ~(HPAGE - 1);
++            }
++            if (g_hmap[vb / HPAGE] != blk + 1) {
++                void *want = vm->base + vb;
++                if (mmap(want, HPAGE, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, vm->ram_fd, blk) != want) {
++                    nc_log("xbased-native", "vm: map va=%08x pa=%08x failed: %s", vb, blk, strerror(errno));
++                    return false;
++                }
++                g_hmap[vb / HPAGE] = blk + 1;
++            }
++        }
++    }
++#elif !defined(_WIN32)
++    {
++        void *want = vm->base + va;
++        void *m = mmap(want, len, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, vm->ram_fd, at);
++        if (m != want) {
++            nc_log("xbased-native", "vm: map va=%08x pa=%08x len=%x failed: %s", va, pa, len,
++                   strerror(errno));
++            return false;
++        }
++    }
++#endif
+     for (uint32_t off = 0; off < len; off += NC_PAGE) {
+         const uint32_t page = (pa + off) / NC_PAGE;
+         vm->pte[(va + off) / NC_PAGE] = (pa + off) | NC_PTE_VALID;
+@@ -218,12 +374,22 @@ static bool map_at(NcVm *vm, uint32_t va, uint32_t pa, uint32_t at, uint32_t len
+             }
+             vm->rmap[page] = va + off;
+         }
++#ifndef XBASED_PS5
+         if (g_na && g_na[page]) {
+             mprotect(vm->base + va + off, NC_PAGE, PROT_NONE); /* still no access (nc_vm_noaccess) */
+         } else if (vm->wp[page] == NC_WP_CLEAN || guest_ro(va + off)) {
+             mprotect(vm->base + va + off, NC_PAGE, PROT_READ); /* still tracked, or the title's read-only */
+         }
++#endif
++    }
++#ifdef XBASED_PS5
++    /* the blocks as their pages want them (no access, tracked, the title's read-only) */
++    for (uint64_t vb = va & ~(HPAGE - 1); vb < (uint64_t)va + len; vb += HPAGE) {
++        if (block_prot(vm, (uint32_t)vb, 0, 0, 0) != (PROT_READ | PROT_WRITE)) {
++            block_reprotect(vm, (uint32_t)vb);
++        }
+     }
++#endif
+     return true;
+ }
+ 
+@@ -242,11 +408,16 @@ void nc_vm_reprotect(NcVm *vm, uint32_t va, uint32_t len)
+             continue;
+         }
+         const uint32_t page = e / NC_PAGE;
++#ifdef XBASED_PS5
++        (void)page;
++        block_reprotect(vm, (va + off) & ~(HPAGE - 1));
++#else
+         if (g_na && g_na[page]) {
+             mprotect(vm->base + va + off, NC_PAGE, PROT_NONE);
+         } else if (vm->wp[page] == NC_WP_CLEAN || guest_ro(va + off)) {
+             mprotect(vm->base + va + off, NC_PAGE, PROT_READ);
+         }
++#endif
+     }
+ }
+ 
+@@ -411,7 +582,7 @@ bool nc_vm_unmap(NcVm *vm, uint32_t va, uint32_t len)
+     if (!nc_vmos_unmap(vm, va, len)) {
+         return false;
+     }
+-#else
++#elif !defined(XBASED_PS5)
+     void *want = vm->base + va;
+     if (mmap(want, len, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED | MAP_NORESERVE, -1,
+              0) != want) {
+@@ -428,6 +599,24 @@ bool nc_vm_unmap(NcVm *vm, uint32_t va, uint32_t len)
+             __atomic_store_n(&g_ro[(va + off) / NC_PAGE], 0, __ATOMIC_RELEASE);
+         }
+     }
++#ifdef XBASED_PS5
++    /* a block none of whose pages is mapped any more: no access again; one with some: as they want */
++    for (uint64_t vb = va & ~(HPAGE - 1); vb < (uint64_t)va + len; vb += HPAGE) {
++        bool any = false;
++        for (uint32_t i = 0; i < HSUB; i++) {
++            any |= (vm->pte[(vb + i * NC_PAGE) / NC_PAGE] & NC_PTE_VALID) != 0;
++        }
++        if (any) {
++            block_reprotect(vm, (uint32_t)vb);
++        } else if (g_hmap[vb / HPAGE]) {
++            void *want = vm->base + vb;
++            if (mmap(want, HPAGE, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) != want) {
++                nc_log("xbased-native", "vm: unmap va=%08x failed: %s", (uint32_t)vb, strerror(errno));
++            }
++            g_hmap[vb / HPAGE] = 0;
++        }
++    }
++#endif
+     return true;
+ }
+ 
+@@ -580,6 +769,9 @@ uint32_t nc_vm_alloc_phys_ex(NcVm *vm, uint32_t len, uint32_t lo, uint32_t hi, u
+ }
+ 
+ static uint32_t free_pages(const NcVm *vm);
++#ifdef XBASED_PS5
++static void free_one(NcVm *vm, uint32_t p);
++#endif
+ 
+ void nc_vm_free_phys(NcVm *vm, uint32_t pa, uint32_t len)
+ {
+@@ -595,6 +787,36 @@ void nc_vm_free_phys(NcVm *vm, uint32_t pa, uint32_t len)
+                 }
+             }
+         }
++#ifdef XBASED_PS5
++        /* A page of a commit's block: held while a page of its VA block still maps the block, the block
++         * freed with the last (its held pages with it) */
++        for (uint32_t p = pa / NC_PAGE; p < pa / NC_PAGE + pages; p++) {
++            const uint32_t blk = p / HSUB, owner = g_pblk[blk];
++            if (!owner) {
++                free_one(vm, p);
++                continue;
++            }
++            const uint32_t vb = owner - 1;
++            bool used = false;
++            for (uint32_t i = 0; i < HSUB; i++) {
++                const uint32_t e = vm->pte[(vb + i * NC_PAGE) / NC_PAGE];
++                used |= (e & NC_PTE_VALID) && e / NC_PAGE / HSUB == blk && e / NC_PAGE != p;
++            }
++            if (used) {
++                g_hold[p] = 1;
++                memset(vm->pin + p, 0, 1);
++                continue;
++            }
++            for (uint32_t q = blk * HSUB; q < (blk + 1) * HSUB; q++) {
++                if (q == p || g_hold[q]) {
++                    g_hold[q] = 0;
++                    free_one(vm, q);
++                }
++            }
++            g_pblk[blk] = 0;
++        }
++        return;
++#endif
+         memset(vm->page_used + pa / NC_PAGE, 0, pages);
+         memset(vm->pin + pa / NC_PAGE, 0, pages);
+         if (nc_vm_free_hook) {
+@@ -603,6 +825,69 @@ void nc_vm_free_phys(NcVm *vm, uint32_t pa, uint32_t len)
+     }
+ }
+ 
++#ifdef XBASED_PS5
++static void free_one(NcVm *vm, uint32_t p)
++{
++    vm->page_used[p] = 0;
++    vm->pin[p] = 0;
++    if (nc_vm_free_hook) {
++        nc_vm_free_hook(p * NC_PAGE, NC_PAGE);
++    }
++}
++
++uint32_t nc_vm_alloc_phys_for(NcVm *vm, uint32_t va, uint32_t len, uint32_t *got)
++{
++    *got = 0;
++    const uint32_t vb = va & ~(HPAGE - 1);
++    /* its block taken by a page of it committed before: the page held for it */
++    for (uint32_t i = 0; i < HSUB; i++) {
++        const uint32_t e = vm->pte[(vb + i * NC_PAGE) / NC_PAGE];
++        if (vb + i * NC_PAGE == va || !(e & NC_PTE_VALID) || e / NC_PAGE >= nc_vm_backing(vm) / NC_PAGE ||
++            g_pblk[e / NC_PAGE / HSUB] != vb + 1) {
++            continue;
++        }
++        const uint32_t p = (e & ~(HPAGE - 1)) / NC_PAGE + (va & (HPAGE - 1)) / NC_PAGE;
++        if (!g_hold[p]) {
++            nc_log("xbased-native", "vm: va %08x's page of its block (pa %08x) isn't free for it", va, p * NC_PAGE);
++            return UINT32_MAX;
++        }
++        g_hold[p] = 0;
++        *got = NC_PAGE;
++        return p * NC_PAGE;
++    }
++    /* new blocks for [va, va + len): the last one only if the pages of it past the range are free too */
++    const uint64_t end = (uint64_t)va + len;
++    uint32_t n = (uint32_t)((((end + HPAGE - 1) & ~(uint64_t)(HPAGE - 1)) - vb) / HPAGE);
++    if (n > 1 && (end & (HPAGE - 1))) {
++        for (uint64_t v = end; v < ((end + HPAGE - 1) & ~(uint64_t)(HPAGE - 1)); v += NC_PAGE) {
++            if (vm->pte[v / NC_PAGE] & NC_PTE_VALID) {
++                n--;
++                break;
++            }
++        }
++    }
++    uint32_t pa0 = UINT32_MAX;
++    while (n && (pa0 = nc_vm_alloc_phys_ex(vm, n * HPAGE, 0, vm->ram_size, HPAGE, false)) == UINT32_MAX) {
++        n /= 2;
++    }
++    if (pa0 == UINT32_MAX) {
++        return UINT32_MAX;
++    }
++    const uint64_t stop = end < (uint64_t)vb + (uint64_t)n * HPAGE ? end : (uint64_t)vb + (uint64_t)n * HPAGE;
++    for (uint32_t b = 0; b < n; b++) {
++        g_pblk[pa0 / HPAGE + b] = vb + b * HPAGE + 1;
++    }
++    for (uint32_t i = 0; i < n * HSUB; i++) {
++        const uint64_t v = (uint64_t)vb + (uint64_t)i * NC_PAGE;
++        if (v < va || v >= stop) {
++            g_hold[pa0 / NC_PAGE + i] = 1; /* not committed: held for its VA */
++        }
++    }
++    *got = (uint32_t)(stop - va);
++    return pa0 + (va - vb);
++}
++#endif
++
+ void nc_vm_pin(NcVm *vm, uint32_t pa, bool known, int lock)
+ {
+     if (pa >= vm->ram_size) {
+@@ -626,6 +911,10 @@ void nc_vm_pin(NcVm *vm, uint32_t pa, bool known, int lock)
+  * pages move too (relocate). */
+ static bool movable(const NcVm *vm, uint32_t p)
+ {
++#ifdef XBASED_PS5
++    (void)vm, (void)p;
++    return false; /* a page can't leave its 16 KiB block */
++#endif
+     const uint32_t va = vm->rmap[p];
+     return va && !vm->pin[p] && !(g_na && g_na[p]) && vm->pte[va / NC_PAGE] == ((p * NC_PAGE) | NC_PTE_VALID);
+ }
+@@ -694,6 +983,10 @@ uint32_t nc_vm_settle_low(NcVm *vm, uint32_t pa)
+  * resort's (nc_vm_alloc_phys_compact_known) */
+ static bool movable_known(const NcVm *vm, uint32_t p)
+ {
++#ifdef XBASED_PS5
++    (void)vm, (void)p;
++    return false;
++#endif
+     const uint32_t va = vm->rmap[p];
+     return va && (!vm->pin[p] || vm->pin[p] == NC_PIN_KNOWN) && !(g_na && g_na[p]) &&
+            vm->pte[va / NC_PAGE] == ((p * NC_PAGE) | NC_PTE_VALID);
+diff --git a/native/core/vm.h b/native/core/vm.h
+index f360005..196acb8 100644
+--- a/native/core/vm.h
++++ b/native/core/vm.h
+@@ -184,6 +184,15 @@ static inline uint32_t nc_vm_phys(const NcVm *vm, uint32_t va)
+ 
+ uint32_t nc_vm_alloc_phys(NcVm *vm, uint32_t len, uint32_t lo, uint32_t hi);
+ 
++#ifdef XBASED_PS5
++/* The PS5 (16 KiB pages, vm.c): physical pages for committing guest [va, va + len), the address of the first
++ * and in *got how many bytes from va it covers (less than len: call again from va + *got), UINT32_MAX if none */
++uint32_t nc_vm_alloc_phys_for(NcVm *vm, uint32_t va, uint32_t len, uint32_t *got);
++/* Whether the host's 16 KiB block holding va lets the access through, and whether va's own page would */
++bool nc_vm_host_allows(const NcVm *vm, uint32_t va, bool write);
++bool nc_vm_page_allows(const NcVm *vm, uint32_t va, bool write);
++#endif
++
+ /* Same, with an alignment (power of two, at least a page) and optionally the
+  * highest fitting address first. */
+ uint32_t nc_vm_alloc_phys_ex(NcVm *vm, uint32_t len, uint32_t lo, uint32_t hi, uint32_t align,
 diff --git a/native/cpu/cpu_x86.cpp b/native/cpu/cpu_x86.cpp
 index 123685f..36b8433 100644
 --- a/native/cpu/cpu_x86.cpp
@@ -1018,6 +1421,34 @@ index 14d3331..d7e00bf 100644
  /* Linux: WaitOnAddress / WakeByAddressAll as futexes */
  static void WakeByAddressAll(void *p)
  {
+diff --git a/native/hle/dirty.c b/native/hle/dirty.c
+index 0a60658..85d9c75 100644
+--- a/native/hle/dirty.c
++++ b/native/hle/dirty.c
+@@ -478,6 +478,23 @@ bool nc_hle_dirty_fault(const siginfo_t *info, void *ucontext)
+         hle_mem_stale_access_rw(pa, known ? store : !nc_ram_fault_reads(info, ucontext));
+         return true;
+     }
++#ifdef XBASED_PS5
++    {
++        /* The PS5's 16 KiB blocks (core/vm.c): an access its own page lets through, faulted by a neighbour's
++         * protection in the same block, runs against RAM instead */
++        const bool write = !nc_ram_fault_reads(info, ucontext);
++        if (nc_vm_page_allows(g_vm, (uint32_t)guest, write) && !nc_vm_host_allows(g_vm, (uint32_t)guest, write)) {
++            if (nc_ram_emulate(g_vm, info, ucontext, guest_stored)) {
++                return true;
++            }
++            static unsigned s_logged;
++            if (s_logged++ < 8) {
++                nc_log("xbased-native-watch", "%s at guest %08x: its 16 KiB block is protected for a neighbour, "
++                       "and the instruction can't be run against RAM", write ? "store" : "read", (uint32_t)guest);
++            }
++        }
++    }
++#endif
+     if (nc_vm_guest_ro_has(g_vm, (uint32_t)guest)) {
+         return false; /* a store to a page the title made read-only: its own fault (core.c) */
+     }
 diff --git a/native/hle/glue.c b/native/hle/glue.c
 index c1c5f52..c0596f2 100644
 --- a/native/hle/glue.c
@@ -1036,6 +1467,24 @@ index c1c5f52..c0596f2 100644
      uint32_t eip;
      uint32_t v;
      if (g_nc_idle_waiting) {
+diff --git a/native/kernel/mm.c b/native/kernel/mm.c
+index bda7441..364c153 100644
+--- a/native/kernel/mm.c
++++ b/native/kernel/mm.c
+@@ -297,9 +297,13 @@ static bool commit(NcKernel *k, uint32_t va, uint32_t size, bool zero)
+         }
+         /* Largest contiguous physical piece we can get for this run. */
+         uint32_t piece = run, pa = UINT32_MAX;
++#ifdef XBASED_PS5
++        pa = nc_vm_alloc_phys_for(k->vm, p, run, &piece); /* whole 16 KiB blocks (vm.c) */
++#else
+         while (piece >= NC_PAGE && (pa = nc_vm_alloc_phys(k->vm, piece, 0, k->vm->ram_size)) == UINT32_MAX) {
+             piece = piece > NC_PAGE ? nc_align_up(piece / 2, NC_PAGE) : 0;
+         }
++#endif
+         if (pa == UINT32_MAX) {
+             ok = false;
+             break;
 diff --git a/native/state/def.h b/native/state/def.h
 index 2752210..e38957a 100644
 --- a/native/state/def.h
