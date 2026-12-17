@@ -5729,6 +5729,32 @@ resume:;
             }
         }
 #endif
+#if defined(STATION_CHIHIRO) && defined(__PROSPERO__)
+        /* ChihiroStation, while xbased's core is ported: the memory test (src/core/chihiro_probe.c), once for each
+         * version, the first time the shelf shows */
+        static bool probed;
+        if (!probed && app.screen == SCREEN_LIBRARY)
+        {
+            probed = true;
+            const char *log_path = SwanStationPS5_DATA_ROOT "/xbased-probe-app.log";
+            char marker[SwanStationPS5_PATH_MAX];
+            snprintf(marker, sizeof(marker), "%s/xbased-probe-%s.done", SwanStationPS5_DATA_ROOT, SwanStationPS5_VERSION);
+            if (!path_exists(marker))
+            {
+                extern int xbased_probe_run(const char *log_path, int to_stdout);
+                SwanStationPS5_log("xbased: the memory test, into %s", log_path);
+                const int failed = xbased_probe_run(log_path, 0);
+                SwanStationPS5_log("xbased: the memory test: %d failed", failed);
+                FILE *f = fopen(marker, "w");
+                if (f)
+                    fclose(f);
+                char note[200];
+                snprintf(note, sizeof(note), "Memory test for xbased: %s. Report: %s", failed ? "some checks failed" : "all passed",
+                         log_path);
+                app_toast_for(note, 8.0f);
+            }
+        }
+#endif
 #if defined(STATION_STUB) && !defined(STATION_EMBEDDED)
         /* StubStation alone: what it is, the first time the shelf shows (Settings > About > Startup notice). Not every
          * app still on the test core: a new Station app or Supermodel's shelf never shows it. */

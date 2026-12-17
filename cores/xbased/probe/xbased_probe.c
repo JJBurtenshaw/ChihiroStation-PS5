@@ -18,6 +18,11 @@
  *   6. protection of 4 KiB inside a 16 KiB page
  *   7. what a fault costs (protect, touch, handler opens it), the way dirty tracking takes them
  *   8. executable memory: code written and run, outside and inside the reservation
+ *   9. what xbased itself asks: the guest's 4 GiB at host address 0 (from 0x10000, its translated code runs guest code
+ *      at the guest's own addresses), RAM at 0x80000000 there, code run there; or, failing that, what is in the way
+ *
+ * ChihiroStation also runs it once inside the app (xbased_probe_run, XBASED_PROBE_IN_APP), where memory comes from a
+ * big app's budget rather than a payload's.
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -43,12 +48,16 @@
 #else /* a PC, to try it: SHM_ANON is FreeBSD's */
 #define LOG_DIR "/tmp"
 #endif
+#if !defined(MAP_EXCL) /* Linux: its fixed-and-don't-replace */
+#define MAP_EXCL (MAP_FIXED_NOREPLACE & ~MAP_FIXED)
+#endif
 #define LOG_PATH LOG_DIR "/xbased-probe.log"
 #define GIB4 (1ull << 32)
 #define RAM_SIZE (128u << 20) /* the Chihiro's */
 #define WINDOW 0x80000000u    /* the Xbox's contiguous window: RAM's physical addresses + 0x80000000 */
 
 static FILE *log_file;
+static int quiet; /* in the app: the report to the log only */
 static int passed, failed;
 
 static void say(const char *fmt, ...)
@@ -58,8 +67,11 @@ static void say(const char *fmt, ...)
     va_start(ap, fmt);
     vsnprintf(line, sizeof(line), fmt, ap);
     va_end(ap);
-    fputs(line, stdout);
-    fflush(stdout);
+    if (!quiet)
+    {
+        fputs(line, stdout);
+        fflush(stdout);
+    }
     if (log_file)
     {
         fputs(line, log_file);
@@ -445,10 +457,100 @@ static void test_exec(void)
     }
 }
 
-int main(void)
+
+/* ---------------------------------------------------------- the low 4 GiB */
+
+static int free_at(uintptr_t at, size_t len)
 {
+    void *p = mmap((void *)at, len, PROT_NONE, MAP_ANON | MAP_PRIVATE | MAP_FIXED | MAP_EXCL, -1, 0);
+    if (p == MAP_FAILED)
+        return 0;
+    munmap(p, len);
+    return 1;
+}
+
+static void test_low(void)
+{
+    say("\n9. The guest's 4 GiB at address 0 (as xbased places them)\n");
+    int here = 0;
+    void *heap = malloc(64);
+    say("  this program at %p, its data at %p, the heap at %p, the stack at %p, libc's memcpy at %p\n",
+        (void *)test_low, (void *)&passed, heap, (void *)&here, (void *)memcpy);
+    free(heap);
+    if (reservation)
+    {
+        munmap(reservation, GIB4); /* (test 2's, out of the way) */
+        reservation = NULL;
+    }
+    const size_t len = GIB4 - 0x10000;
+    void *r = mmap((void *)0x10000, len, PROT_NONE, MAP_ANON | MAP_PRIVATE | MAP_FIXED | MAP_EXCL, -1, 0);
+    if (r == MAP_FAILED)
+        say("  mmap(0x10000, 4 GiB - 64 KiB, fixed, exclusive): %s\n", strerror(errno));
+    result(r == (void *)0x10000, "the 4 GiB from 0x10000 reserved, at that address");
+    if (r == MAP_FAILED)
+    {
+        /* what is there: each 64 MiB of the low 4 GiB, free or not */
+        say("  the low 4 GiB in 64 MiB steps (. free, # in use):\n  ");
+        for (uintptr_t a = 0; a < GIB4; a += 64u << 20)
+        {
+            say("%c", free_at(a ? a : 0x10000, (64u << 20) - (a ? 0 : 0x10000)) ? '.' : '#');
+            if ((a >> 26) % 64 == 63)
+                say("\n  ");
+        }
+        say("\n");
+        /* where the first thing in the way is, to 16 KiB */
+        for (uintptr_t a = 0x10000; a < GIB4; a += 16384)
+            if (!free_at(a, 16384))
+            {
+                say("  the first page in use: %#lx\n", (unsigned long)a);
+                break;
+            }
+        return;
+    }
+    /* RAM at its window, from the shared memory object */
+    if (shm_fd >= 0)
+    {
+        uint8_t *window = (uint8_t *)(uintptr_t)WINDOW;
+        void *m = mmap(window, RAM_SIZE, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, shm_fd, 0);
+        if (m != window)
+            say("  shared memory at 0x80000000: %s\n", strerror(errno));
+        uint8_t *low = (uint8_t *)(uintptr_t)0x10000;
+        int ok = m == window && mmap(low, 16384, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, shm_fd, 0x10000) == low &&
+                 same_bytes(low, window + 0x10000, 0x55);
+        result(ok, "RAM at 0x80000000 and a page of it again at 0x10000, the same bytes");
+    }
+#if defined(__PROSPERO__)
+    {
+        /* direct memory there instead (a big app's anonymous memory budget is small: LindberghStation's guest is
+         * direct memory) */
+        int64_t phys = 0;
+        int rc = sceKernelAllocateDirectMemory(0, sceKernelGetDirectMemorySize(), RAM_SIZE, 0x200000, 0, &phys);
+        void *at = (void *)(uintptr_t)0xc0000000u;
+        int rc2 = rc < 0 ? rc : sceKernelMapDirectMemory(&at, RAM_SIZE, 0x3, 0x10, phys, 0x200000);
+        void *low = (void *)(uintptr_t)0x20000;
+        int rc3 = rc2 < 0 ? rc2 : sceKernelMapDirectMemory(&low, 16384, 0x3, 0x10, phys + 0x10000, 16384);
+        say("  128 MiB of direct memory: %#x, at 0xc0000000: %#x (%p), a page of it at 0x20000: %#x (%p)\n",
+            (unsigned)rc, (unsigned)rc2, at, (unsigned)rc3, low);
+        result(rc3 >= 0 && at == (void *)(uintptr_t)0xc0000000u && low == (void *)(uintptr_t)0x20000 &&
+                   same_bytes(low, (uint8_t *)at + 0x10000, 0x66),
+               "direct memory at 0xc0000000 and a page of it again at 0x20000, the same bytes");
+    }
+#endif
+    /* translated code below 4 GiB */
+    uint8_t *code = (uint8_t *)(uintptr_t)0x40000000u;
+    void *m = mmap(code, 1u << 20, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_ANON | MAP_PRIVATE | MAP_FIXED, -1, 0);
+    if (m != code)
+        say("  read-write-execute at 0x40000000: %s\n", strerror(errno));
+    result(m == code && run_code(code), "code written and run at 0x40000000");
+    munmap(r, len);
+}
+
+int xbased_probe_run(const char *log_path, int to_stdout)
+{
+    passed = failed = 0;
+    quiet = !to_stdout;
     mkdir(LOG_DIR, 0777);
-    log_file = fopen(LOG_PATH, "w");
+    log_file = fopen(log_path, "w");
     say("xbased-probe: what xbased's guest memory needs of the PS5 (ChihiroStation, docs/CHIHIRO.md)\n");
 
     struct sigaction sa;
@@ -456,8 +558,9 @@ int main(void)
     sa.sa_sigaction = on_fault;
     sa.sa_flags = SA_SIGINFO | SA_NODEFER;
     sigemptyset(&sa.sa_mask);
-    sigaction(SIGSEGV, &sa, NULL);
-    sigaction(SIGBUS, &sa, NULL);
+    struct sigaction old_segv, old_bus;
+    sigaction(SIGSEGV, &sa, &old_segv);
+    sigaction(SIGBUS, &sa, &old_bus);
 
     test_page_size();
     test_reserve();
@@ -465,9 +568,21 @@ int main(void)
     test_direct();
     test_faults();
     test_exec();
+    test_low();
 
-    say("\n%d passed, %d failed. This report: %s\n", passed, failed, LOG_PATH);
+    sigaction(SIGSEGV, &old_segv, NULL);
+    sigaction(SIGBUS, &old_bus, NULL);
+    if (shm_fd >= 0)
+        close(shm_fd), shm_fd = -1;
+    say("\n%d passed, %d failed. This report: %s\n", passed, failed, log_path);
     if (log_file)
-        fclose(log_file);
-    return failed ? 1 : 0;
+        fclose(log_file), log_file = NULL;
+    return failed;
 }
+
+#if !defined(XBASED_PROBE_IN_APP)
+int main(void)
+{
+    return xbased_probe_run(LOG_PATH, 1) ? 1 : 0;
+}
+#endif
