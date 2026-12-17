@@ -35,6 +35,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
+#include <sched.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -264,7 +265,27 @@ static void context_reset(void)
     pthread_attr_t attr;
     pthread_attr_init(&attr);
     pthread_attr_setstacksize(&attr, 16u << 20);
-    if (pthread_create(&g_core_thread, &attr, core_thread, NULL) != 0)
+    /* the guest's CPU at the app's own thread's priority: a new thread's default left it waiting ~60 ms at a time
+     * (beta13: every kernel call "held the CPU" 60 ms, interrupts taken as late) */
+    {
+        int policy = 0;
+        struct sched_param param;
+        if (pthread_getschedparam(pthread_self(), &policy, &param) == 0)
+        {
+            pthread_attr_setinheritsched(&attr, PTHREAD_EXPLICIT_SCHED);
+            pthread_attr_setschedpolicy(&attr, policy);
+            pthread_attr_setschedparam(&attr, &param);
+            say("the core's thread: policy %d, priority %d (the app's)", policy, param.sched_priority);
+        }
+    }
+    int created = pthread_create(&g_core_thread, &attr, core_thread, NULL);
+    if (created != 0)
+    {
+        say("the core's thread at that priority: refused (%d), the default instead", created);
+        pthread_attr_setinheritsched(&attr, PTHREAD_INHERIT_SCHED);
+        created = pthread_create(&g_core_thread, &attr, core_thread, NULL);
+    }
+    if (created != 0)
     {
         say("no thread for the core");
         g_core_state = -1;

@@ -1541,6 +1541,50 @@ index c1c5f52..c0596f2 100644
      uint32_t eip;
      uint32_t v;
      if (g_nc_idle_waiting) {
+diff --git a/native/kernel/kernel.c b/native/kernel/kernel.c
+index 17c8ce5..fb4c5ec 100644
+--- a/native/kernel/kernel.c
++++ b/native/kernel/kernel.c
+@@ -1197,7 +1197,14 @@ void nc_kernel_call_fault(NcKernel *k, uint32_t va, bool write)
+  * late). Up to 10 a second are logged. HLE hooks aren't timed: two clock
+  * reads a hook at ~840k hooks a second (Blinx) cost too much; a hook that holds the CPU shows as a late
+  * interrupt, the guest CPU's thread running. */
+-static void slow_note(const char *what, uint32_t at, const uint32_t *args, uint64_t ns)
++static uint64_t thread_cpu_ns(void)
++{
++    struct timespec t;
++    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
++    return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec;
++}
++
++static void slow_note(const char *what, uint32_t at, const uint32_t *args, uint64_t ns, uint64_t cpu_ns)
+ {
+     if (ns < 8000000ull) {
+         return;
+@@ -1210,8 +1217,9 @@ static void slow_note(const char *what, uint32_t at, const uint32_t *args, uint6
+         logged = 0;
+     }
+     if (logged++ < 10) {
+-        nc_log("xbased-native-slow", "%s from %08x held the CPU %.1f ms [%08x %08x %08x %08x %08x %08x]", what, at,
+-               ns / 1e6, args[0], args[1], args[2], args[3], args[4], args[5]);
++        /* (its thread's own CPU time beside it: far less is a thread kept waiting, for a lock or the scheduler) */
++        nc_log("xbased-native-slow", "%s from %08x held the CPU %.1f ms (ran %.1f) [%08x %08x %08x %08x %08x %08x]",
++               what, at, ns / 1e6, cpu_ns / 1e6, args[0], args[1], args[2], args[3], args[4], args[5]);
+     }
+ }
+ 
+@@ -1358,9 +1366,9 @@ static void kcall(NcKernel *k, NcFrame *f, unsigned ordinal)
+     }
+     nc_kernel_fault_scope(&env);
+     k->in_call = true;
+-    const uint64_t t0 = nc_ke_now_ns();
++    const uint64_t t0 = nc_ke_now_ns(), c0 = thread_cpu_ns();
+     uint64_t r = k->impl[ordinal](k, f, args);
+-    slow_note(e->name, ret, args, nc_ke_now_ns() - t0);
++    slow_note(e->name, ret, args, nc_ke_now_ns() - t0, thread_cpu_ns() - c0);
+     k->in_call = false;
+     nc_kernel_fault_scope_end();
+     g_recent[slot].result = (uint32_t)r;
 diff --git a/native/kernel/mm.c b/native/kernel/mm.c
 index bda7441..364c153 100644
 --- a/native/kernel/mm.c
