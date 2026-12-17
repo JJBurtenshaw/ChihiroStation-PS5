@@ -1597,7 +1597,7 @@ static uint8_t *produce(const Slot *job, int *w, int *h, bool *placeholder, int 
             str_copy(dir, sizeof(dir), path);
             *strrchr(dir, '/') = '\0';
             make_dirs(dir);
-            NetResult r = net_download(url, path);
+            NetResult r = arcade_art_resolve(url, sizeof(url)) ? net_download(url, path) : NET_NOT_FOUND;
             /* a git symlink (one picture for several sets): the picture it names, in the same folder */
             if (r == NET_OK && link_target(path, target, sizeof(target)) && strrchr(url, '/'))
             {
@@ -2255,12 +2255,8 @@ int covers_clear_local(void)
     if (SDL_AtomicGet(&fetch_all_running))
         return -1;
     /* the downloaded covers (by serial, by name, looked at in the picker) and the copies of scraped art */
-#if defined(STATION_ARCADE_SHELF)
-    /* Supermodel's shelf: the covers picked by hand too */
+    /* and the covers picked by hand (Details, then Square, and the in-game menu's Screenshot used on the shelf) */
     static const char *const covers_dirs[] = {"default", "3d", "boxart", "online", "custom"};
-#else
-    static const char *const covers_dirs[] = {"default", "3d", "boxart", "online"};
-#endif
     char dir[SwanStationPS5_PATH_MAX];
     int removed = 0;
     for (size_t i = 0; i < sizeof(covers_dirs) / sizeof(covers_dirs[0]); ++i)

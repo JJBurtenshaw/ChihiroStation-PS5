@@ -45,13 +45,20 @@ static const Row NAOMI_CASES[] = {
 };
 #endif
 
+static const char *const NAOMI_HELP_TIMES[] = {"Off", "3 seconds", "5 seconds", "10 seconds", "15 seconds"};
+
+static const Row NAOMI_HELP[] = {
+    {NULL, "Help when a game starts", "The buttons, shown at the bottom left as each game starts: the game menu's combination, the {Touchpad} for a coin, {Options} for Start, {Up} held for the test menu and {R3} for service. How long it stays, or Off.",
+     K_CHOICE, APPLY_NOW, SP_NONE, true, INT_FIELD(game_help), NAOMI_HELP_TIMES, 5, 0, NULL},
+};
+
 static const Row NAOMI_NOTICE[] = {
     {NULL, "Startup notice", "\"This is not an emulator\" when " SwanStationPS5_TITLE " starts: it is a test app, its games testing the console, the screen and the interface.",
      K_TOGGLE, APPLY_NOW, SP_NONE, true, BOOL_FIELD(test_notice), OFF_ON, 2, 0, NULL},
 };
 
 static const Row NAOMI_VERSION[] = {
-    {SwanStationPS5_TITLE, "Version", SwanStationPS5_TITLE "-PS5 by JJBurtenshaw: the Station interface with a built-in test core, the starting point of a new system.",
+    {SwanStationPS5_TITLE, "Version", SwanStationPS5_TITLE "-PS5 by JJBurtenshaw: Sega Naomi, Naomi 2 and Sammy Atomiswave games on Flycast.",
      K_INFO, APPLY_NOW, SP_VERSION, true, NO_FIELD, NULL, 0, 0, NULL},
 };
 
@@ -111,6 +118,7 @@ static const StationAdd STATION_ADDS[] = {
     ADD(ABOUT, false, NAOMI_NOTICE),
     ADD(DISPLAY, true, STATION_PICTURE),
     ADD(CONTROLS, false, STATION_GAME_MENU),
+    ADD(CONTROLS, false, NAOMI_HELP),
 #if defined(STATION_CASE_CHOICE)
     ADD(LIBRARY, false, NAOMI_CASES),
 #endif

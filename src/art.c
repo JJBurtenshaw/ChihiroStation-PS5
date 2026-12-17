@@ -9,6 +9,9 @@
  * from then on it comes from there. One download at a time.
  */
 #include "art.h"
+#if defined(STATION_ARCADE_ART)
+#include "arcade.h"
+#endif
 
 #include "app.h"
 #include "cheats.h"
@@ -296,7 +299,11 @@ static int fetch_main(void *unused)
         SDL_AtomicSet(&busy, 0);
         return 0;
     }
+#if defined(STATION_ARCADE_ART)
+    NetResult r = arcade_art_resolve(fetch_url, sizeof(fetch_url)) ? net_download(fetch_url, temp) : NET_NOT_FOUND;
+#else
     NetResult r = net_download(fetch_url, temp);
+#endif
     if (r == NET_OK)
     {
         /* a git symlink of libretro-thumbnails (one picture shared by several games): its text is the picture's name,
@@ -401,7 +408,6 @@ static bool fetch_start(int s, bool verify)
 }
 
 #if defined(STATION_ARCADE_ART)
-#include "arcade.h"
 /* the address of a game's picture of this kind in libretro-thumbnails, by its set (the file's name) */
 static bool arcade_art_of(const Game *g, int kind, char *url, size_t size)
 {
@@ -712,5 +718,71 @@ int art_export_zip(char *out, size_t size)
     }
     SwanStationPS5_log("art export: %d pictures in %s", count, out);
     return count;
+}
+#endif
+
+#if defined(STATION_ARCADE_ART)
+bool arcade_art_resolve(char *url, size_t size)
+{
+    char *hash = strstr(url, "service_scraper.php") ? strchr(url, '#') : NULL;
+    if (!hash)
+        return true; /* a picture's own address already */
+    char key[40];
+    snprintf(key, sizeof(key), "\"url_image_%s\"", hash + 1);
+    *hash = '\0';
+    char *body = NULL;
+    size_t length = 0;
+    const int status = net_request(url, NULL, NULL, NULL, &body, &length);
+    /* still gzipped (no Content-Encoding said so): unpacked here; the gzip header (RFC 1952) skipped, then deflate */
+    if (body && length > 18 && (uint8_t)body[0] == 0x1f && (uint8_t)body[1] == 0x8b && body[2] == 8)
+    {
+        const uint8_t flags = (uint8_t)body[3];
+        size_t at = 10;
+        if (flags & 4 && at + 2 <= length) /* FEXTRA */
+            at += 2 + ((uint8_t)body[at] | (size_t)(uint8_t)body[at + 1] << 8);
+        for (int f = 8; f <= 16; f <<= 1) /* FNAME, FCOMMENT: NUL-terminated */
+            if (flags & f)
+                while (at < length && body[at++])
+                    ;
+        if (flags & 2) /* FHCRC */
+            at += 2;
+        size_t out_len = 0;
+        void *out = at < length ? tinfl_decompress_mem_to_heap(body + at, length - at, &out_len, 0) : NULL;
+        char *text = out ? malloc(out_len + 1) : NULL;
+        if (text)
+        {
+            memcpy(text, out, out_len);
+            text[out_len] = '\0';
+            free(body);
+            body = text;
+            length = out_len;
+        }
+        mz_free(out);
+    }
+    bool ok = false;
+    const char *p = status == 200 && body ? strstr(body, key) : NULL;
+    if (p)
+    {
+        p = strchr(p + strlen(key), ':');
+        while (p && (*p == ':' || *p == ' '))
+            ++p;
+        if (p && *p == '"')
+        {
+            size_t w = 0;
+            for (++p; *p && *p != '"' && w + 1 < size; ++p)
+            {
+                if (*p == '\\' && p[1]) /* JSON's escaped slashes (\/) */
+                    ++p;
+                url[w++] = *p;
+            }
+            url[w] = '\0';
+            ok = w > 8 && !strncmp(url, "http", 4);
+        }
+    }
+    if (!ok && body) /* what it said instead: its first bytes, for a report */
+        SwanStationPS5_log("art: ArcadeDB answered %.300s", body);
+    SwanStationPS5_log("art: ArcadeDB %s (%d): %s", key, status, ok ? url : "none");
+    free(body);
+    return ok;
 }
 #endif

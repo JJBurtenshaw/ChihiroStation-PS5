@@ -9,6 +9,7 @@
 
 #include <ctype.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 
@@ -70,7 +71,6 @@ bool arcade_game_info(const char *path, ArcadeGame *out)
     return false;
 }
 /* libretro-thumbnails' pictures of each set (tools/make-naomi-art.py) */
-#define NAOMI_ART_ADB "https://adb.arcadeitalia.net/media/mame.current/"
 static const char *const NAOMI_ART_REPOS[] = {"Sega_-_Naomi", "Sega_-_Naomi_2", "Atomiswave"};
 static const struct
 {
@@ -109,9 +109,10 @@ bool arcade_art_url(const char *set, bool snap, char *url, size_t size)
     for (size_t i = 0; i < sizeof(GAMES) / sizeof(GAMES[0]); ++i)
         if (!strcasecmp(GAMES[i].name, set))
         {
-            snprintf(url, size, "%s%s/%s.png", NAOMI_ART_ADB, snap ? "ingames" : "titles", GAMES[i].name);
+            snprintf(url, size, ARCADE_ART_ADB "%s#%s", GAMES[i].name, snap ? "ingame" : "title");
             return true;
         }
     return false;
 }
+
 #endif
