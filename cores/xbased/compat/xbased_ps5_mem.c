@@ -77,23 +77,51 @@ int xbased_ps5_set_gs(void *base)
 int sceKernelReserveVirtualRange(void **address, size_t length, int flags, size_t alignment);
 
 /* The guest's address space: len bytes of reserved, inaccessible addresses, 4 GiB aligned (the guest's VA 0 is the
- * first, xbased's translator wants it so: cpu_x86.cpp, generic_string), clear of the GPU's window at 8 GiB. Tried
- * near 64 GiB and up, 8 GiB apart (hints, never over a mapping); then anywhere the kernel puts 4 GiB-aligned. NULL if none is free. */
-void *xbased_ps5_reserve_guest(size_t len)
+ * first, xbased's translator wants it so: cpu_x86.cpp, generic_string), clear of the GPU's window at 8 GiB.
+ * The kernel refused a 4 GiB alignment (beta9: every try failed), so the alignment asked for is 64 KiB, as the probe's
+ * test that passed: first at 4 GiB-aligned hints near 64 GiB and up, kept where the kernel honoured the hint; then
+ * len + 4 GiB anywhere, with the 4 GiB-aligned len inside it used (the rest stays reserved). NULL if none is free. */
+static int usable(uintptr_t a, size_t len)
 {
     const uintptr_t gpu_lo = 0x200000000ull, gpu_hi = 0x300000000ull;
-    for (unsigned i = 0; i <= 64; i++) {
-        void *at = i < 64 ? (void *)(uintptr_t)(0x1000000000ull + (uint64_t)i * 0x200000000ull) : NULL;
-        int rc = sceKernelReserveVirtualRange(&at, len, 0 /* a hint: never over what is there */, 0x100000000ull);
+    return (a & 0xFFFFFFFFull) == 0 && (a >= gpu_hi || a + len <= gpu_lo);
+}
+
+void *xbased_ps5_reserve_guest(size_t len)
+{
+    int last_rc = 0;
+    for (unsigned i = 0; i < 64; i++) {
+        void *at = (void *)(uintptr_t)(0x1000000000ull + (uint64_t)i * 0x200000000ull);
+        int rc = sceKernelReserveVirtualRange(&at, len, 0 /* a hint: never over what is there */, 0x10000);
         if (rc != 0 || !at) {
+            last_rc = rc;
             continue;
         }
-        const uintptr_t a = (uintptr_t)at;
-        if ((a & 0xFFFFFFFFull) == 0 && (a >= gpu_hi || a + len <= gpu_lo)) {
+        if (usable((uintptr_t)at, len)) {
+            nc_log("xbased-ps5", "vm: the guest's %zu GiB at %p", len >> 30, at);
             return at;
+        }
+        if (i == 0) {
+            nc_log("xbased-ps5", "vm: asked for %p, got %p", (void *)(uintptr_t)0x1000000000ull, at);
         }
         munmap(at, len);
     }
-    nc_log("xbased-ps5", "vm: no 4 GiB-aligned room for the guest's %zu GiB", len >> 30);
+    const size_t pad = 0x100000000ull;
+    for (unsigned i = 0; i < 4; i++) {
+        void *at = NULL;
+        int rc = sceKernelReserveVirtualRange(&at, len + pad, 0, 0x10000);
+        if (rc != 0 || !at) {
+            last_rc = rc;
+            break;
+        }
+        uintptr_t a = ((uintptr_t)at + pad - 1) & ~(uintptr_t)(pad - 1);
+        if (usable(a, len)) {
+            nc_log("xbased-ps5", "vm: the guest's %zu GiB at %p (inside %p)", len >> 30, (void *)a, at);
+            return (void *)a;
+        }
+        /* (in the GPU's window: kept reserved, so the next try lands elsewhere) */
+        nc_log("xbased-ps5", "vm: %p is in the GPU's window, again", at);
+    }
+    nc_log("xbased-ps5", "vm: no 4 GiB-aligned room for the guest's %zu GiB (last %#x)", len >> 30, (unsigned)last_rc);
     return NULL;
 }
