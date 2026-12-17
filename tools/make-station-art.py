@@ -13,7 +13,7 @@ own comes (TurboStation's own: tools/make-turbostation-art.py):
 An app's own logo: put it in systems/<system>/art/<name>-logo-source.png (lower case, e.g. cyclestation-logo-source.png;
 a square picture, transparent around the logo) and run again: it is used for the logo, the icon (the logo alone, large)
 and the no-cover picture in place of the drawn one; and its own background in <name>-background-source.png (16:9),
-for the home and launch screens and behind the no-cover picture. The case art takes the logo from art/<logo in station.txt>.
+for the home and launch screens and behind the no-cover picture (or <name>-nocover-source.png, 16:9, behind that alone). The case art takes the logo from art/<logo in station.txt>.
 
 SPDX-License-Identifier: GPL-3.0-or-later
 """
@@ -129,8 +129,11 @@ def main():
     back_source = base / "art" / (name.lower() + "-background-source.png")
     back = (Image.open(back_source).convert("RGB").resize((3840, 2160), Image.LANCZOS) if back_source.exists()
             else background(accent, name))
-    no = back.resize((889, 500), Image.LANCZOS).crop((194, 0, 694, 500))
-    if back_source.exists():  # the app's own background is busy: darkened, so the logo and the words stand out
+    # behind the no-cover picture: art/<name>-nocover-source.png (16:9) when the app has one, else the background
+    no_source = base / "art" / (name.lower() + "-nocover-source.png")
+    no_back = Image.open(no_source).convert("RGB") if no_source.exists() else back
+    no = no_back.resize((889, 500), Image.LANCZOS).crop((194, 0, 694, 500))
+    if back_source.exists() or no_source.exists():  # the app's own background is busy: darkened, so the logo and the words stand out
         no = Image.blend(no, Image.new("RGB", no.size, (8, 9, 14)), 0.55)
     no = no.convert("RGBA")
     mw = 280 if own else 300
