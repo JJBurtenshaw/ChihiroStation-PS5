@@ -211,7 +211,7 @@ const char *const THEME_ABOUT[THEME_COUNT] = {
 
 /* Fonts: Chakra Petch, Montserrat, IBM Plex Sans, DM Sans, Inter, Roboto (assets/fonts, SIL Open Font License) */
 static const Theme THEMES[THEME_COUNT] = {
-    [THEME_MODEL3] = { /* Xbox, the default: its green glow (systems/chihiro/assets/xbox_bg.jpg, tools/make-chihiro-backdrop.py) */
+    [THEME_MODEL3] = { /* Xbox, the default: the Subtle Emerald X Nebula (systems/chihiro/assets/xbox_bg.jpg, from art/chihirostation-shelf-source.png) */
         .bg = 0xff050805u, .bg_deep = 0xff020402u, .card = 0xff0c140cu, .card_soft = 0xe00c140cu,
         .row_selected = 0xff1c3a10u, .focus = 0xff9bf00bu, .pill = 0xff111c10u, .switch_on = 0xff6cc417u,
         .switch_off = 0xff2b3a28u, .text = 0xffeef6e8u, .text_dim = 0xff8ea086u, .text_soft = 0xffd2e2c8u,
