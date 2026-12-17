@@ -27,6 +27,9 @@
 /* #define STATION_JEWEL_ONLY 1 */     /* every game in a CD jewel case, its cover stretched to fill it; without it (as
                                         * here), tall cases too (Settings > Library > Case size, as YmirStation's) */
 /* #define STATION_DVD_ONLY 1 */       /* every game in a DVD case (an Amaray keep case: PS2, GameCube, Wii...) */
+#define STATION_GAME_HELP 1            /* the buttons' help as a game starts (Settings > Controls), Supermodel-PS5's */
+#define STATION_ARCADE_SETS 1          /* an arcade app of its own: a game's MAME sets one game, picked from a menu as it
+                                        * starts, a game on an NFS share copied first (src/main.c) */
 #define STATION_ARCADE_SHELF 1         /* Supermodel-PS5's shelf: each game's title screen or screenshot (Skraper's media
                                         * folders beside the sets) as a poster, one made from its name without; the
                                         * arcade themes (coverflow.c, covers.c, theme.c) */

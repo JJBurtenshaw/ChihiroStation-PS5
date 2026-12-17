@@ -30,8 +30,9 @@ void config_defaults(Settings *s)
     s->upscale_filter = UPSCALE_SHARP;
     s->region = REGION_AUTO;
     s->dithering = true;
-#if defined(STATION_ODIN)
-    s->lightgun = 0; /* Automatic: Brave Firefighters aims with the motion sensor */
+#if defined(STATION_ODIN) || defined(STATION_CHIHIRO)
+    s->lightgun = 0; /* Automatic: OdinStation's Brave Firefighters and ChihiroStation's gun games aim with the motion
+                      * sensor */
 #else
     s->lightgun = 1; /* Off */
 #endif
@@ -69,8 +70,9 @@ void config_defaults(Settings *s)
     s->notice_time = 1;
     s->game_help = 2;
     s->video_out = 2; /* Automatic: 120 Hz when the screen has it */
-#if defined(STATION_NAOMI)
-    s->quick_resume = false; /* NaomiStation: off at first, as a state is 40 to 80 MB and quitting waited for it */
+#if defined(STATION_NO_QUICK_RESUME)
+    s->quick_resume = false; /* NaomiStation, ChihiroStation: off at first, as a state is 40 MB and more and quitting
+                              * waited for it */
 #else
     s->quick_resume = true;
 #endif
