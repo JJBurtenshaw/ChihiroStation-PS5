@@ -4,7 +4,9 @@
  * here, and any descriptor of one (a dup, or the file opened again) is matched by its device and inode.
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
+#include <errno.h>
 #include <fcntl.h>
+#include <stdlib.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <string.h>
@@ -125,4 +127,22 @@ int xbased_ps5_fd_path(int fd, char *out, size_t cap)
         }
     pthread_mutex_unlock(&lock);
     return found;
+}
+
+#undef readlink
+ssize_t xbased_ps5_readlink(const char *path, char *buf, size_t cap)
+{
+    static const char fd_dir[] = "/proc/self/fd/";
+    if (path && buf && cap && !strncmp(path, fd_dir, sizeof(fd_dir) - 1))
+    {
+        char name[1024];
+        if (xbased_ps5_fd_path(atoi(path + sizeof(fd_dir) - 1), name, sizeof(name)))
+        {
+            const size_t n = strlen(name) < cap ? strlen(name) : cap;
+            memcpy(buf, name, n); /* (readlink's: no NUL) */
+            return (ssize_t)n;
+        }
+    }
+    errno = ENOENT;
+    return -1;
 }

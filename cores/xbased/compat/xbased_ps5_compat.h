@@ -120,6 +120,11 @@ int xbased_ps5_fd_path(int fd, char *out, size_t cap);
 void xbased_ps5_name_fd(int fd, const char *path);
 int xbased_ps5_dup(int fd);
 #define dup xbased_ps5_dup
+/* readlink: the PS5's libc doesn't resolve it (a call to it crashed at address 0), and it has no /proc anyway:
+ * /proc/self/fd/N from the names above, anything else not found */
+#include <sys/types.h>
+ssize_t xbased_ps5_readlink(const char *path, char *buf, size_t cap);
+#define readlink xbased_ps5_readlink
 /* xbased_ps5_mem.c: code memory (direct memory made executable), mprotect for any memory, %gs's base */
 void *xbased_ps5_jit_alloc(size_t size);
 int xbased_ps5_mprotect(void *addr, size_t size, int prot);

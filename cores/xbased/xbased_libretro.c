@@ -109,7 +109,7 @@ static void on_crash(int sig, siginfo_t *si, void *ucp)
 {
     if (g_log_fd >= 0)
     {
-        char line[160], *p = line;
+        char line[200], *p = line;
         const char head[] = "core: crash, signal ";
         memcpy(p, head, sizeof(head) - 1), p += sizeof(head) - 1;
         *p++ = (char)('0' + sig / 10), *p++ = (char)('0' + sig % 10);
@@ -120,7 +120,15 @@ static void on_crash(int sig, siginfo_t *si, void *ucp)
         {
             const char rip[] = " rip ";
             memcpy(p, rip, sizeof(rip) - 1), p += sizeof(rip) - 1;
-            put_hex(&p, (uint64_t)XBASED_UC_GREGS(ucp)[REG_RIP]);
+            const uint64_t rip_v = (uint64_t)XBASED_UC_GREGS(ucp)[REG_RIP];
+            put_hex(&p, rip_v);
+            if (rip_v < 0x10000 && xbased_ps5_reg[XBASED_REG_RSP] >= 0)
+            {
+                /* a call through a null pointer: where it was called from */
+                const char from[] = " from ";
+                memcpy(p, from, sizeof(from) - 1), p += sizeof(from) - 1;
+                put_hex(&p, *(const uint64_t *)(uintptr_t)XBASED_UC_GREGS(ucp)[REG_RSP]);
+            }
         }
         *p++ = '\n';
         (void)!write(g_log_fd, line, (size_t)(p - line));
