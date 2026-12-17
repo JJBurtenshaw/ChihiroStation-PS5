@@ -35,6 +35,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -70,6 +71,8 @@ static HleDispFrame g_frame;
 static bool g_have_frame;
 static unsigned g_width = 640, g_height = 480;
 
+static FILE *g_log; /* XBASED_LOG */
+
 static void say(const char *fmt, ...)
 {
     char line[1024];
@@ -81,6 +84,75 @@ static void say(const char *fmt, ...)
         log_cb(RETRO_LOG_INFO, "xbased: %s\n", line);
     else
         fprintf(stderr, "xbased: %s\n", line);
+    if (g_log)
+    {
+        fprintf(g_log, "core: %s\n", line);
+        fflush(g_log);
+    }
+}
+
+/* ---------------------------------------------------------------- a crash, in the log */
+
+static int g_log_fd = -1;
+static struct sigaction g_old_sig[32];
+
+static void put_hex(char **p, uint64_t v)
+{
+    static const char digits[] = "0123456789abcdef";
+    *(*p)++ = '0', *(*p)++ = 'x';
+    for (int i = 60; i >= 0; i -= 4)
+        *(*p)++ = digits[(v >> i) & 15];
+}
+
+/* A line for the fault no handler of xbased's took, then whatever handled it before (the app's, or the crash) */
+static void on_crash(int sig, siginfo_t *si, void *ucp)
+{
+    if (g_log_fd >= 0)
+    {
+        char line[160], *p = line;
+        const char head[] = "core: crash, signal ";
+        memcpy(p, head, sizeof(head) - 1), p += sizeof(head) - 1;
+        *p++ = (char)('0' + sig / 10), *p++ = (char)('0' + sig % 10);
+        const char at[] = " at ";
+        memcpy(p, at, sizeof(at) - 1), p += sizeof(at) - 1;
+        put_hex(&p, si ? (uint64_t)(uintptr_t)si->si_addr : 0);
+        if (ucp && xbased_ps5_reg[XBASED_REG_RIP] >= 0)
+        {
+            const char rip[] = " rip ";
+            memcpy(p, rip, sizeof(rip) - 1), p += sizeof(rip) - 1;
+            put_hex(&p, (uint64_t)XBASED_UC_GREGS(ucp)[REG_RIP]);
+        }
+        *p++ = '\n';
+        (void)!write(g_log_fd, line, (size_t)(p - line));
+    }
+    const struct sigaction *old = &g_old_sig[sig & 31];
+    if ((old->sa_flags & SA_SIGINFO) && old->sa_sigaction)
+    {
+        old->sa_sigaction(sig, si, ucp);
+        return;
+    }
+    if (!(old->sa_flags & SA_SIGINFO) && old->sa_handler != SIG_DFL && old->sa_handler != SIG_IGN)
+    {
+        old->sa_handler(sig);
+        return;
+    }
+    signal(sig, SIG_DFL);
+    raise(sig);
+}
+
+static void crash_log_install(void)
+{
+    static const int sigs[] = {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT};
+    xbased_ps5_calibrate();
+    for (size_t i = 0; i < sizeof(sigs) / sizeof(sigs[0]); ++i)
+    {
+        struct sigaction sa;
+        memset(&sa, 0, sizeof(sa));
+        sa.sa_sigaction = on_crash;
+        sa.sa_flags = SA_SIGINFO | SA_NODEFER;
+        sigemptyset(&sa.sa_mask);
+        sigaction(sigs[i], &sa, &g_old_sig[sigs[i] & 31]);
+    }
 }
 
 static uint64_t now_ns(void)
@@ -151,6 +223,7 @@ static const struct retro_hw_render_context_negotiation_interface_vulkan negotia
 static void *core_thread(void *arg)
 {
     (void)arg;
+    say("booting");
     if (!nc_core_boot(&g_core, g_disc_fd))
     {
         say("the game didn't boot");
@@ -158,6 +231,7 @@ static void *core_thread(void *arg)
         return NULL;
     }
     g_disc_fd = -1; /* (the core's now) */
+    say("booted, running");
     __atomic_store_n(&g_core_state, 1, __ATOMIC_RELEASE);
     nc_core_run(&g_core);
     say("the game stopped");
@@ -177,6 +251,7 @@ static void context_reset(void)
     if (g_started)
         return;
     g_started = true;
+    say("Vulkan context from the host; the core's fault handler");
     nc_core_fault_install(&g_core);
     pthread_attr_t attr;
     pthread_attr_init(&attr);
@@ -311,7 +386,11 @@ bool retro_load_game(const struct retro_game_info *game)
     {
         setvbuf(log, NULL, _IONBF, 0); /* each line as it comes: a crash keeps the last */
         nc_log_set_file(log);
+        g_log = log;
+        g_log_fd = fileno(log);
     }
+    say("loading %s", game->path);
+    crash_log_install();
     char chd[1300];
     const size_t n = strlen(game->path);
     if (n > 4 && !strcasecmp(game->path + n - 4, ".chd"))
@@ -359,6 +438,7 @@ bool retro_load_game(const struct retro_game_info *game)
         return false;
     }
     environ_cb(RETRO_ENVIRONMENT_SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE, (void *)&negotiation);
+    say("loaded; waiting for the host's Vulkan device");
     return true;
 }
 
