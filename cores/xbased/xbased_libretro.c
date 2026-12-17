@@ -227,6 +227,111 @@ static const struct retro_hw_render_context_negotiation_interface_vulkan negotia
     NULL,
 };
 
+
+/* ---------------------------------------------------------------- a profile of the guest CPU's thread
+ * Where its time goes (beta14: each kernel call ~60 ms of wall time for ~1 ms of its own CPU): every 2 ms for the
+ * first minute it is stopped by SIGUSR2 and its stack scanned for return addresses into the app's code; the most
+ * frequent are logged every 10 s, as offsets from retro_run (nm the build's llvm-pie.elf). */
+extern const char __ehdr_start[];
+
+
+#define PROF_SLOTS 1024
+static struct
+{
+    uintptr_t at;
+    uint32_t hits;
+} g_prof[PROF_SLOTS];
+static volatile uint32_t g_prof_seq, g_prof_samples, g_prof_outside;
+
+static void prof_add(uintptr_t a)
+{
+    uint32_t h = (uint32_t)((a * 0x9E3779B97F4A7C15ull) >> 54) & (PROF_SLOTS - 1);
+    for (int i = 0; i < 16; i++, h = (h + 1) & (PROF_SLOTS - 1))
+    {
+        if (g_prof[h].at == a || g_prof[h].at == 0)
+        {
+            g_prof[h].at = a;
+            g_prof[h].hits++;
+            return;
+        }
+    }
+}
+
+static void prof_signal(int sig, siginfo_t *si, void *ucp)
+{
+    (void)sig, (void)si;
+    const uintptr_t lo = (uintptr_t)__ehdr_start, hi = lo + 0x4000000; /* (the app: 44 MB; no etext with its linker script) */
+    if (ucp && xbased_ps5_reg[XBASED_REG_RIP] >= 0 && xbased_ps5_reg[XBASED_REG_RSP] >= 0)
+    {
+        const uintptr_t rip = (uintptr_t)XBASED_UC_GREGS(ucp)[REG_RIP];
+        const uintptr_t *sp = (const uintptr_t *)(uintptr_t)XBASED_UC_GREGS(ucp)[REG_RSP];
+        if (rip >= lo && rip < hi)
+            prof_add(rip | 1); /* (odd: where it was, not a return address) */
+        else
+            g_prof_outside++;
+        int found = 0;
+        for (int i = 0; i < 512 && found < 4; i++) /* (4 KiB of stack: its own frames are on it) */
+            if (sp[i] >= lo && sp[i] < hi)
+            {
+                prof_add(sp[i]);
+                found++;
+            }
+    }
+    g_prof_samples++;
+    __atomic_add_fetch(&g_prof_seq, 1, __ATOMIC_RELEASE);
+}
+
+static void prof_report(void)
+{
+    uint32_t idx[24] = {0};
+    int n = 0;
+    for (int k = 0; k < 24; k++)
+    {
+        int best = -1;
+        for (int i = 0; i < PROF_SLOTS; i++)
+        {
+            bool taken = false;
+            for (int j = 0; j < n; j++)
+                taken |= (int)idx[j] == i;
+            if (!taken && g_prof[i].hits && (best < 0 || g_prof[i].hits > g_prof[best].hits))
+                best = i;
+        }
+        if (best < 0)
+            break;
+        idx[n++] = (uint32_t)best;
+    }
+    char line[1024];
+    size_t w = (size_t)snprintf(line, sizeof(line), "profile: %u samples (%u outside the app's code), retro_run at %p:",
+                                g_prof_samples, g_prof_outside, (void *)retro_run);
+    for (int j = 0; j < n && w < sizeof(line) - 40; j++)
+        w += (size_t)snprintf(line + w, sizeof(line) - w, " %s+%#lx:%u", g_prof[idx[j]].at & 1 ? "at" : "ret",
+                              (unsigned long)((g_prof[idx[j]].at & ~(uintptr_t)1) - (uintptr_t)retro_run),
+                              g_prof[idx[j]].hits);
+    say("%s", line);
+}
+
+static void *prof_thread(void *arg)
+{
+    (void)arg;
+    struct sigaction sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sa_sigaction = prof_signal;
+    sa.sa_flags = SA_SIGINFO | SA_RESTART;
+    sigemptyset(&sa.sa_mask);
+    if (sigaction(SIGUSR2, &sa, NULL) != 0)
+        return NULL;
+    const struct timespec tick = {0, 2000000};
+    for (int t = 1; t <= 30000 && __atomic_load_n(&g_core_state, __ATOMIC_ACQUIRE) >= 0; t++)
+    {
+        nanosleep(&tick, NULL);
+        if (__atomic_load_n(&g_core_state, __ATOMIC_ACQUIRE) == 1)
+            pthread_kill(g_core_thread, SIGUSR2);
+        if (t % 5000 == 0)
+            prof_report();
+    }
+    return NULL;
+}
+
 /* ---------------------------------------------------------------- the core's thread */
 
 static void *core_thread(void *arg)
@@ -291,6 +396,9 @@ static void context_reset(void)
         g_core_state = -1;
     }
     pthread_attr_destroy(&attr);
+    pthread_t prof;
+    if (created == 0 && pthread_create(&prof, NULL, prof_thread, NULL) == 0)
+        pthread_detach(prof);
 }
 
 static void context_destroy(void)
