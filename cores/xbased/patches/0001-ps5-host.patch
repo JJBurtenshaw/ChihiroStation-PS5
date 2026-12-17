@@ -1350,10 +1350,10 @@ index 123685f..36b8433 100644
      nc_frame_load(f, c);
      f->next_code = (uint64_t)(uintptr_t)next_for(cpu, f);
 diff --git a/native/cpu/x64asm.h b/native/cpu/x64asm.h
-index b1d9c35..e842c5e 100644
+index b1d9c35..3fb1e88 100644
 --- a/native/cpu/x64asm.h
 +++ b/native/cpu/x64asm.h
-@@ -19,6 +19,25 @@
+@@ -19,6 +19,28 @@
  
  namespace x64 {
  
@@ -1368,6 +1368,9 @@ index b1d9c35..e842c5e 100644
 +    if (req.mnemonic == ZYDIS_MNEMONIC_LEA) {
 +        return false;
 +    }
++    if (req.mnemonic == ZYDIS_MNEMONIC_XLAT) {
++        return true; /* [EBX + AL], an operand of its own (beta16: Crazy Taxi's START read the host's 0x270cf1) */
++    }
 +    for (unsigned i = 0; i < req.operand_count; i++) {
 +        if (req.operands[i].type == ZYDIS_OPERAND_TYPE_MEMORY && req.operands[i].mem.base != ZYDIS_REGISTER_RIP) {
 +            return true;
@@ -1379,7 +1382,7 @@ index b1d9c35..e842c5e 100644
  inline ZydisEncoderOperand R(ZydisRegister r)
  {
      ZydisEncoderOperand o;
-@@ -140,6 +159,9 @@ struct Asm {
+@@ -140,6 +162,9 @@ struct Asm {
                  e.mem.size = addr32 ? 4 : 8;
              }
          }
