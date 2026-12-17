@@ -2987,6 +2987,59 @@ static void picker_draw(void)
                                   : "Images from " SwanStationPS5_DATA_ROOT "/covers/ and the game's folder. Named like the game, they are used without picking."));
 }
 
+#if defined(STATION_ARCADE_SHELF)
+/* While a game's ROMs load (host_load, on a thread of its own): its picture, a rotating loader under it and a bar of
+ * how far the load is (progress < 0: not known) */
+void shelf_draw_loading(float progress)
+{
+    static uint32_t start;
+    const uint32_t now = SDL_GetTicks();
+    if (!start || now - start > 600000)
+        start = now;
+    const float t = (float)(now - start) / 1000.0f;
+    const int game = selected_game();
+    draw_rect(0, 0, plat_width(), plat_height(), 0xff000000u);
+    if (game >= 0)
+    {
+        poster_grow_next = 1.0f + POSTER_SELECTED_GROW;
+        draw_case(shelf_cover(game), &app.library.games[game], CENTER_X, flow_y(), COVER_H * 1.06f * (1.0f + ZOOM_GROW),
+                  0.0f, 0.0f, 0xffffffffu, false);
+    }
+    /* the loader: twelve dots round a ring, the brightest one going round */
+    const float cy = plat_height() * 0.5f + POSTER_DROP + 290.0f, r = 22.0f;
+    const float cx = CENTER_X - 190.0f;
+    for (int i = 0; i < 12; ++i)
+    {
+        const float a = (float)i / 12.0f * 6.2831853f;
+        const float lead = fmodf(t * 1.25f, 1.0f) * 12.0f;
+        float back = lead - (float)i;
+        if (back < 0.0f)
+            back += 12.0f;
+        const float k = fmaxf(0.0f, 1.0f - back / 9.0f);
+        draw_circle(cx + sinf(a) * r, cy - cosf(a) * r, 3.0f + 2.5f * k, argb_alpha(theme.focus, 0.25f + 0.75f * k));
+    }
+    /* the bar, and the share loaded */
+    const float bx = cx + 50.0f, bw = 330.0f, bh = 10.0f, by = cy - 22.0f;
+    text_draw(bx, by - 18.0f, 24, FONT_REGULAR, TH_TEXT_DIM, ALIGN_LEFT, tr("Loading..."));
+    draw_rrect(bx, by + 22.0f, bw, bh, bh * 0.5f, 0xff3a3f4au);
+    if (progress >= 0.0f)
+    {
+        const float f = fminf(progress, 1.0f);
+        if (f > 0.0f)
+            draw_rrect(bx, by + 22.0f, fmaxf(bw * f, bh), bh, bh * 0.5f, theme.focus);
+        char pct[16];
+        snprintf(pct, sizeof(pct), "%d%%", (int)(f * 100.0f + 0.5f));
+        text_draw(bx + bw, by - 18.0f, 24, FONT_REGULAR, TH_TEXT_DIM, ALIGN_RIGHT, pct);
+    }
+    else
+    {
+        /* not known: a short piece going to and fro */
+        const float seg = bw * 0.25f, x = bx + (bw - seg) * (0.5f + 0.5f * sinf(t * 2.5f));
+        draw_rrect(x, by + 22.0f, seg, bh, bh * 0.5f, theme.focus);
+    }
+}
+#endif
+
 /* ---------------------------------------------------------------- grid layout */
 
 #define GRID_COLS 5
