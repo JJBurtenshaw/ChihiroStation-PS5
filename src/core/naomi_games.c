@@ -6,7 +6,6 @@
 #include "../SwanStationPS5.h"
 #if defined(STATION_NAOMI)
 #include "../arcade.h"
-#include "../net.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -72,9 +71,6 @@ bool arcade_game_info(const char *path, ArcadeGame *out)
     return false;
 }
 /* libretro-thumbnails' pictures of each set (tools/make-naomi-art.py) */
-/* ArcadeDB's scraper service (adb.arcadeitalia.net/service_scraper.php): a set's details, its pictures' addresses among
- * them; the part after # says which picture (naomi_art_resolve) */
-#define NAOMI_ART_ADB "https://adb.arcadeitalia.net/service_scraper.php?ajax=query_mame&game_name="
 static const char *const NAOMI_ART_REPOS[] = {"Sega_-_Naomi", "Sega_-_Naomi_2", "Atomiswave"};
 static const struct
 {
@@ -85,7 +81,7 @@ static const struct
 #include "naomi_art.inc"
 };
 
-bool naomi_art_url(const char *set, bool snap, char *url, size_t size)
+bool arcade_art_url(const char *set, bool snap, char *url, size_t size)
 {
     if (!set || !url || size < 200)
         return false;
@@ -113,45 +109,10 @@ bool naomi_art_url(const char *set, bool snap, char *url, size_t size)
     for (size_t i = 0; i < sizeof(GAMES) / sizeof(GAMES[0]); ++i)
         if (!strcasecmp(GAMES[i].name, set))
         {
-            snprintf(url, size, NAOMI_ART_ADB "%s#%s", GAMES[i].name, snap ? "ingame" : "title");
+            snprintf(url, size, ARCADE_ART_ADB "%s#%s", GAMES[i].name, snap ? "ingame" : "title");
             return true;
         }
     return false;
 }
 
-bool naomi_art_resolve(char *url, size_t size)
-{
-    char *hash = strstr(url, "service_scraper.php") ? strchr(url, '#') : NULL;
-    if (!hash)
-        return true; /* a picture's own address already */
-    char key[40];
-    snprintf(key, sizeof(key), "\"url_image_%s\"", hash + 1);
-    *hash = '\0';
-    char *body = NULL;
-    size_t length = 0;
-    const int status = net_request(url, NULL, NULL, NULL, &body, &length);
-    bool ok = false;
-    const char *p = status == 200 && body ? strstr(body, key) : NULL;
-    if (p)
-    {
-        p = strchr(p + strlen(key), ':');
-        while (p && (*p == ':' || *p == ' '))
-            ++p;
-        if (p && *p == '"')
-        {
-            size_t w = 0;
-            for (++p; *p && *p != '"' && w + 1 < size; ++p)
-            {
-                if (*p == '\\' && p[1]) /* JSON's escaped slashes (\/) */
-                    ++p;
-                url[w++] = *p;
-            }
-            url[w] = '\0';
-            ok = w > 8 && !strncmp(url, "http", 4);
-        }
-    }
-    SwanStationPS5_log("art: ArcadeDB %s (%d): %s", key, status, ok ? url : "none");
-    free(body);
-    return ok;
-}
 #endif

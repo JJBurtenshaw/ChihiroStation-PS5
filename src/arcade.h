@@ -29,14 +29,16 @@ typedef struct
 /* What the game list knows of the game at path (or of a file name); false when it isn't a game it knows. */
 bool arcade_game_info(const char *path, ArcadeGame *out);
 
-#if defined(STATION_NAOMI)
-/* NaomiStation: where libretro-thumbnails keeps a set's title screen (snap false) or gameplay picture (snap true), its
- * file name made a URL, or else ArcadeDB's by the set's name; false for a set not on the list (src/core/naomi_games.c,
- * naomi_art.inc) */
-bool naomi_art_url(const char *set, bool snap, char *url, size_t size);
-/* the address naomi_art_url gave made a picture's: ArcadeDB's asked for its picture's (blocking: a worker thread's);
- * false when it has none */
-bool naomi_art_resolve(char *url, size_t size);
+#if defined(STATION_ARCADE_ART)
+/* Where a set's title screen (snap false) or gameplay picture (snap true) is downloaded from; false for a set not on
+ * the list. NaomiStation: libretro-thumbnails' file, made a URL, or else ArcadeDB's by the set's name
+ * (src/core/naomi_games.c, naomi_art.inc). ChihiroStation: ArcadeDB's (src/core/chihiro_games.c). */
+bool arcade_art_url(const char *set, bool snap, char *url, size_t size);
+/* ArcadeDB's scraper service, for a set's pictures (adb.arcadeitalia.net/service_scraper.php); after # the picture */
+#define ARCADE_ART_ADB "https://adb.arcadeitalia.net/service_scraper.php?ajax=query_mame&game_name="
+/* the address arcade_art_url gave made a picture's: ArcadeDB's service asked for its picture's (blocking: a worker
+ * thread's, src/art.c); false when it has none */
+bool arcade_art_resolve(char *url, size_t size);
 #endif
 
 #endif

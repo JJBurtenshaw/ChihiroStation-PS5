@@ -37,8 +37,13 @@ static const Row CHIHIRO_LAUNCH[] = {
 static const char *const CHIHIRO_HELP_TIMES[] = {"Off", "3 seconds", "5 seconds", "10 seconds", "15 seconds"};
 
 static const Row CHIHIRO_HELP[] = {
-    {NULL, "Help when a game starts", "The buttons, shown at the bottom left as each game starts: the game menu's combination, the {Touchpad} for a coin, {Options} for Start, {Up} held for the test menu (there {Down} moves to the next item) and {R3} for service. How long it stays, or Off.",
+    {NULL, "Help when a game starts", "The buttons, shown at the bottom left as each game starts: the game menu's combination, the {Touchpad} for a coin, {Options} for Start, {Up} held for the test menu (there {Down} moves to the next item and {Cross} chooses) and {Down} held for service. The sticks never press Test, Service or a coin. How long it stays, or Off.",
      K_CHOICE, APPLY_NOW, SP_NONE, true, INT_FIELD(game_help), CHIHIRO_HELP_TIMES, 5, 0, NULL},
+};
+
+static const Row CHIHIRO_ART_DOWNLOAD[] = {
+    {NULL, "Download missing covers", "Fetches each game's title screen (its picture on the shelf) and a gameplay picture (on Details) from ArcadeDB, for the sets that have none on your NFS shares or the console. A set with no picture there keeps its name poster.", K_TOGGLE,
+     APPLY_NOW, SP_NONE, true, BOOL_FIELD(cover_download), OFF_ON, 2, 0, NULL},
 };
 
 static const Row CHIHIRO_COVERS_ALL[] = {
@@ -111,7 +116,7 @@ static const StationSwap STATION_SWAPS[] = {
     DROP(LIBRARY, "Game logos"), /* (the title screens have the logo) */
     DROP(LIBRARY, "Spines"),
     DROP(LIBRARY, "Cover lighting"),
-    DROP(LIBRARY, "Download missing covers"),
+    SWAP(LIBRARY, "Download missing covers", CHIHIRO_ART_DOWNLOAD), /* title screens and gameplay pictures (arcade_art_url) */
     SWAP(LIBRARY, "Look for every missing cover", CHIHIRO_COVERS_ALL),
     DROP(SYSTEM, "Start BIOS"),
     DROP(SYSTEM, "Region"), /* a new system's emulation rows go in its place: SWAP(SYSTEM, "Region", ...) */

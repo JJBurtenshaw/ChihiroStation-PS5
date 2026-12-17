@@ -14,6 +14,7 @@
 #define STATION_MAME_FOLDER 1                           /* a MAME ROMs folder read as it is: the sets on the game list, a
                                                          * GD-ROM's CHD in a folder of its set's name (src/library.c) */
 #define STATION_BIOS_SETS "chihiro"                     /* the board's BIOS sets: beside the games, not games */
+#define STATION_ARCADE_ART 1                            /* title screens and gameplay pictures downloaded (arcade_art_url) */
 #define STATION_ARCADE_PADS 1                           /* a coin on a touchpad press, Test on the D-pad's up held 2 s */
 #define STATION_GAME_HELP 1                             /* the buttons' help as a game starts (Settings > Controls) */
 #define STATION_NON_GAMES 1                             /* Settings > Library > Hide non-games (firmware and update discs) */
@@ -27,8 +28,8 @@
 #define STATION_SYSTEM_NAME "Chihiro"                   /* the system, in the interface's texts */
 #define STATION_CORE_NAME "xbased"                      /* the emulator */
 #define STATION_USB_FOLDER "chihiro"                    /* games on a USB drive or extended storage: /mnt/usb0/chihiro... */
-#define STATION_THEME_MAIN "Station"                    /* the names of the first two themes (src/ui/theme.c) */
-#define STATION_THEME_LIGHT "Station Grey"
+#define STATION_THEME_MAIN "Xbox"                       /* the names of the first two themes (src/ui/theme.c) */
+#define STATION_THEME_LIGHT "Crystal"
 #define STATION_SAVE_SUFFIX ".sav"                      /* a game's save RAM: <saves>/<game file's name>.sav */
 #define STATION_NO_QUICK_RESUME 1                       /* Quick resume off at first: a state holds the board's 128 MB */
 

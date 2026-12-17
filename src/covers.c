@@ -25,7 +25,7 @@
 #include "gamedb.h"
 #include "saturn_db.h"
 #include "net.h"
-#if defined(STATION_NAOMI)
+#if defined(STATION_ARCADE_ART)
 #include "arcade.h"
 #endif
 #include "stb_image.h"
@@ -1578,7 +1578,7 @@ static uint8_t *produce(const Slot *job, int *w, int *h, bool *placeholder, int 
             return px;
         }
     }
-#if defined(STATION_NAOMI)
+#if defined(STATION_ARCADE_ART)
     /* NaomiStation: the game's title screen from libretro-thumbnails (src/core/naomi_art.inc), as the shelf's picture of
      * it, kept in covers/titles/<set>.png; not looked for again within a week of finding none */
     {
@@ -1587,7 +1587,7 @@ static uint8_t *produce(const Slot *job, int *w, int *h, bool *placeholder, int 
         path_join(path, sizeof(path), paths.covers, file);
         /* (ArcadeDB's are asked whatever an earlier look remembered: those weren't looked for then) */
         if (!path_exists(path) && download_enabled && network_failures < 3 &&
-            naomi_art_url(job->file_name, false, url, sizeof(url)) &&
+            arcade_art_url(job->file_name, false, url, sizeof(url)) &&
             (strstr(url, "arcadeitalia") || !missed_recently(job->key)))
         {
             SDL_LockMutex(net_lock);
@@ -1595,7 +1595,7 @@ static uint8_t *produce(const Slot *job, int *w, int *h, bool *placeholder, int 
             str_copy(dir, sizeof(dir), path);
             *strrchr(dir, '/') = '\0';
             make_dirs(dir);
-            NetResult r = naomi_art_resolve(url, sizeof(url)) ? net_download(url, path) : NET_NOT_FOUND;
+            NetResult r = arcade_art_resolve(url, sizeof(url)) ? net_download(url, path) : NET_NOT_FOUND;
             /* a git symlink (one picture for several sets): the picture it names, in the same folder */
             if (r == NET_OK && link_target(path, target, sizeof(target)) && strrchr(url, '/'))
             {
@@ -1846,7 +1846,7 @@ void covers_start(const Library *lib, const Paths *p, const Settings *settings)
     ++generation;
     paths = *p;
     style = settings->cover_style;
-#if defined(STATION_ARCADE_SHELF) && !defined(STATION_NAOMI)
+#if defined(STATION_ARCADE_SHELF) && !defined(STATION_ARCADE_ART)
     download_enabled = false; /* the PlayStation's cover sites have no arcade flyers: the share's own art only */
 #else
     download_enabled = settings->cover_download && net_available();
