@@ -122,3 +122,38 @@ void *xbased_ps5_reserve_guest(size_t len)
     nc_log("xbased-ps5", "vm: no 4 GiB-aligned room for the guest's %zu GiB (last %#x)", len >> 30, (unsigned)last_rc);
     return NULL;
 }
+
+/* Guest RAM (native/core/vm.c): len bytes of direct memory, its physical address; -1 if refused. Shared memory, as
+ * xbased uses on Linux, comes from the app's small budget (beta11: mapping 128 MiB of it twice failed, ENOMEM). */
+int64_t xbased_ps5_ram_alloc(size_t len)
+{
+    len = (len + 0x1FFFFF) & ~(size_t)0x1FFFFF;
+    int64_t phys = 0;
+    int rc = sceKernelAllocateDirectMemory(0, (int64_t)sceKernelGetDirectMemorySize(), len, 0x200000, 0 /* WB */,
+                                           &phys);
+    if (rc < 0) {
+        nc_log("xbased-ps5", "guest RAM: %zu MiB of direct memory refused (%#x)", len >> 20, (unsigned)rc);
+        return -1;
+    }
+    nc_log("xbased-ps5", "guest RAM: %zu MiB of direct memory", len >> 20);
+    return phys;
+}
+
+/* Guest RAM at phys mapped read-write at want (over what is there, as MAP_FIXED), or where the kernel puts it when
+ * want is NULL; MAP_FAILED, errno set, if not */
+void *xbased_ps5_ram_map(void *want, size_t len, int64_t phys)
+{
+    void *at = want;
+    const size_t align = !want && !(len & 0x1FFFFF) && !(phys & 0x1FFFFF) ? 0x200000 : PS5_PAGE;
+    int rc = sceKernelMapDirectMemory(&at, len, 0x3 /* CPU read, write */, want ? 0x10 /* fixed */ : 0, phys, align);
+    if (rc < 0 || !at || (want && at != want)) {
+        static int warned;
+        if (warned++ < 8) {
+            nc_log("xbased-ps5", "guest RAM: %zu KiB of it at %p failed (%#x, at %p)", len >> 10, want, (unsigned)rc,
+                   at);
+        }
+        errno = ENOMEM;
+        return MAP_FAILED;
+    }
+    return at;
+}
