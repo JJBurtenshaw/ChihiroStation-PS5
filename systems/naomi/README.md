@@ -102,7 +102,8 @@ sets (and finds the BIOS sets among them), and a GD-ROM game's disc is looked fo
 | D-pad, left stick | joystick |
 | Cross, Circle, Square, Triangle | buttons 1 to 4 |
 | R1, L1, R2, L2 | buttons 5 to 8 |
-| D-pad up, held 2 seconds | test (the operator menu) |
+| D-pad up, with **Enable Test Menu** on | test (the operator menu) |
+| D-pad down, with **Enable Test Menu** on | service |
 | R3 | service |
 | Left stick | a trackball or dial (Dynamic Golf, Shootout Pool, Kick '4' Cash), as far as it is pushed |
 | Left stick up / down, right stick up / down | Crackin' DJ's left and right turntables |
@@ -111,6 +112,9 @@ sets (and finds the BIOS sets among them), and a GD-ROM game's disc is looked fo
 **During a game**, hold the touchpad and press: R2 fast forward, Square screenshot. The game menu (save states,
 settings) opens with the buttons chosen in Settings > Controls > Game menu: touchpad + R3, L3 + R3 or Options +
 touchpad.
+
+**Enable Test Menu** in the game menu (off for every game at first, kept for each game) turns the D-pad into the
+cabinet's test and service buttons: a press of up is test, a press of down is service. Off, the D-pad presses neither.
 
 ## Building from source
 
