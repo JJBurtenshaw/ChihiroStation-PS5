@@ -373,7 +373,7 @@ index e618087..9891077 100644
  #define PAGE_SIZE 4096
  #endif
 diff --git a/shell/libretro/libretro.cpp b/shell/libretro/libretro.cpp
-index 1117ca1..4e77353 100644
+index 1117ca1..73d684e 100644
 --- a/shell/libretro/libretro.cpp
 +++ b/shell/libretro/libretro.cpp
 @@ -437,7 +437,9 @@ void retro_deinit()
@@ -415,7 +415,28 @@ index 1117ca1..4e77353 100644
  	video_cb(is_dupe ? 0 : RETRO_HW_FRAME_BUFFER_VALID, framebufferWidth, framebufferHeight, 0);
  
  	if (!config::ThreadedRendering || config::LimitFPS)
-@@ -1378,7 +1394,9 @@ void retro_reset()
+@@ -1354,10 +1370,19 @@ void retro_run()
+ 	first_run = false;
+ }
+ 
++// NaomiStation: how far the game's load is (its ROMs, its GD-ROM's sectors), for the app's loading bar, which reads it
++// from another thread while retro_load_game runs
++static LoadProgress loadProgress;
++extern "C" float flycast_load_progress(void)
++{
++	return loadProgress.progress;
++}
++
+ static bool loadGame()
+ {
+ 	try {
+-		emu.loadGame(game_data.c_str());
++		loadProgress.reset();
++		emu.loadGame(game_data.c_str(), &loadProgress);
+ 	} catch (const FlycastException& e) {
+ 		ERROR_LOG(BOOT, "%s", e.what());
+ 		os_notify(e.what(), 5000);
+@@ -1378,7 +1403,9 @@ void retro_reset()
  	loadGame();
  	if (rotate_game)
  		config::Widescreen.override(false);
@@ -425,7 +446,7 @@ index 1117ca1..4e77353 100644
  
  	retro_game_geometry geometry;
  	setGameGeometry(geometry);
-@@ -2424,7 +2442,14 @@ bool retro_load_game(const struct retro_game_info *game)
+@@ -2424,7 +2451,14 @@ bool retro_load_game(const struct retro_game_info *game)
  	rotate_game = config::Rotate90;
  	if (rotate_game)
  		config::Widescreen.override(false);

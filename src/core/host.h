@@ -13,6 +13,9 @@
 bool host_load(const char *game_path, const char *serial, const Paths *paths, const Settings *settings,
                char *error, size_t error_size);
 void host_unload(void);
+/* Called over and over while a game loads on a thread of its own (NaomiStation: Flycast), with how far it is (0 to 1),
+ * to draw a frame; NULL: the game loads on the calling thread, nothing drawn meanwhile */
+void host_set_load_frame(void (*frame)(float progress));
 bool host_loaded(void);
 /* The core stopped the game on an emulation error it can't go on from: back to the shelf (no states of it are kept). */
 bool host_core_stopped(void);

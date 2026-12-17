@@ -167,7 +167,10 @@ api_names+='|get_region|get_memory_data|get_memory_size'
     sort -u >"$work/api.txt"
 grep -q '^retro_run$' "$work/api.txt" || { echo "no retro_* symbols in Flycast's libretro core" >&2; exit 1; }
 sed 's/.*/& fc_&/' "$work/api.txt" >"$work/rename.txt"
-"$objcopy" --keep-global-symbols="$work/api.txt" "$work/flycast.o" "$work/flycast-local.o"
+# and NaomiStation's own: how far a game's load is (tools/flycast-ps5.patch), for the loading bar
+cp "$work/api.txt" "$work/keep.txt"
+echo flycast_load_progress >>"$work/keep.txt"
+"$objcopy" --keep-global-symbols="$work/keep.txt" "$work/flycast.o" "$work/flycast-local.o"
 "$objcopy" --redefine-syms="$work/rename.txt" "$work/flycast-local.o" "$work/flycast-$target.o"
 rm -f "$out/libflycast.a"
 "$ar" rcs "$out/libflycast.a" "$work/flycast-$target.o"

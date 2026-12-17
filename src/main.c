@@ -3745,6 +3745,23 @@ void app_embedded_set(const char *path)
 }
 #endif
 
+#if defined(STATION_NAOMI)
+/* a frame of the loading screen while Flycast loads the game on its thread (host_set_load_frame): the frame being drawn
+ * as the game started is shown, and another one begun, as the main loop expects after host_load */
+static bool frame_open; /* the main loop's frame is begun and not yet shown */
+
+static void load_frame(float progress)
+{
+    if (frame_open)
+        plat_end_frame();
+    while (!plat_begin_frame(0xff000000u))
+        plat_sleep_us(1000);
+    shelf_draw_loading(progress);
+    if (!frame_open)
+        plat_end_frame(); /* (a game started outside the main loop's frame: each frame shown here) */
+}
+#endif
+
 void app_start_game(int index, bool resume)
 {
     if (index < 0 || index >= app.library.count)
@@ -3814,6 +3831,9 @@ void app_start_game(int index, bool resume)
     }
 #else
     const char *load_path = g->path;
+#endif
+#if defined(STATION_NAOMI)
+    host_set_load_frame(load_frame);
 #endif
     if (!host_load(load_path, g->serial, &app.paths, &app.settings, error, sizeof(error)))
     {
@@ -4083,10 +4103,12 @@ void app_stop_game(void)
     }
     else if (app.global.restart_after_game)
         restart_for_clean_memory();
-#if defined(STATION_XBASED)
+#if defined(STATION_XBASED) || defined(STATION_NAOMI)
     else if (true)
         restart_for_clean_memory(); /* ChihiroStation: xbased can't start another game in the same process (its
-                                     * threads, its guest's memory, its GPU device): the app starts again */
+                                     * threads, its guest's memory, its GPU device): the app starts again.
+                                     * NaomiStation: Flycast's memory isn't all given back either, and the next
+                                     * GD-ROM game's load ran out of it (the system closed the app): likewise */
 #endif
     else
         disc_after_stop();
@@ -5803,6 +5825,9 @@ resume:;
             plat_sleep_us(1000);
             continue;
         }
+#if defined(STATION_NAOMI)
+        frame_open = true;
+#endif
         part_end(2, &part_t);
         static const char *const screen_names[] = {"library", "game",         "menu",
                                                    "settings", "cheats", "achievements",
@@ -6157,6 +6182,9 @@ resume:;
             draw_rect(0, 0, (float)plat_width(), (float)plat_height(), argb_alpha(0xff000000u, embedded_fade_in));
             embedded_fade_in = fmaxf(embedded_fade_in - app.dt / 0.4f, 0.0f);
         }
+#endif
+#if defined(STATION_NAOMI)
+        frame_open = false;
 #endif
         plat_end_frame();
         part_end(4, &part_t);

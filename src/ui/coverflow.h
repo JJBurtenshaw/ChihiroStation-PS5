@@ -58,6 +58,7 @@ const Game *shelf_current_game(void);
 void shelf_folder_tag(const Game *g, char *out, size_t size);
 #if defined(STATION_ARCADE_SHELF)
 void shelf_controls_tag(const Game *g, char *out, size_t size); /* "Joystick, 3 buttons", "Light gun"... */
+void shelf_draw_loading(float progress); /* a game loading: its picture, a rotating loader and a bar (progress < 0: unknown) */
 #endif
 const char *shelf_sort_name(int sort);
 

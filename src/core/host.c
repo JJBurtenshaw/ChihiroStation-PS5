@@ -745,6 +745,7 @@ static const CoreApi STUB = CORE_API("Stub", stub_);
 #endif
 
 static const CoreApi *core = APP_CORE;
+static bool load_game_drawing(const struct retro_game_info *info); /* (below host_load) */
 #if defined(STATION_STEREO)
 /* before each frame: the game's 3D kept on */
 static void stereo_game_frame(void)
@@ -4045,7 +4046,7 @@ bool host_load(const char *game_path, const char *serial, const Paths *paths, co
 #if defined(STATION_ODIN)
     odin_core_message[0] = '\0';
 #endif
-    if (!core->load_game(&info))
+    if (!load_game_drawing(&info))
     {
         snprintf(error, error_size, "%s",
                  sbi_missing ? "This game has libcrypt protection: put its .sbi file next to the disc."
@@ -4239,6 +4240,52 @@ bool host_frame_ahead(void)
     return false;
 #endif
 }
+
+static void (*load_frame)(float progress);
+
+void host_set_load_frame(void (*frame)(float progress))
+{
+    load_frame = frame;
+}
+
+#if defined(STATION_NAOMI)
+#include <SDL2/SDL.h>
+/* Flycast loads the game (its ROMs, its GD-ROM decrypted) on a thread of its own, as its own front end does, while the
+ * app draws the loading bar from flycast_load_progress (tools/flycast-ps5.patch) */
+float flycast_load_progress(void);
+static const struct retro_game_info *load_info;
+static SDL_atomic_t load_done;
+static bool load_ok;
+
+static int load_main(void *unused)
+{
+    (void)unused;
+    load_ok = core->load_game(load_info);
+    SDL_AtomicSet(&load_done, 1);
+    return 0;
+}
+
+static bool load_game_drawing(const struct retro_game_info *info)
+{
+    if (!load_frame)
+        return core->load_game(info);
+    load_info = info;
+    load_ok = false;
+    SDL_AtomicSet(&load_done, 0);
+    SDL_Thread *t = SDL_CreateThreadWithStackSize(load_main, "game-load", 16u << 20, NULL);
+    if (!t)
+        return core->load_game(info);
+    while (!SDL_AtomicGet(&load_done))
+        load_frame(flycast_load_progress());
+    SDL_WaitThread(t, NULL);
+    return load_ok;
+}
+#else
+static bool load_game_drawing(const struct retro_game_info *info)
+{
+    return core->load_game(info);
+}
+#endif
 
 void host_unload(void)
 {
