@@ -280,7 +280,7 @@ APP_CORE_LICENSES ?= $(GEARSYSTEM_SOURCE)/LICENSE:LICENSE-Gearsystem.txt $(MESEN
 APP_THIRD_PARTY ?= systems/stereo/THIRD-PARTY.txt
 else ifeq ($(APP_CORE),flycast)
 # NaomiStation: Flycast's libretro core (tools/build-flycast.sh), its own libchdr kept inside (src/ra/chd_reader.c does
-# without); the other systems' data and theme fonts left out
+# without); the other systems' data left out (its themes use IBM Plex Sans, Fraunces and Work Sans: kept)
 SwanStationPS5_FLYCAST := build/flycast-ps5/libflycast.a
 APP_ASSETS_EXCLUDE ?= sbi_files cheats-index.txt chtdb-index.txt chtdb-patches-index.txt bezels-index.txt \
 	boxarts-index.txt snaps-index.txt titles-index.txt game-kinds.txt game-tips.txt qr-github.png \
@@ -292,7 +292,6 @@ APP_ASSETS_EXCLUDE ?= sbi_files cheats-index.txt chtdb-index.txt chtdb-patches-i
 	mdcd-bezels-index.txt mdcd-boxarts-index.txt mdcd-snaps-index.txt mdcd-titles-index.txt \
 	32x-bezels-index.txt 32x-boxarts-index.txt 32x-snaps-index.txt 32x-titles-index.txt \
 	snes-bezels-index.txt snes-boxarts-index.txt snes-snaps-index.txt snes-titles-index.txt \
-	fonts/IBMPlexSans-400.ttf fonts/IBMPlexSans-600.ttf fonts/Fraunces-600.ttf fonts/WorkSans-400.ttf \
 	case_cart_md.png case_cart_32x.png case_cart_snes.png case_cart_sfc.png
 APP_ASSETS_OVERLAY ?= systems/naomi/assets
 FLYCAST_SOURCE ?= third_party/flycast
