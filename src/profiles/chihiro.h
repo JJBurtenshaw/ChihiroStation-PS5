@@ -1,6 +1,6 @@
 /*
  * ChihiroStation - the chihiro profile (make SYSTEM=chihiro): Sega's Chihiro arcade board, with xbased's Chihiro core
- * (its emulator going in: the test core runs until then, docs/CHIHIRO.md). Started from StubStation's by
+ * (cores/xbased, tools/build-xbased.sh; APP_CORE=stub for the test core). Started from StubStation's by
  * tools/new-station.py, its shelf NaomiStation's and Supermodel's: MAME's sets, their title screens as posters.
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -42,8 +42,9 @@
 #define STATION_NO_CHD 1               /* the core shares no libchdr (src/ra/chd_reader.c: no .chd hashes) */
 #define STATION_NO_BIOS 1              /* no BIOS to describe (src/main.c, app_describe_bios): xbased stands in for the
                                         * board's kernel and needs none */
-#define STATION_TEST_CORE 1            /* the built-in test core (src/core/stub_core.c) is the emulator: remove it when
-                                        * xbased's is in src/core/host.c */
+#if !defined(STATION_XBASED)
+#define STATION_TEST_CORE 1            /* APP_CORE=stub: the built-in test core (src/core/stub_core.c) in xbased's place */
+#endif
 
 /* Its settings rows (src/ui/) and its credits (Settings > About) */
 #define STATION_SETTINGS_INC "settings_chihiro.inc"

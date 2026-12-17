@@ -3956,6 +3956,11 @@ void app_stop_game(void)
     }
     else if (app.global.restart_after_game)
         restart_for_clean_memory();
+#if defined(STATION_XBASED)
+    else if (true)
+        restart_for_clean_memory(); /* ChihiroStation: xbased can't start another game in the same process (its
+                                     * threads, its guest's memory, its GPU device): the app starts again */
+#endif
     else
         disc_after_stop();
 }
