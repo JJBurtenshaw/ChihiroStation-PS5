@@ -93,10 +93,11 @@ void station_embedded_look(EmbedLook *out);
 /* One frame of the arcade Stations' loading screen (LindberghStation's, as the shelf shows it while a game loads), over
  * the picked game's title screen: heading (NULL: "Loading") over the game's name, a bar of progress (0 to 1; < 0 not
  * known), a line under it with a turning spinner, then a warning and a hint (each NULL for none). For the host's own
- * waits after the shelf hands a game over (a copy from an NFS share, the ROMs read): call it again for each frame. Does
- * nothing before the shelf has run. */
+ * waits after the shelf hands a game over (a copy from an NFS share, the ROMs read): call it again for each frame, with
+ * moving true. moving false: the last frame before the host stays busy (the ROMs read on its thread), with no spinner
+ * and nothing moving on the bar, as it would stand still. Does nothing before the shelf has run. */
 void station_embedded_loading(const char *heading, float progress, const char *line, const char *warning,
-                              const char *hint);
+                              const char *hint, bool moving);
 
 /* ---------------------------------------------------------------- the host's side */
 
