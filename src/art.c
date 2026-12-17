@@ -11,6 +11,7 @@
 #include "art.h"
 #if defined(STATION_ARCADE_ART)
 #include "arcade.h"
+#include "drives.h"
 #endif
 
 #include "app.h"
@@ -251,7 +252,7 @@ static bool fetch_local(char *temp)
     return ok;
 }
 
-static void art_path(const Game *g, int kind, char *out, size_t size)
+void art_path(const Game *g, int kind, char *out, size_t size)
 {
     char dir[SwanStationPS5_PATH_MAX], sub[64], file[120];
     snprintf(sub, sizeof(sub), "art/%s", kind == ART_DISC    ? "discs"
@@ -264,6 +265,21 @@ static void art_path(const Game *g, int kind, char *out, size_t size)
     snprintf(file, sizeof(file), "%.100s.png", g->id);
     path_join(out, size, dir, file);
 }
+
+#if defined(STATION_ARCADE_ART)
+/* the set's picture from an art pack (arcade_art_pack), copied to fetch_dest through `temp` */
+static bool pack_copy(const char *temp)
+{
+    char from[SwanStationPS5_PATH_MAX];
+    if (!local_file[0] || !arcade_art_pack(local_file, fetch_kind == ART_SNAP, from, sizeof(from)))
+        return false;
+    const bool ok = file_copy(from, temp) && rename(temp, fetch_dest) == 0;
+    if (!ok)
+        remove(temp);
+    SwanStationPS5_log("art: %s from the art pack %s: %s", fetch_dest, from, ok ? "ok" : "failed");
+    return ok;
+}
+#endif
 
 static int fetch_main(void *unused)
 {
@@ -293,6 +309,16 @@ static int fetch_main(void *unused)
         SDL_AtomicSet(&busy, 0);
         return 0;
     }
+#if defined(STATION_ARCADE_ART)
+    /* an art pack's picture (arcade_art_pack): when there's nothing to download, and below when the download finds none */
+    const bool arcade_kind = fetch_kind == ART_SNAP || fetch_kind == ART_TITLE;
+    if (!fetch_url[0] && arcade_kind && pack_copy(temp))
+    {
+        SDL_AtomicSet(&result, 1);
+        SDL_AtomicSet(&busy, 0);
+        return 0;
+    }
+#endif
     if (!fetch_url[0]) /* nothing to download: none in the list, or no network */
     {
         SDL_AtomicSet(&result, 2);
@@ -346,6 +372,14 @@ static int fetch_main(void *unused)
     bool ok = r == NET_OK && rename(temp, fetch_dest) == 0;
     if (!ok)
         remove(temp);
+#if defined(STATION_ARCADE_ART)
+    if (!ok && arcade_kind && pack_copy(temp))
+    {
+        SDL_AtomicSet(&result, 1);
+        SDL_AtomicSet(&busy, 0);
+        return 0;
+    }
+#endif
     SwanStationPS5_log("art: download %s: %s", fetch_dest, ok ? "ok" : r == NET_NOT_FOUND ? "not found" : "failed");
     SDL_AtomicSet(&result, ok ? 1 : 2);
     SDL_AtomicSet(&busy, 0);
@@ -378,7 +412,7 @@ static bool fetch_start(int s, bool verify)
 #endif
     fetch_url[0] = '\0';
 #if defined(STATION_ARCADE_ART)
-    if (remote && !verify && !strncmp(slot->name, "https://", 8))
+    if (remote && !verify && app.global.cover_download && !strncmp(slot->name, "https://", 8))
         str_copy(fetch_url, sizeof(fetch_url), slot->name); /* (arcade_art_of: the whole address) */
     else
 #endif
@@ -515,8 +549,7 @@ PlatTexture *art_get(const Game *g, int kind)
 #if defined(STATION_ARCADE_ART)
         /* NaomiStation: its set's title screen and gameplay picture in libretro-thumbnails (src/core/naomi_art.inc),
          * the name its whole address */
-        else if ((kind == ART_SNAP || kind == ART_TITLE) && app.global.cover_download &&
-                 arcade_art_of(g, kind, slot->name, sizeof(slot->name)))
+        else if ((kind == ART_SNAP || kind == ART_TITLE) && arcade_art_of(g, kind, slot->name, sizeof(slot->name)))
         {
             SwanStationPS5_log("art: %s %s -> %s", KINDS[0][kind].folder, g->title, slot->name);
             slot->state = ST_WAITING;
@@ -604,6 +637,31 @@ int art_clear_local(void)
         memset(&slots[i], 0, sizeof(slots[i]));
     }
     SwanStationPS5_log("art: cleared %d local pictures", removed);
+    return removed;
+}
+
+int art_clear_game(const Game *g)
+{
+    if (!g || SDL_AtomicGet(&busy))
+        return -1;
+    int removed = 0;
+    for (int kind = 0; kind < ART_KIND_COUNT; ++kind)
+    {
+        if (kind == ART_BEZEL)
+            continue;
+        char path[SwanStationPS5_PATH_MAX], src[SwanStationPS5_PATH_MAX + 8];
+        art_path(g, kind, path, sizeof(path));
+        snprintf(src, sizeof(src), "%s.src", path);
+        removed += remove(path) == 0;
+        remove(src);
+    }
+    for (int i = 0; i < SLOTS; ++i)
+        if (slots[i].game == g && slots[i].kind != ART_BEZEL && i != fetch_slot)
+        {
+            plat_texture_free(slots[i].texture);
+            memset(&slots[i], 0, sizeof(slots[i]));
+        }
+    SwanStationPS5_log("art: cleared %d pictures of %s", removed, g->title);
     return removed;
 }
 
@@ -843,5 +901,36 @@ bool arcade_art_plain(const char *path)
      * NAOMI logo on its grey (a title on black, as Cosmic Smash's, is 95% black and stays) */
     const bool grey = abs(c[0] - c[1]) <= 16 && abs(c[1] - c[2]) <= 16 && c[1] >= 88 && c[1] <= 216;
     return near * 100 >= total * 98 || (grey && near * 100 >= total * 85);
+}
+
+bool arcade_art_pack(const char *set, bool snap, char *out, size_t size)
+{
+    static const char *const title_dirs[] = {"titles", "Named_Titles", "title"};
+    static const char *const snap_dirs[] = {"snap", "snaps", "Named_Snaps"};
+    const char *const *dirs = snap ? snap_dirs : title_dirs;
+    char bases[2 + DRIVE_COUNT * 3][SwanStationPS5_PATH_MAX];
+    int count = 0;
+    snprintf(bases[count++], SwanStationPS5_PATH_MAX, "%s/artwork", app.paths.root);
+    for (int d = 0; d < DRIVE_COUNT; ++d)
+    {
+        snprintf(bases[count++], SwanStationPS5_PATH_MAX, "%s/" SwanStationPS5_TITLE "/artwork", drive_paths[d]);
+#if defined(STATION_USB_FOLDER)
+        snprintf(bases[count++], SwanStationPS5_PATH_MAX, "%s/" STATION_USB_FOLDER "/artwork", drive_paths[d]);
+#endif
+        snprintf(bases[count++], SwanStationPS5_PATH_MAX, "%s/artwork", drive_paths[d]);
+    }
+    for (int b = 0; b < count; ++b)
+    {
+        if (!path_exists(bases[b]))
+            continue;
+        for (int k = 0; k < 3; ++k)
+        {
+            snprintf(out, size, "%s/%s/%.100s.png", bases[b], dirs[k], set);
+            if (path_exists(out) && !arcade_art_plain(out))
+                return true;
+        }
+    }
+    out[0] = '\0';
+    return false;
 }
 #endif

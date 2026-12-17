@@ -1642,6 +1642,20 @@ static uint8_t *produce(const Slot *job, int *w, int *h, bool *placeholder, int 
                 remember_miss(job->key);
             SDL_UnlockMutex(net_lock);
         }
+        /* none downloaded: an art pack's title screen, or its in-game picture (arcade_art_pack) */
+        for (int k = 0; k < 2 && !path_exists(path); ++k)
+        {
+            char from[SwanStationPS5_PATH_MAX], dir[SwanStationPS5_PATH_MAX];
+            if (!arcade_art_pack(job->file_name, k == 1, from, sizeof(from)))
+                continue;
+            str_copy(dir, sizeof(dir), path);
+            *strrchr(dir, '/') = '\0';
+            make_dirs(dir);
+            const bool ok = file_copy(from, path) && picture_ok(path, job->title);
+            if (!ok)
+                remove(path);
+            SwanStationPS5_log("covers: %s's picture from the art pack %s: %s", job->title, from, ok ? "ok" : "failed");
+        }
         uint8_t *px = path_exists(path) ? load_image(path, w, h) : NULL;
         if (px)
         {
