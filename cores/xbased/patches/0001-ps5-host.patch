@@ -275,10 +275,34 @@ index deabd3e..9993981 100644
      snprintf(dir, sizeof(dir), "%s", path);
      int seen = 0;
 diff --git a/native/compat/linux/include/nc_winapi.h b/native/compat/linux/include/nc_winapi.h
-index d7d3015..b6f9b94 100644
+index d7d3015..b9bf6dd 100644
 --- a/native/compat/linux/include/nc_winapi.h
 +++ b/native/compat/linux/include/nc_winapi.h
-@@ -139,7 +139,11 @@ typedef struct MEMORY_BASIC_INFORMATION {
+@@ -109,6 +109,11 @@ static inline int nc_prot(DWORD p)
+ 
+ static inline LPVOID VirtualAlloc(LPVOID addr, SIZE_T size, DWORD type, DWORD prot)
+ {
++#ifdef XBASED_PS5
++    if (!addr && (type & MEM_COMMIT) && (nc_prot(prot) & PROT_EXEC)) {
++        return xbased_ps5_jit_alloc(size); /* code: direct memory, made executable */
++    }
++#endif
+     const int pr = (type & MEM_COMMIT) ? nc_prot(prot) : PROT_NONE;
+     void *p = mmap(addr, size, pr, MAP_PRIVATE | MAP_ANONYMOUS | (addr ? MAP_FIXED : 0) | MAP_NORESERVE, -1, 0);
+     return p == MAP_FAILED ? NULL : p;
+@@ -125,7 +130,11 @@ static inline BOOL VirtualProtect(LPVOID addr, SIZE_T size, DWORD prot, DWORD *o
+     if (old) {
+         *old = 0;
+     }
++#ifdef XBASED_PS5
++    return xbased_ps5_mprotect(addr, size, nc_prot(prot)) == 0;
++#else
+     return mprotect(addr, size, nc_prot(prot)) == 0;
++#endif
+ }
+ 
+ typedef struct MEMORY_BASIC_INFORMATION {
+@@ -139,7 +148,11 @@ typedef struct MEMORY_BASIC_INFORMATION {
  static inline SIZE_T VirtualQuery(LPCVOID addr, MEMORY_BASIC_INFORMATION *mbi, SIZE_T len)
  {
      (void)len;
@@ -290,7 +314,7 @@ index d7d3015..b6f9b94 100644
      void *page = (void *)((uintptr_t)addr & ~(uintptr_t)0xFFF);
      mbi->BaseAddress = page;
      mbi->RegionSize = 0x1000;
-@@ -195,7 +199,11 @@ static inline LONG64 InterlockedIncrement64(volatile LONG64 *v)
+@@ -195,7 +208,11 @@ static inline LONG64 InterlockedIncrement64(volatile LONG64 *v)
  
  static inline DWORD GetCurrentThreadId(void)
  {
@@ -421,11 +445,80 @@ index b1998f4..9389aea 100644
      }
      out[n] = 0;
  #endif
+diff --git a/native/core/jit_mem.c b/native/core/jit_mem.c
+index 48c09c9..43795e5 100644
+--- a/native/core/jit_mem.c
++++ b/native/core/jit_mem.c
+@@ -36,6 +36,8 @@ void *nc_jit_alloc(size_t size)
+     return VirtualAllocFromApp(NULL, size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+ #elif defined(_WIN32)
+     return VirtualAlloc(NULL, size, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE);
++#elif defined(XBASED_PS5)
++    return xbased_ps5_jit_alloc(size);
+ #else
+     void *p = mmap(NULL, size, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+     return p == MAP_FAILED ? NULL : p;
+diff --git a/native/core/mmio.c b/native/core/mmio.c
+index 95d6613..08a606d 100644
+--- a/native/core/mmio.c
++++ b/native/core/mmio.c
+@@ -104,14 +104,23 @@ static void dev_write(const NcMmioDev *dev, uint32_t off, uint64_t v, unsigned b
+ 
+ /* A string instruction's elements: a device's registers where its window
+  * is, ordinary memory elsewhere (a copy between RAM and a device). */
++/* addr is the host's: the guest's at the VM's base (opaque) */
++static const NcMmioDev *str_dev(void *opaque, uint64_t addr, uint32_t *guest)
++{
++    const uint64_t g = nc_vm_guest_of((const NcVm *)opaque, (const void *)(uintptr_t)addr);
++    *guest = (uint32_t)g;
++    return g == UINT64_MAX ? NULL : dev_at((uint32_t)g);
++}
++
+ static uint64_t str_rd(void *opaque, uint64_t addr, unsigned bytes)
+ {
+-    const NcMmioDev *dev = addr >> 32 ? NULL : dev_at((uint32_t)addr);
++    uint32_t guest;
++    const NcMmioDev *dev = str_dev(opaque, addr, &guest);
+     uint64_t v = 0;
+     if (dev) {
+-        v = dev_read(dev, (uint32_t)addr - dev->base, bytes);
++        v = dev_read(dev, guest - dev->base, bytes);
+         g_total++;
+-        count((uint32_t)addr, false, v);
++        count(guest, false, v);
+     } else {
+         memcpy(&v, (const void *)(uintptr_t)addr, bytes);
+     }
+@@ -120,11 +129,12 @@ static uint64_t str_rd(void *opaque, uint64_t addr, unsigned bytes)
+ 
+ static void str_wr(void *opaque, uint64_t addr, uint64_t v, unsigned bytes)
+ {
+-    const NcMmioDev *dev = addr >> 32 ? NULL : dev_at((uint32_t)addr);
++    uint32_t guest;
++    const NcMmioDev *dev = str_dev(opaque, addr, &guest);
+     if (dev) {
+-        dev_write(dev, (uint32_t)addr - dev->base, v, bytes);
++        dev_write(dev, guest - dev->base, v, bytes);
+         g_total++;
+-        count((uint32_t)addr, true, v);
++        count(guest, true, v);
+     } else {
+         memcpy((void *)(uintptr_t)addr, &v, bytes);
+     }
+@@ -140,7 +150,7 @@ bool nc_mmio_fault(const NcVm *vm, const siginfo_t *info, void *ucontext)
+     if (!dev) {
+         return false;
+     }
+-    const NcX64Mem sm = {str_rd, str_wr, NULL};
++    const NcX64Mem sm = {str_rd, str_wr, (void *)vm};
+     if (nc_x64_string(ucontext, &sm)) {
+         return true;
+     }
 diff --git a/native/core/vm.c b/native/core/vm.c
-index 24bada4..3542b52 100644
+index 24bada4..5a2a9c6 100644
 --- a/native/core/vm.c
 +++ b/native/core/vm.c
-@@ -47,9 +47,18 @@ bool nc_vmos_map(NcVm *vm, uint32_t va, uint32_t pa, uint32_t len);
+@@ -47,12 +47,109 @@ bool nc_vmos_map(NcVm *vm, uint32_t va, uint32_t pa, uint32_t len);
  bool nc_vmos_unmap(NcVm *vm, uint32_t va, uint32_t len);
  void nc_vmos_protect(NcVm *vm, uint32_t va, uint32_t len, int prot);
  #else
@@ -444,6 +537,854 @@ index 24bada4..3542b52 100644
  }
  #endif
  
++#ifdef XBASED_PS5
++/* The PS5's pages are 16 KiB, the guest's 4: the host maps and protects a guest VA block of 16 KiB at once.
++ * - A block maps one 16 KiB block of RAM (g_hmap), so a page's physical address must be its VA's modulo 16 KiB,
++ *   and the block's four pages one physical block: a commit takes physical blocks whole for the VA blocks it
++ *   touches (nc_vm_alloc_phys_for), the pages of one the title hasn't committed held for it (g_hold) until it
++ *   does, and freed with the last of them (nc_vm_free_phys). A held page is reachable unmapped: no fault.
++ * - A block's protection is the strictest its mapped pages want (block_prot); an access a page allows but its
++ *   block doesn't faults and is run against RAM instead (hle/dirty.c, nc_vm_host_allows).
++ * - No page moves alone (movable): a contiguous allocation doesn't compact. */
++#define HPAGE 0x4000u
++#define HSUB (HPAGE / NC_PAGE)
++static uint32_t *g_hmap;  /* per guest VA block: the physical block mapped there + 1, 0 none */
++static uint32_t *g_pblk;  /* per physical block: the user VA block it backs + 1, 0 none (a window's or free) */
++static uint8_t *g_hold;   /* per physical page: held for its block's VA page, not committed */
++
++/* What a mapped guest page wants: none (nc_vm_noaccess), read (tracked, or the title's read-only), or all */
++static int page_wants(const NcVm *vm, uint32_t va)
++{
++    const uint32_t e = vm->pte[va / NC_PAGE];
++    if (!(e & NC_PTE_VALID)) {
++        return PROT_READ | PROT_WRITE; /* (unmapped: no say) */
++    }
++    const uint32_t page = e / NC_PAGE;
++    if (g_na && __atomic_load_n(&g_na[page], __ATOMIC_ACQUIRE)) {
++        return PROT_NONE;
++    }
++    if (__atomic_load_n(&vm->wp[page], __ATOMIC_ACQUIRE) == NC_WP_CLEAN || guest_ro(va)) {
++        return PROT_READ;
++    }
++    return PROT_READ | PROT_WRITE;
++}
++
++/* Block vb's protection: prot for its pages in [lo, hi), what the others want for the rest */
++static int block_prot(const NcVm *vm, uint32_t vb, uint64_t lo, uint64_t hi, int prot)
++{
++    int r = PROT_READ | PROT_WRITE;
++    for (uint32_t i = 0; i < HSUB; i++) {
++        const uint32_t va = vb + i * NC_PAGE;
++        r &= va >= lo && va < hi ? prot : page_wants(vm, va);
++    }
++    return r;
++}
++
++static void guest_protect(NcVm *vm, uint32_t va, size_t len, int prot)
++{
++    if (!len) {
++        return;
++    }
++    const uint64_t lo = va, hi = (uint64_t)va + len;
++    uint64_t vb = lo & ~(uint64_t)(HPAGE - 1);
++    while (vb < hi) {
++        if (vb >= lo && vb + HPAGE <= hi) {
++            /* whole blocks: one call for the run of them */
++            uint64_t end = vb;
++            while (end + HPAGE <= hi) {
++                end += HPAGE;
++            }
++            mprotect(vm->base + vb, (size_t)(end - vb), prot);
++            vb = end;
++            continue;
++        }
++        if (g_hmap[vb / HPAGE]) {
++            mprotect(vm->base + vb, HPAGE, block_prot(vm, (uint32_t)vb, lo, hi, prot));
++        }
++        vb += HPAGE;
++    }
++}
++
++/* Block vb's protection again, from what its pages want */
++static void block_reprotect(NcVm *vm, uint32_t vb)
++{
++    if (g_hmap[vb / HPAGE]) {
++        mprotect(vm->base + vb, HPAGE, block_prot(vm, vb, 0, 0, 0));
++    }
++}
++
++bool nc_vm_host_allows(const NcVm *vm, uint32_t va, bool write)
++{
++    const int p = block_prot(vm, va & ~(HPAGE - 1), 0, 0, 0);
++    return write ? (p & PROT_WRITE) != 0 : (p & PROT_READ) != 0;
++}
++
++bool nc_vm_page_allows(const NcVm *vm, uint32_t va, bool write)
++{
++    const int p = page_wants(vm, va & ~(NC_PAGE - 1));
++    return write ? (p & PROT_WRITE) != 0 : (p & PROT_READ) != 0;
++}
++#else
+ /* prot over the guest's [va, va + len) */
+ static void guest_protect(NcVm *vm, uint32_t va, size_t len, int prot)
+ {
+@@ -62,6 +159,7 @@ static void guest_protect(NcVm *vm, uint32_t va, size_t len, int prot)
+     mprotect(vm->base + va, len, prot);
+ #endif
+ }
++#endif
+ 
+ const char *nc_vm_why;
+ 
+@@ -93,6 +191,26 @@ bool nc_vm_init(NcVm *vm, uint32_t ram_size)
+      * guest's 4 GiB at host address 0, from 0x10000 (the kernel keeps the
+      * first 64 KiB, mmap_min_addr; no title maps there). A PIE executable
+      * and its libraries live far above. */
++#ifdef XBASED_PS5
++    /* The PS5: nothing of the guest's can be at host address 0 (the app's code is below 4 GiB), so the guest's
++     * 4 GiB are a reservation of their own, 4 GiB aligned, with 4 GiB above kept empty as below (host code
++     * reaching address + length); the translator reaches it through %gs (cpu_x86.cpp) */
++    vm->reservation_len = 2ull << 32;
++    vm->reservation = xbased_ps5_reserve_guest(vm->reservation_len);
++    if (!vm->reservation) {
++        return false;
++    }
++    vm->base = vm->reservation;
++    g_hmap = calloc((1ull << 32) / HPAGE, sizeof(uint32_t));
++    g_pblk = calloc(backing / HPAGE, sizeof(uint32_t));
++    g_hold = calloc(backing / NC_PAGE, 1);
++    if (!g_hmap || !g_pblk || !g_hold) {
++        return false;
++    }
++    nc_log("xbased-native", "vm: the guest's 4 GiB at %p (reserved), mapped by 16 KiB blocks", (void *)vm->base);
++    if (0)
++#endif
++    {
+     vm->reservation_len = (1ull << 32) - 0x10000;
+ #ifndef MAP_FIXED_NOREPLACE
+ #define MAP_FIXED_NOREPLACE 0x100000
+@@ -124,6 +242,7 @@ bool nc_vm_init(NcVm *vm, uint32_t ram_size)
+         }
+         nc_log("xbased-native", "vm: the 4 GiB above the guest's aren't free to keep empty");
+     }
++    }
+ 
+     /* Guest RAM: a memfd, mapped at every address the guest sees it */
+     vm->ram_fd = memfd("xbased-ram");
+@@ -190,19 +309,56 @@ static bool map_at(NcVm *vm, uint32_t va, uint32_t pa, uint32_t at, uint32_t len
+     if (!nc_vmos_map(vm, va, at, len)) {
+         return false;
+     }
+-#else
+-    void *want = vm->base + va;
+-    void *m = mmap(want, len, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, vm->ram_fd, at);
+-    if (m != want) {
+-        nc_log("xbased-native", "vm: map va=%08x pa=%08x len=%x failed: %s", va, pa, len,
+-               strerror(errno));
+-        return false;
+-    }
+ #endif
+     /* the views of RAM (contiguous, GPU) and of the hidden memory (contiguous, twice) */
+     const bool window = va == NC_CONTIG_WINDOW || va == NC_GPU_WINDOW || va == NC_GPU_WINDOW + vm->ram_size ||
+                         (vm->shadow_size && (va == NC_CONTIG_WINDOW + vm->shadow_base ||
+                                              va == NC_CONTIG_WINDOW + nc_vm_shadow_mirror(vm)));
++#if defined(XBASED_PS5)
++    if (window || !((va | at | len) & (HPAGE - 1))) {
++        /* whole blocks (a window, or a commit's own blocks): mapped as they are */
++        void *want = vm->base + va;
++        if (mmap(want, len, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, vm->ram_fd, at) != want) {
++            nc_log("xbased-native", "vm: map va=%08x pa=%08x len=%x failed: %s", va, pa, len, strerror(errno));
++            return false;
++        }
++        for (uint32_t b = 0; b < len; b += HPAGE) {
++            g_hmap[(va + b) / HPAGE] = at + b + 1;
++        }
++    } else {
++        for (uint32_t off = 0; off < len; off += NC_PAGE) {
++            const uint32_t v = va + off, a = at + off, vb = v & ~(HPAGE - 1);
++            uint32_t blk = a - (v & (HPAGE - 1));
++            if ((v ^ a) & (HPAGE - 1)) {
++                /* a page whose address doesn't match its VA's place in the block (a title's own page
++                 * tables): the block shows another block's page there */
++                static unsigned s_warned;
++                if (s_warned++ < 16) {
++                    nc_log("xbased-native", "vm: va %08x -> pa %08x can't be mapped by 16 KiB blocks", v, a);
++                }
++                blk = a & ~(HPAGE - 1);
++            }
++            if (g_hmap[vb / HPAGE] != blk + 1) {
++                void *want = vm->base + vb;
++                if (mmap(want, HPAGE, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, vm->ram_fd, blk) != want) {
++                    nc_log("xbased-native", "vm: map va=%08x pa=%08x failed: %s", vb, blk, strerror(errno));
++                    return false;
++                }
++                g_hmap[vb / HPAGE] = blk + 1;
++            }
++        }
++    }
++#elif !defined(_WIN32)
++    {
++        void *want = vm->base + va;
++        void *m = mmap(want, len, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, vm->ram_fd, at);
++        if (m != want) {
++            nc_log("xbased-native", "vm: map va=%08x pa=%08x len=%x failed: %s", va, pa, len,
++                   strerror(errno));
++            return false;
++        }
++    }
++#endif
+     for (uint32_t off = 0; off < len; off += NC_PAGE) {
+         const uint32_t page = (pa + off) / NC_PAGE;
+         vm->pte[(va + off) / NC_PAGE] = (pa + off) | NC_PTE_VALID;
+@@ -218,12 +374,22 @@ static bool map_at(NcVm *vm, uint32_t va, uint32_t pa, uint32_t at, uint32_t len
+             }
+             vm->rmap[page] = va + off;
+         }
++#ifndef XBASED_PS5
+         if (g_na && g_na[page]) {
+             mprotect(vm->base + va + off, NC_PAGE, PROT_NONE); /* still no access (nc_vm_noaccess) */
+         } else if (vm->wp[page] == NC_WP_CLEAN || guest_ro(va + off)) {
+             mprotect(vm->base + va + off, NC_PAGE, PROT_READ); /* still tracked, or the title's read-only */
+         }
++#endif
++    }
++#ifdef XBASED_PS5
++    /* the blocks as their pages want them (no access, tracked, the title's read-only) */
++    for (uint64_t vb = va & ~(HPAGE - 1); vb < (uint64_t)va + len; vb += HPAGE) {
++        if (block_prot(vm, (uint32_t)vb, 0, 0, 0) != (PROT_READ | PROT_WRITE)) {
++            block_reprotect(vm, (uint32_t)vb);
++        }
+     }
++#endif
+     return true;
+ }
+ 
+@@ -242,11 +408,16 @@ void nc_vm_reprotect(NcVm *vm, uint32_t va, uint32_t len)
+             continue;
+         }
+         const uint32_t page = e / NC_PAGE;
++#ifdef XBASED_PS5
++        (void)page;
++        block_reprotect(vm, (va + off) & ~(HPAGE - 1));
++#else
+         if (g_na && g_na[page]) {
+             mprotect(vm->base + va + off, NC_PAGE, PROT_NONE);
+         } else if (vm->wp[page] == NC_WP_CLEAN || guest_ro(va + off)) {
+             mprotect(vm->base + va + off, NC_PAGE, PROT_READ);
+         }
++#endif
+     }
+ }
+ 
+@@ -411,7 +582,7 @@ bool nc_vm_unmap(NcVm *vm, uint32_t va, uint32_t len)
+     if (!nc_vmos_unmap(vm, va, len)) {
+         return false;
+     }
+-#else
++#elif !defined(XBASED_PS5)
+     void *want = vm->base + va;
+     if (mmap(want, len, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED | MAP_NORESERVE, -1,
+              0) != want) {
+@@ -428,6 +599,24 @@ bool nc_vm_unmap(NcVm *vm, uint32_t va, uint32_t len)
+             __atomic_store_n(&g_ro[(va + off) / NC_PAGE], 0, __ATOMIC_RELEASE);
+         }
+     }
++#ifdef XBASED_PS5
++    /* a block none of whose pages is mapped any more: no access again; one with some: as they want */
++    for (uint64_t vb = va & ~(HPAGE - 1); vb < (uint64_t)va + len; vb += HPAGE) {
++        bool any = false;
++        for (uint32_t i = 0; i < HSUB; i++) {
++            any |= (vm->pte[(vb + i * NC_PAGE) / NC_PAGE] & NC_PTE_VALID) != 0;
++        }
++        if (any) {
++            block_reprotect(vm, (uint32_t)vb);
++        } else if (g_hmap[vb / HPAGE]) {
++            void *want = vm->base + vb;
++            if (mmap(want, HPAGE, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) != want) {
++                nc_log("xbased-native", "vm: unmap va=%08x failed: %s", (uint32_t)vb, strerror(errno));
++            }
++            g_hmap[vb / HPAGE] = 0;
++        }
++    }
++#endif
+     return true;
+ }
+ 
+@@ -580,6 +769,9 @@ uint32_t nc_vm_alloc_phys_ex(NcVm *vm, uint32_t len, uint32_t lo, uint32_t hi, u
+ }
+ 
+ static uint32_t free_pages(const NcVm *vm);
++#ifdef XBASED_PS5
++static void free_one(NcVm *vm, uint32_t p);
++#endif
+ 
+ void nc_vm_free_phys(NcVm *vm, uint32_t pa, uint32_t len)
+ {
+@@ -595,6 +787,36 @@ void nc_vm_free_phys(NcVm *vm, uint32_t pa, uint32_t len)
+                 }
+             }
+         }
++#ifdef XBASED_PS5
++        /* A page of a commit's block: held while a page of its VA block still maps the block, the block
++         * freed with the last (its held pages with it) */
++        for (uint32_t p = pa / NC_PAGE; p < pa / NC_PAGE + pages; p++) {
++            const uint32_t blk = p / HSUB, owner = g_pblk[blk];
++            if (!owner) {
++                free_one(vm, p);
++                continue;
++            }
++            const uint32_t vb = owner - 1;
++            bool used = false;
++            for (uint32_t i = 0; i < HSUB; i++) {
++                const uint32_t e = vm->pte[(vb + i * NC_PAGE) / NC_PAGE];
++                used |= (e & NC_PTE_VALID) && e / NC_PAGE / HSUB == blk && e / NC_PAGE != p;
++            }
++            if (used) {
++                g_hold[p] = 1;
++                memset(vm->pin + p, 0, 1);
++                continue;
++            }
++            for (uint32_t q = blk * HSUB; q < (blk + 1) * HSUB; q++) {
++                if (q == p || g_hold[q]) {
++                    g_hold[q] = 0;
++                    free_one(vm, q);
++                }
++            }
++            g_pblk[blk] = 0;
++        }
++        return;
++#endif
+         memset(vm->page_used + pa / NC_PAGE, 0, pages);
+         memset(vm->pin + pa / NC_PAGE, 0, pages);
+         if (nc_vm_free_hook) {
+@@ -603,6 +825,69 @@ void nc_vm_free_phys(NcVm *vm, uint32_t pa, uint32_t len)
+     }
+ }
+ 
++#ifdef XBASED_PS5
++static void free_one(NcVm *vm, uint32_t p)
++{
++    vm->page_used[p] = 0;
++    vm->pin[p] = 0;
++    if (nc_vm_free_hook) {
++        nc_vm_free_hook(p * NC_PAGE, NC_PAGE);
++    }
++}
++
++uint32_t nc_vm_alloc_phys_for(NcVm *vm, uint32_t va, uint32_t len, uint32_t *got)
++{
++    *got = 0;
++    const uint32_t vb = va & ~(HPAGE - 1);
++    /* its block taken by a page of it committed before: the page held for it */
++    for (uint32_t i = 0; i < HSUB; i++) {
++        const uint32_t e = vm->pte[(vb + i * NC_PAGE) / NC_PAGE];
++        if (vb + i * NC_PAGE == va || !(e & NC_PTE_VALID) || e / NC_PAGE >= nc_vm_backing(vm) / NC_PAGE ||
++            g_pblk[e / NC_PAGE / HSUB] != vb + 1) {
++            continue;
++        }
++        const uint32_t p = (e & ~(HPAGE - 1)) / NC_PAGE + (va & (HPAGE - 1)) / NC_PAGE;
++        if (!g_hold[p]) {
++            nc_log("xbased-native", "vm: va %08x's page of its block (pa %08x) isn't free for it", va, p * NC_PAGE);
++            return UINT32_MAX;
++        }
++        g_hold[p] = 0;
++        *got = NC_PAGE;
++        return p * NC_PAGE;
++    }
++    /* new blocks for [va, va + len): the last one only if the pages of it past the range are free too */
++    const uint64_t end = (uint64_t)va + len;
++    uint32_t n = (uint32_t)((((end + HPAGE - 1) & ~(uint64_t)(HPAGE - 1)) - vb) / HPAGE);
++    if (n > 1 && (end & (HPAGE - 1))) {
++        for (uint64_t v = end; v < ((end + HPAGE - 1) & ~(uint64_t)(HPAGE - 1)); v += NC_PAGE) {
++            if (vm->pte[v / NC_PAGE] & NC_PTE_VALID) {
++                n--;
++                break;
++            }
++        }
++    }
++    uint32_t pa0 = UINT32_MAX;
++    while (n && (pa0 = nc_vm_alloc_phys_ex(vm, n * HPAGE, 0, vm->ram_size, HPAGE, false)) == UINT32_MAX) {
++        n /= 2;
++    }
++    if (pa0 == UINT32_MAX) {
++        return UINT32_MAX;
++    }
++    const uint64_t stop = end < (uint64_t)vb + (uint64_t)n * HPAGE ? end : (uint64_t)vb + (uint64_t)n * HPAGE;
++    for (uint32_t b = 0; b < n; b++) {
++        g_pblk[pa0 / HPAGE + b] = vb + b * HPAGE + 1;
++    }
++    for (uint32_t i = 0; i < n * HSUB; i++) {
++        const uint64_t v = (uint64_t)vb + (uint64_t)i * NC_PAGE;
++        if (v < va || v >= stop) {
++            g_hold[pa0 / NC_PAGE + i] = 1; /* not committed: held for its VA */
++        }
++    }
++    *got = (uint32_t)(stop - va);
++    return pa0 + (va - vb);
++}
++#endif
++
+ void nc_vm_pin(NcVm *vm, uint32_t pa, bool known, int lock)
+ {
+     if (pa >= vm->ram_size) {
+@@ -626,6 +911,10 @@ void nc_vm_pin(NcVm *vm, uint32_t pa, bool known, int lock)
+  * pages move too (relocate). */
+ static bool movable(const NcVm *vm, uint32_t p)
+ {
++#ifdef XBASED_PS5
++    (void)vm, (void)p;
++    return false; /* a page can't leave its 16 KiB block */
++#endif
+     const uint32_t va = vm->rmap[p];
+     return va && !vm->pin[p] && !(g_na && g_na[p]) && vm->pte[va / NC_PAGE] == ((p * NC_PAGE) | NC_PTE_VALID);
+ }
+@@ -694,6 +983,10 @@ uint32_t nc_vm_settle_low(NcVm *vm, uint32_t pa)
+  * resort's (nc_vm_alloc_phys_compact_known) */
+ static bool movable_known(const NcVm *vm, uint32_t p)
+ {
++#ifdef XBASED_PS5
++    (void)vm, (void)p;
++    return false;
++#endif
+     const uint32_t va = vm->rmap[p];
+     return va && (!vm->pin[p] || vm->pin[p] == NC_PIN_KNOWN) && !(g_na && g_na[p]) &&
+            vm->pte[va / NC_PAGE] == ((p * NC_PAGE) | NC_PTE_VALID);
+diff --git a/native/core/vm.h b/native/core/vm.h
+index f360005..196acb8 100644
+--- a/native/core/vm.h
++++ b/native/core/vm.h
+@@ -184,6 +184,15 @@ static inline uint32_t nc_vm_phys(const NcVm *vm, uint32_t va)
+ 
+ uint32_t nc_vm_alloc_phys(NcVm *vm, uint32_t len, uint32_t lo, uint32_t hi);
+ 
++#ifdef XBASED_PS5
++/* The PS5 (16 KiB pages, vm.c): physical pages for committing guest [va, va + len), the address of the first
++ * and in *got how many bytes from va it covers (less than len: call again from va + *got), UINT32_MAX if none */
++uint32_t nc_vm_alloc_phys_for(NcVm *vm, uint32_t va, uint32_t len, uint32_t *got);
++/* Whether the host's 16 KiB block holding va lets the access through, and whether va's own page would */
++bool nc_vm_host_allows(const NcVm *vm, uint32_t va, bool write);
++bool nc_vm_page_allows(const NcVm *vm, uint32_t va, bool write);
++#endif
++
+ /* Same, with an alignment (power of two, at least a page) and optionally the
+  * highest fitting address first. */
+ uint32_t nc_vm_alloc_phys_ex(NcVm *vm, uint32_t len, uint32_t lo, uint32_t hi, uint32_t align,
+diff --git a/native/cpu/cpu_x86.cpp b/native/cpu/cpu_x86.cpp
+index 123685f..36b8433 100644
+--- a/native/cpu/cpu_x86.cpp
++++ b/native/cpu/cpu_x86.cpp
+@@ -46,6 +46,7 @@
+ #include <cstddef>
+ #include <cstdio>
+ #include <cstdlib>
++#include <cerrno>
+ #include <cstring>
+ #include <unordered_map>
+ #include <vector>
+@@ -148,10 +149,16 @@ struct L1Entry {
+ #define L1_BITS 16
+ #define L1_SIZE (1u << L1_BITS)
+ 
++/* The host's page: the poll's three pages are protected apart (the PS5's are 16 KiB) */
++#ifdef XBASED_PS5
++#define HOST_PAGE     0x4000
++#else
++#define HOST_PAGE     0x1000
++#endif
+ #define REGION_POLL   0               /* the poll's page, readable */
+-#define REGION_POLL_TRAP 0x1000       /* ... a page of no access: an interrupt requested */
+-#define REGION_POLL_PTR  0x2000       /* ... the poll pointer: one of the two */
+-#define REGION_L1     0x3000
++#define REGION_POLL_TRAP HOST_PAGE    /* ... a page of no access: an interrupt requested */
++#define REGION_POLL_PTR  (2 * HOST_PAGE) /* ... the poll pointer: one of the two */
++#define REGION_L1     (3 * HOST_PAGE)
+ #define REGION_STUBS  (REGION_L1 + L1_SIZE * sizeof(L1Entry))
+ #define STUBS_SIZE    0x10000
+ #define REGION_CODE   (REGION_STUBS + STUBS_SIZE)
+@@ -191,6 +198,16 @@ struct NcCpu {
+ };
+ 
+ static NcCpu *g_cpu;
++
++/* Host address of guest VA 0: null where the guest's 4 GiB are the host's low ones (Windows, Linux);
++ * the PS5's guest is in a reservation of its own, reached from translated code through %gs (x64asm.h,
++ * g_guest_gs) and from here through GH. */
++static uint8_t *g_membase;
++static inline uint8_t *GH(uint64_t va)
++{
++    return g_membase + va;
++}
++extern "C" uint64_t g_nc_x64_gs_base; /* x64emu.cpp: what a GS operand adds */
+ /* Diagnostics, in builds made with NC_CPU_DIAG only (the tests' cputest; the
+  * app with -DXBASED_CPU_DIAG=ON): a release has none of it.
+  * NC_SMC_CHECK=1: no chaining and no dispatcher table, so every block is
+@@ -564,7 +581,7 @@ static bool guest_readable(uint32_t va, uint32_t n)
+             continue;
+         }
+         MEMORY_BASIC_INFORMATION mbi;
+-        if (p > 0xFFFFFFFFull || !VirtualQuery((void *)(uintptr_t)p, &mbi, sizeof(mbi)) || mbi.State != MEM_COMMIT) {
++        if (p > 0xFFFFFFFFull || !VirtualQuery((void *)GH(p), &mbi, sizeof(mbi)) || mbi.State != MEM_COMMIT) {
+             return false;
+         }
+         g_ok_page = p;
+@@ -739,6 +756,22 @@ struct Translator {
+                 }
+             }
+         }
++        if (g_guest_gs) {
++            /* a string instruction (or MASKMOVQ): ES:EDI takes no segment override, so its addresses go
++             * to the guest as 64-bit ones, the base added to ESI and EDI (and only their low 32 bits
++             * kept after: the base is 4 GiB aligned, nc_cpu_create) */
++            bool si = false, di = false;
++            for (unsigned i = 0; i < in.operand_count; i++) {
++                const ZydisDecodedOperand &o = ops[i];
++                if (o.type == ZYDIS_OPERAND_TYPE_MEMORY && o.visibility == ZYDIS_OPERAND_VISIBILITY_HIDDEN) {
++                    si |= o.mem.base == ZYDIS_REGISTER_ESI || o.mem.base == ZYDIS_REGISTER_SI;
++                    di |= o.mem.base == ZYDIS_REGISTER_EDI || o.mem.base == ZYDIS_REGISTER_DI;
++                }
++            }
++            if (si || di) {
++                return generic_string(in, req, si, di);
++            }
++        }
+         req.address_size_hint = ZYDIS_ADDRESS_SIZE_HINT_32;
+         for (unsigned i = 0; i < req.operand_count; i++) {
+             ZydisEncoderOperand &eo = req.operands[i];
+@@ -789,9 +822,59 @@ struct Translator {
+                 }
+             }
+         }
++        guest_seg(req);
+         return a.encode(req);
+     }
+ 
++    /* The guest through %gs (x64asm.h): a request's memory operand gets GS's override */
++    static void guest_seg(ZydisEncoderRequest &req)
++    {
++        if (g_guest_gs && req.address_size_hint == ZYDIS_ADDRESS_SIZE_HINT_32 && guest_access(req)) {
++            req.prefixes |= ZYDIS_ATTRIB_HAS_SEGMENT_GS;
++        }
++    }
++
++    /* A string instruction with the guest through %gs (generic): RSI and RDI as host addresses around it */
++    bool generic_string(const ZydisDecodedInstruction &in, ZydisEncoderRequest &req, bool si, bool di)
++    {
++        if (in.address_width != 32) {
++            return false; /* 16-bit addresses (67 A4): never seen */
++        }
++        for (unsigned i = 0; i < req.operand_count; i++) {
++            if (req.operands[i].type == ZYDIS_OPERAND_TYPE_REGISTER) {
++                req.operands[i].reg.value = remap(req.operands[i].reg.value);
++                if (req.operands[i].reg.value == ZYDIS_REGISTER_R12D) {
++                    return false;
++                }
++            } else if (req.operands[i].type == ZYDIS_OPERAND_TYPE_MEMORY) {
++                return false; /* an explicit one besides: not a string instruction's form */
++            }
++        }
++        req.address_size_hint = ZYDIS_ADDRESS_SIZE_HINT_NONE;
++        req.prefixes &= ~ZYDIS_ATTRIB_HAS_ADDRESSSIZE;
++        /* none of it touches the flags: MOV and LEA */
++        a.op(ZYDIS_MNEMONIC_MOV, {R(ZYDIS_REGISTER_R11), I((int64_t)(uintptr_t)g_membase)});
++        if (si) {
++            a.op(ZYDIS_MNEMONIC_MOV, {R(ZYDIS_REGISTER_ESI), R(ZYDIS_REGISTER_ESI)});
++            a.op(ZYDIS_MNEMONIC_LEA, {R(ZYDIS_REGISTER_RSI), M(ZYDIS_REGISTER_RSI, 0, 0, ZYDIS_REGISTER_R11, 1)});
++        }
++        if (di) {
++            a.op(ZYDIS_MNEMONIC_MOV, {R(ZYDIS_REGISTER_EDI), R(ZYDIS_REGISTER_EDI)});
++            a.op(ZYDIS_MNEMONIC_LEA, {R(ZYDIS_REGISTER_RDI), M(ZYDIS_REGISTER_RDI, 0, 0, ZYDIS_REGISTER_R11, 1)});
++        }
++        if (in.attributes & (ZYDIS_ATTRIB_HAS_REP | ZYDIS_ATTRIB_HAS_REPE | ZYDIS_ATTRIB_HAS_REPNE)) {
++            a.op(ZYDIS_MNEMONIC_MOV, {R(ZYDIS_REGISTER_ECX), R(ZYDIS_REGISTER_ECX)}); /* the count's 32 bits */
++        }
++        const bool ok = a.encode(req);
++        if (si) {
++            a.op(ZYDIS_MNEMONIC_MOV, {R(ZYDIS_REGISTER_ESI), R(ZYDIS_REGISTER_ESI)});
++        }
++        if (di) {
++            a.op(ZYDIS_MNEMONIC_MOV, {R(ZYDIS_REGISTER_EDI), R(ZYDIS_REGISTER_EDI)});
++        }
++        return ok;
++    }
++
+     /* A low register (EBP, ESI, EDI, EBX, EDX, ECX, EAX: its number) that
+      * the instruction doesn't name, or -1. */
+     int unnamed_low(const ZydisDecodedInstruction &in, const ZydisDecodedOperand *ops)
+@@ -858,6 +941,7 @@ struct Translator {
+             return false;
+         }
+         b->map.back().borrow = (uint8_t)(t + 1);
++        guest_seg(req);
+         const bool ok = a.encode(req);
+         a.op(ZYDIS_MNEMONIC_MOV, {R(k_r64[t]), R(ZYDIS_REGISTER_R13)});
+         return ok;
+@@ -913,6 +997,7 @@ struct Translator {
+         }
+         a.op(ZYDIS_MNEMONIC_XCHG, {R(ZYDIS_REGISTER_R12D), R(t32)});
+         b->map.back().swap = (uint8_t)t;
++        guest_seg(req);
+         const bool ok = a.encode(req);
+         a.op(ZYDIS_MNEMONIC_XCHG, {R(ZYDIS_REGISTER_R12D), R(t32)});
+         return ok;
+@@ -1721,9 +1806,9 @@ static Block *translate(NcCpu *cpu, uint32_t eip, bool bypass)
+          * aligned operand). Dr. Muto adds a pixel so (66 0F DC: PADDUSB) from
+          * an unaligned address: SSE2's general protection fault, the title
+          * gone. Decoded without the prefix, as the console runs it. */
+-        const uint8_t *ib = (const uint8_t *)(uintptr_t)at;
++        const uint8_t *ib = GH(at);
+         const bool mmx66 = avail >= 3 && ib[0] == 0x66 && ib[1] == 0x0F && nc_x86_mmx_opcode(ib[2]);
+-        if (!ZYAN_SUCCESS(ZydisDecoderDecodeFull(&cpu->dec, (const void *)(uintptr_t)(at + (mmx66 ? 1 : 0)),
++        if (!ZYAN_SUCCESS(ZydisDecoderDecodeFull(&cpu->dec, (const void *)GH(at + (mmx66 ? 1 : 0)),
+                                                  avail - (mmx66 ? 1 : 0), &in, ops))) {
+             dep_end = std::max(dep_end, (uint64_t)at + 1);
+             t.sysop(at, NC_SYSOP_UD2, 0);
+@@ -1778,7 +1863,7 @@ static Block *translate(NcCpu *cpu, uint32_t eip, bool bypass)
+     cpu->by_host.push_back(b);
+ #ifdef NC_CPU_DIAG
+     if (g_smc_check && !probe && dep_end - eip <= 0x4000 && guest_readable(eip, (uint32_t)(dep_end - eip))) {
+-        b->src.assign((const uint8_t *)(uintptr_t)eip, (const uint8_t *)(uintptr_t)eip + (dep_end - eip));
++        b->src.assign(GH(eip), GH(eip) + (dep_end - eip));
+     }
+ #endif
+     if (probe) {
+@@ -1819,11 +1904,11 @@ static uint8_t *code_for(NcCpu *cpu, uint32_t eip)
+         if (g_smc_check && !b->src.empty()) {
+             g_ok_page = UINT64_MAX;
+             const uint32_t n = (uint32_t)b->src.size();
+-            if (guest_readable(eip, n) && memcmp((const void *)(uintptr_t)eip, b->src.data(), n)) {
++            if (guest_readable(eip, n) && memcmp((const void *)GH(eip), b->src.data(), n)) {
+                 static unsigned logged;
+                 if (logged++ < 200) {
+                     uint32_t at = 0;
+-                    while (((const uint8_t *)(uintptr_t)eip)[at] == b->src[at]) {
++                    while (GH(eip)[at] == b->src[at]) {
+                         at++;
+                     }
+                     nc_log("xbased-native", "cpu: smc: the code at %08x changed with no invalidation (first at %08x, %u bytes)",
+@@ -1888,7 +1973,7 @@ static bool emulate(NcCpu *cpu, NcFrame *f)
+                                                                               : 0x1000 - (eip & 0xFFF);
+     ZydisDecodedInstruction in;
+     ZydisDecodedOperand ops[ZYDIS_MAX_OPERAND_COUNT];
+-    if (!ZYAN_SUCCESS(ZydisDecoderDecodeFull(&cpu->dec, (const void *)(uintptr_t)eip, avail, &in, ops))) {
++    if (!ZYAN_SUCCESS(ZydisDecoderDecodeFull(&cpu->dec, (const void *)GH(eip), avail, &in, ops))) {
+         return false;
+     }
+     uint64_t fl = f->eflags;
+@@ -1977,13 +2062,13 @@ static bool emulate(NcCpu *cpu, NcFrame *f)
+         int32_t idx, lo, hi;
+         if (bytes == 2) {
+             int16_t b[2];
+-            memcpy(b, (const void *)(uintptr_t)ea, 4);
++            memcpy(b, (const void *)GH(ea), 4);
+             idx = (int16_t)reg(ops[0].reg.value);
+             lo = b[0];
+             hi = b[1];
+         } else {
+             int32_t b[2];
+-            memcpy(b, (const void *)(uintptr_t)ea, 8);
++            memcpy(b, (const void *)GH(ea), 8);
+             idx = (int32_t)reg(ZydisRegisterGetLargestEnclosing(ZYDIS_MACHINE_MODE_LEGACY_32, ops[0].reg.value));
+             lo = b[0];
+             hi = b[1];
+@@ -2007,14 +2092,14 @@ static bool emulate(NcCpu *cpu, NcFrame *f)
+         }
+         auto push = [&](uint32_t v) {
+             esp -= 4;
+-            memcpy((void *)(uintptr_t)esp, &v, 4);
++            memcpy((void *)GH(esp), &v, 4);
+         };
+         push(ebp);
+         const uint32_t frame = esp;
+         for (uint32_t i = 1; i < level; i++) {
+             ebp -= 4;
+             uint32_t v;
+-            memcpy(&v, (const void *)(uintptr_t)ebp, 4);
++            memcpy(&v, (const void *)GH(ebp), 4);
+             push(v);
+         }
+         if (level) {
+@@ -2035,7 +2120,7 @@ static bool emulate(NcCpu *cpu, NcFrame *f)
+             return false;
+         }
+         uint16_t bp;
+-        memcpy(&bp, (const void *)(uintptr_t)esp, 2);
++        memcpy(&bp, (const void *)GH(esp), 2);
+         f->gregs[NC_EBP] = ((uint32_t)f->gregs[NC_EBP] & 0xFFFF0000u) | bp;
+         f->gregs[NC_ESP] = esp + 2;
+         break;
+@@ -2175,7 +2260,7 @@ static LONG CALLBACK poll_handler(PEXCEPTION_POINTERS ep)
+     NcCpu *cpu = g_cpu;
+     const EXCEPTION_RECORD *er = ep->ExceptionRecord;
+     if (!cpu || er->ExceptionCode != EXCEPTION_ACCESS_VIOLATION || er->NumberParameters < 2 ||
+-        (uintptr_t)er->ExceptionInformation[1] - (uintptr_t)cpu->poll_trap >= 0x1000) {
++        (uintptr_t)er->ExceptionInformation[1] - (uintptr_t)cpu->poll_trap >= HOST_PAGE) {
+         return EXCEPTION_CONTINUE_SEARCH;
+     }
+     CONTEXT *ctx = ep->ContextRecord;
+@@ -2352,10 +2437,22 @@ extern "C" void nc_context_import(NcCpuContext *c, const NcCpuState *st)
+ 
+ extern "C" NcCpu *nc_cpu_create(const NcCpuConfig *cfg, uint32_t fs_base)
+ {
++#ifdef XBASED_PS5
++    /* the guest through %gs: its base 4 GiB aligned, so that a string instruction's ESI and EDI (the base
++     * added for it, generic_string) keep the guest's addresses in their low 32 bits */
++    if (cfg->membase == nullptr || ((uintptr_t)cfg->membase & 0xFFFFFFFFu)) {
++        nc_log("xbased-native", "cpu: guest memory must be 4 GiB aligned (it is at %p)", (void *)cfg->membase);
++        return nullptr;
++    }
++    g_membase = cfg->membase;
++    g_guest_gs = true;
++    g_nc_x64_gs_base = (uint64_t)(uintptr_t)cfg->membase;
++#else
+     if (cfg->membase != nullptr) {
+         nc_log("xbased-native", "cpu: guest memory must be at host address 0 (it is at %p)", (void *)cfg->membase);
+         return nullptr;
+     }
++#endif
+     auto *cpu = new NcCpu();
+     cpu->cfg = *cfg;
+     cpu->fs_base = fs_base;
+@@ -2384,9 +2481,9 @@ extern "C" NcCpu *nc_cpu_create(const NcCpuConfig *cfg, uint32_t fs_base)
+     cpu->poll_ptr = (volatile uint8_t *volatile *)(cpu->region + REGION_POLL_PTR);
+     *cpu->poll_ptr = cpu->poll;
+     DWORD old;
+-    VirtualProtect((void *)cpu->poll, 0x1000, PAGE_READONLY, &old);
+-    VirtualProtect((void *)cpu->poll_trap, 0x1000, PAGE_NOACCESS, &old);
+-    VirtualProtect((void *)cpu->poll_ptr, 0x1000, PAGE_READWRITE, &old);
++    VirtualProtect((void *)cpu->poll, HOST_PAGE, PAGE_READONLY, &old);
++    VirtualProtect((void *)cpu->poll_trap, HOST_PAGE, PAGE_NOACCESS, &old);
++    VirtualProtect((void *)cpu->poll_ptr, HOST_PAGE, PAGE_READWRITE, &old);
+     cpu->l1 = (L1Entry *)(cpu->region + REGION_L1);
+     cpu->code_begin = cpu->code_p = cpu->region + REGION_CODE;
+     cpu->code_end = cpu->region + REGION_SIZE;
+@@ -2653,6 +2750,17 @@ extern "C" void nc_cpu_run(NcCpu *cpu, const NcCpuContext *c)
+         prof_started = true;
+         CreateThread(nullptr, 0, prof_thread, new ProfArgs{cpu, ps, pn}, 0, nullptr);
+     }
++#endif
++#ifdef XBASED_PS5
++    /* this thread's %gs: the guest (x64asm.h, g_guest_gs); set once per thread */
++    static thread_local uint8_t *gs_set;
++    if (gs_set != g_membase) {
++        if (xbased_ps5_set_gs(g_membase) != 0) {
++            nc_log("xbased-native", "cpu: %%gs's base not set (%d): the guest can't run", errno);
++            abort();
++        }
++        gs_set = g_membase;
++    }
+ #endif
+     nc_frame_load(f, c);
+     f->next_code = (uint64_t)(uintptr_t)next_for(cpu, f);
+diff --git a/native/cpu/x64asm.h b/native/cpu/x64asm.h
+index b1d9c35..e842c5e 100644
+--- a/native/cpu/x64asm.h
++++ b/native/cpu/x64asm.h
+@@ -19,6 +19,25 @@
+ 
+ namespace x64 {
+ 
++/* The guest's memory through %gs (the PS5: the guest's 4 GiB can't be at host address 0, and
++ * nothing of the app's may be below 4 GiB there): every guest access, an addr32 one that isn't LEA,
++ * takes a GS override, GS's base the guest's VA 0 (set on the vCPU thread, nc_cpu_run). */
++inline bool g_guest_gs = false;
++
++/* Whether a request reaches guest memory: a memory operand of an addr32 instruction but LEA. */
++inline bool guest_access(const ZydisEncoderRequest &req)
++{
++    if (req.mnemonic == ZYDIS_MNEMONIC_LEA) {
++        return false;
++    }
++    for (unsigned i = 0; i < req.operand_count; i++) {
++        if (req.operands[i].type == ZYDIS_OPERAND_TYPE_MEMORY && req.operands[i].mem.base != ZYDIS_REGISTER_RIP) {
++            return true;
++        }
++    }
++    return false;
++}
++
+ inline ZydisEncoderOperand R(ZydisRegister r)
+ {
+     ZydisEncoderOperand o;
+@@ -140,6 +159,9 @@ struct Asm {
+                 e.mem.size = addr32 ? 4 : 8;
+             }
+         }
++        if (addr32 && g_guest_gs && guest_access(req)) {
++            req.prefixes |= ZYDIS_ATTRIB_HAS_SEGMENT_GS;
++        }
+         if (!encode(req)) {
+             failed = true;
+             fprintf(stderr, "xbased-native: x64asm: %s (%u operands) doesn't encode\n", ZydisMnemonicGetString(m),
+diff --git a/native/cpu/x64emu.cpp b/native/cpu/x64emu.cpp
+index c60d3c3..7a3336c 100644
+--- a/native/cpu/x64emu.cpp
++++ b/native/cpu/x64emu.cpp
+@@ -95,6 +95,11 @@ bool names_rsp(const ZydisDecodedOperand &o)
+ 
+ } // namespace
+ 
++/* What an operand through %gs adds to its address: the guest's VA 0, where translated code reaches the
++ * guest through GS (the PS5, cpu_x86.cpp); 0 elsewhere, where no GS operand is the guest's */
++extern "C" uint64_t g_nc_x64_gs_base;
++uint64_t g_nc_x64_gs_base;
++
+ extern "C" bool nc_x64_access(const void *ctxp, uint64_t fault_addr, NcX64Access *a)
+ {
+     const CONTEXT *c = static_cast<const CONTEXT *>(ctxp);
+@@ -129,14 +134,18 @@ extern "C" bool nc_x64_access(const void *ctxp, uint64_t fault_addr, NcX64Access
+     bool ok = true;
+     uint64_t ea = reg_value(c, o.mem.base, &ok) + reg_value(c, o.mem.index, &ok) * (o.mem.scale ? o.mem.scale : 1) +
+                   (uint64_t)(o.mem.disp.has_displacement ? o.mem.disp.value : 0);
++    const bool gs = g_nc_x64_gs_base && o.mem.segment == ZYDIS_REGISTER_GS;
+     if (!ok || (o.mem.segment != ZYDIS_REGISTER_DS && o.mem.segment != ZYDIS_REGISTER_SS &&
+                 o.mem.segment != ZYDIS_REGISTER_ES && o.mem.segment != ZYDIS_REGISTER_CS &&
+-                o.mem.segment != ZYDIS_REGISTER_NONE)) {
++                o.mem.segment != ZYDIS_REGISTER_NONE && !gs)) {
+         return false;
+     }
+     if (d.in.address_width == 32) {
+         ea = (uint32_t)ea;
+     }
++    if (gs) {
++        ea += g_nc_x64_gs_base;
++    }
+     const unsigned bytes = o.size / 8;
+     if (!bytes || bytes > 16 || fault_addr < ea || fault_addr - ea >= bytes) {
+         return false;
+@@ -168,8 +177,9 @@ extern "C" bool nc_x64_fault_reads(const void *ctxp, uint64_t fault_addr)
+     }
+     for (unsigned i = 0; i < in.operand_count; i++) {
+         const ZydisDecodedOperand &o = ops[i];
++        const bool gs = g_nc_x64_gs_base && o.mem.segment == ZYDIS_REGISTER_GS;
+         if (o.type != ZYDIS_OPERAND_TYPE_MEMORY || o.mem.type != ZYDIS_MEMOP_TYPE_MEM ||
+-            o.mem.segment == ZYDIS_REGISTER_FS || o.mem.segment == ZYDIS_REGISTER_GS) {
++            o.mem.segment == ZYDIS_REGISTER_FS || (o.mem.segment == ZYDIS_REGISTER_GS && !gs)) {
+             continue;
+         }
+         bool ok = true;
+@@ -182,6 +192,9 @@ extern "C" bool nc_x64_fault_reads(const void *ctxp, uint64_t fault_addr)
+         if (in.address_width == 32) {
+             ea = (uint32_t)ea;
+         }
++        if (gs) {
++            ea += g_nc_x64_gs_base;
++        }
+         const uint64_t bytes = o.size / 8;
+         if (bytes && fault_addr >= ea && fault_addr - ea < bytes) {
+             return (o.actions & ZYDIS_OPERAND_ACTION_MASK_READ) && !(o.actions & ZYDIS_OPERAND_ACTION_MASK_WRITE);
+diff --git a/native/dev/apu/dsp/dsp_rec.cpp b/native/dev/apu/dsp/dsp_rec.cpp
+index 8de2afd..fe5bbdd 100644
+--- a/native/dev/apu/dsp/dsp_rec.cpp
++++ b/native/dev/apu/dsp/dsp_rec.cpp
+@@ -2633,6 +2633,8 @@ void *alloc_exec(size_t size)
+ #else
+ #ifdef _WIN32
+     return VirtualAlloc(nullptr, size, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE);
++#elif defined(XBASED_PS5)
++    return xbased_ps5_jit_alloc(size);
+ #else
+     void *p = mmap(nullptr, size, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+     return p == MAP_FAILED ? nullptr : p;
 diff --git a/native/dev/nv2a.c b/native/dev/nv2a.c
 index 14d3331..d7e00bf 100644
 --- a/native/dev/nv2a.c
@@ -480,6 +1421,34 @@ index 14d3331..d7e00bf 100644
  /* Linux: WaitOnAddress / WakeByAddressAll as futexes */
  static void WakeByAddressAll(void *p)
  {
+diff --git a/native/hle/dirty.c b/native/hle/dirty.c
+index 0a60658..85d9c75 100644
+--- a/native/hle/dirty.c
++++ b/native/hle/dirty.c
+@@ -478,6 +478,23 @@ bool nc_hle_dirty_fault(const siginfo_t *info, void *ucontext)
+         hle_mem_stale_access_rw(pa, known ? store : !nc_ram_fault_reads(info, ucontext));
+         return true;
+     }
++#ifdef XBASED_PS5
++    {
++        /* The PS5's 16 KiB blocks (core/vm.c): an access its own page lets through, faulted by a neighbour's
++         * protection in the same block, runs against RAM instead */
++        const bool write = !nc_ram_fault_reads(info, ucontext);
++        if (nc_vm_page_allows(g_vm, (uint32_t)guest, write) && !nc_vm_host_allows(g_vm, (uint32_t)guest, write)) {
++            if (nc_ram_emulate(g_vm, info, ucontext, guest_stored)) {
++                return true;
++            }
++            static unsigned s_logged;
++            if (s_logged++ < 8) {
++                nc_log("xbased-native-watch", "%s at guest %08x: its 16 KiB block is protected for a neighbour, "
++                       "and the instruction can't be run against RAM", write ? "store" : "read", (uint32_t)guest);
++            }
++        }
++    }
++#endif
+     if (nc_vm_guest_ro_has(g_vm, (uint32_t)guest)) {
+         return false; /* a store to a page the title made read-only: its own fault (core.c) */
+     }
 diff --git a/native/hle/glue.c b/native/hle/glue.c
 index c1c5f52..c0596f2 100644
 --- a/native/hle/glue.c
@@ -498,6 +1467,24 @@ index c1c5f52..c0596f2 100644
      uint32_t eip;
      uint32_t v;
      if (g_nc_idle_waiting) {
+diff --git a/native/kernel/mm.c b/native/kernel/mm.c
+index bda7441..364c153 100644
+--- a/native/kernel/mm.c
++++ b/native/kernel/mm.c
+@@ -297,9 +297,13 @@ static bool commit(NcKernel *k, uint32_t va, uint32_t size, bool zero)
+         }
+         /* Largest contiguous physical piece we can get for this run. */
+         uint32_t piece = run, pa = UINT32_MAX;
++#ifdef XBASED_PS5
++        pa = nc_vm_alloc_phys_for(k->vm, p, run, &piece); /* whole 16 KiB blocks (vm.c) */
++#else
+         while (piece >= NC_PAGE && (pa = nc_vm_alloc_phys(k->vm, piece, 0, k->vm->ram_size)) == UINT32_MAX) {
+             piece = piece > NC_PAGE ? nc_align_up(piece / 2, NC_PAGE) : 0;
+         }
++#endif
+         if (pa == UINT32_MAX) {
+             ok = false;
+             break;
 diff --git a/native/state/def.h b/native/state/def.h
 index 2752210..e38957a 100644
 --- a/native/state/def.h

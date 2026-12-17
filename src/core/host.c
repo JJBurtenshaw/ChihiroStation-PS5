@@ -684,6 +684,34 @@ void fc_retro_cheat_reset(void);
 void fc_retro_cheat_set(unsigned, bool, const char *);
 static const CoreApi FLYCAST = CORE_API("Flycast", fc_);
 #define APP_CORE (&FLYCAST)
+#elif defined(STATION_XBASED)
+/* ChihiroStation: xbased, the Sega Chihiro (and original Xbox) emulator (tools/build-xbased.sh), through
+ * ChihiroStation's own libretro core for it (cores/xbased/xbased_libretro.c), renamed xbased_retro_*. It draws through
+ * Vulkan on a device it makes through the negotiation interface, from threads of its own (the queue's lock: hw_start),
+ * and hands over each finished frame (set_image). */
+void xbased_retro_set_environment(retro_environment_t);
+void xbased_retro_set_video_refresh(retro_video_refresh_t);
+void xbased_retro_set_audio_sample(retro_audio_sample_t);
+void xbased_retro_set_audio_sample_batch(retro_audio_sample_batch_t);
+void xbased_retro_set_input_poll(retro_input_poll_t);
+void xbased_retro_set_input_state(retro_input_state_t);
+void xbased_retro_init(void);
+void xbased_retro_deinit(void);
+bool xbased_retro_load_game(const struct retro_game_info *);
+void xbased_retro_unload_game(void);
+void xbased_retro_get_system_av_info(struct retro_system_av_info *);
+void xbased_retro_set_controller_port_device(unsigned, unsigned);
+void xbased_retro_run(void);
+void xbased_retro_reset(void);
+size_t xbased_retro_serialize_size(void);
+bool xbased_retro_serialize(void *, size_t);
+bool xbased_retro_unserialize(const void *, size_t);
+void *xbased_retro_get_memory_data(unsigned);
+size_t xbased_retro_get_memory_size(unsigned);
+void xbased_retro_cheat_reset(void);
+void xbased_retro_cheat_set(unsigned, bool, const char *);
+static const CoreApi XBASED = CORE_API("xbased", xbased_);
+#define APP_CORE (&XBASED)
 #elif defined(STATION_TEST_CORE)
 /* StubStation, and a new system until its emulator is in: the built-in test core (src/core/stub_core.c),
  * stub_retro_*. The emulator takes its place:
@@ -2270,6 +2298,18 @@ static void hw_queue_noop(void *handle)
 {
     (void)handle; /* one thread submits: no lock needed */
 }
+#if defined(STATION_CHIHIRO)
+static void hw_queue_lock(void *handle)
+{
+    (void)handle;
+    vkp_queue_lock(); /* the presenter's lock (vk_present.c): a core that submits from threads of its own */
+}
+static void hw_queue_unlock(void *handle)
+{
+    (void)handle;
+    vkp_queue_unlock();
+}
+#endif
 static void hw_set_signal_semaphore(void *handle, VkSemaphore semaphore)
 {
     (void)handle, (void)semaphore;
@@ -2328,8 +2368,14 @@ static bool hw_start(char *error, size_t size)
     hw_interface.get_sync_index_mask = hw_get_sync_index_mask;
     hw_interface.set_command_buffers = hw_set_command_buffers;
     hw_interface.wait_sync_index = hw_wait_sync_index;
+#if defined(STATION_CHIHIRO)
+    (void)hw_queue_noop;
+    hw_interface.lock_queue = hw_queue_lock; /* xbased submits from its render and present threads */
+    hw_interface.unlock_queue = hw_queue_unlock;
+#else
     hw_interface.lock_queue = hw_queue_noop;
     hw_interface.unlock_queue = hw_queue_noop;
+#endif
     hw_interface.set_signal_semaphore = hw_set_signal_semaphore;
     hw_running = true;
     if (hw.context_reset)
@@ -2798,6 +2844,8 @@ static bool RETRO_CALLCONV environment(unsigned cmd, void *data)
         const bool renders = core == &SWANSTATION || core == &ODIN;
 #elif defined(STATION_NAOMI)
         const bool renders = core == &SWANSTATION || core == &FLYCAST;
+#elif defined(STATION_XBASED)
+        const bool renders = core == &SWANSTATION || core == &XBASED;
 #else
         const bool renders = core == &SWANSTATION;
 #endif

@@ -126,6 +126,7 @@ for i in "${!sources[@]}"; do
 done
 # ChihiroStation's own files for xbased: what the PS5 lacks of Linux
 for f in "$root"/cores/xbased/compat/*.c; do [[ -f $f ]] && sources+=("$f"); done
+sources+=("$root/cores/xbased/xbased_libretro.c") # the libretro core (src/core/host.c drives it)
 xb_src=$xb
 xb=$src_tree
 n="$xb/native"

@@ -70,9 +70,10 @@ APP_CORE ?= odin
 APP_PARAM ?= systems/odin/sce_sys/param.json
 APP_SCE_SYS ?= systems/odin/sce_sys
 else ifeq ($(SYSTEM),chihiro)
-# ChihiroStation: Sega Chihiro, xbased's core going in (docs/CHIHIRO.md); the test core until then
+# ChihiroStation: Sega Chihiro, xbased's core (tools/build-xbased.sh, cores/xbased), drawing through Vulkan;
+# APP_CORE=stub for the test core
 STATION_DEFINITIONS := STATION_SYSTEM_CHIHIRO=1
-APP_CORE ?= stub
+APP_CORE ?= xbased
 APP_PARAM ?= systems/chihiro/sce_sys/param.json
 APP_SCE_SYS ?= systems/chihiro/sce_sys
 # NEW-STATION: a new system's block goes here (tools/new-station.py writes it)
@@ -176,6 +177,25 @@ APP_ASSETS_EXCLUDE ?= sbi_files cheats-index.txt chtdb-index.txt chtdb-patches-i
 APP_ASSETS_OVERLAY ?= systems/$(SYSTEM)/assets
 APP_THIRD_PARTY ?= systems/$(SYSTEM)/THIRD-PARTY.txt
 APP_CORE_LICENSES ?= LICENSE:LICENSE-$(SYSTEM).txt
+else ifeq ($(APP_CORE),xbased)
+# ChihiroStation: xbased's archive (tools/build-xbased.sh: xbased, its Vulkan renderer and its libchdr inside, the
+# libretro core cores/xbased/xbased_libretro.c); no libchdr of the app's; the other systems' data left out
+SwanStationPS5_XBASED := build/xbased-ps5/libxbased.a
+STATION_DEFINITIONS += STATION_XBASED=1
+APP_ASSETS_EXCLUDE ?= sbi_files cheats-index.txt chtdb-index.txt chtdb-patches-index.txt bezels-index.txt \
+	boxarts-index.txt snaps-index.txt titles-index.txt game-kinds.txt game-tips.txt qr-github.png \
+	saturn-bezels-index.txt saturn-boxarts-index.txt saturn-snaps-index.txt saturn-titles-index.txt \
+	pce-bezels-index.txt pce-boxarts-index.txt pce-snaps-index.txt pce-titles-index.txt \
+	pcecd-bezels-index.txt pcecd-boxarts-index.txt pcecd-snaps-index.txt pcecd-titles-index.txt \
+	sgx-bezels-index.txt sgx-boxarts-index.txt sgx-snaps-index.txt sgx-titles-index.txt \
+	md-bezels-index.txt md-boxarts-index.txt md-snaps-index.txt md-titles-index.txt \
+	mdcd-bezels-index.txt mdcd-boxarts-index.txt mdcd-snaps-index.txt mdcd-titles-index.txt \
+	32x-bezels-index.txt 32x-boxarts-index.txt 32x-snaps-index.txt 32x-titles-index.txt \
+	snes-bezels-index.txt snes-boxarts-index.txt snes-snaps-index.txt snes-titles-index.txt \
+	fonts/IBMPlexSans-400.ttf fonts/IBMPlexSans-600.ttf fonts/Fraunces-600.ttf fonts/WorkSans-400.ttf
+APP_ASSETS_OVERLAY ?= systems/chihiro/assets
+APP_THIRD_PARTY ?= systems/chihiro/THIRD-PARTY.txt
+APP_CORE_LICENSES ?= build/xbased-ps5/src/LICENSE:LICENSE-xbased.txt
 else ifeq ($(APP_CORE),odin)
 # OdinStation: Odin's archive (tools/build-odin.sh) and, as StubStation's, no libchdr; the other systems' data left out.
 # Odin's game list (odin-games.json) is copied into systems/odin/assets by tools/build-odin.sh and goes with the art.
@@ -334,7 +354,7 @@ endif
 # Frame generation (AMD FSR 3's frame interpolation, from PS5SX2), built by tools/build-framegen.sh
 SwanStationPS5_FRAMEGEN := build/framegen-ps5/libframegen.a
 endif
-APP_STATIC_ARCHIVES ?= $(SwanStationPS5_LIBNFS) $(SwanStationPS5_RCHEEVOS) $(SwanStationPS5_YMIR) $(SwanStationPS5_GEARGRAFX) $(SwanStationPS5_ODIN) $(SwanStationPS5_BLASTEM) $(SwanStationPS5_BSNES) $(SwanStationPS5_BEETLE_VB) $(SwanStationPS5_STEREO) $(SwanStationPS5_FLYCAST) $(SwanStationPS5_SWANSTATION) $(SwanStationPS5_FRAMEGEN)
+APP_STATIC_ARCHIVES ?= $(SwanStationPS5_LIBNFS) $(SwanStationPS5_RCHEEVOS) $(SwanStationPS5_YMIR) $(SwanStationPS5_GEARGRAFX) $(SwanStationPS5_ODIN) $(SwanStationPS5_BLASTEM) $(SwanStationPS5_BSNES) $(SwanStationPS5_BEETLE_VB) $(SwanStationPS5_STEREO) $(SwanStationPS5_FLYCAST) $(SwanStationPS5_XBASED) $(SwanStationPS5_SWANSTATION) $(SwanStationPS5_FRAMEGEN)
 APP_RUNTIME_MODULES ?=
 # fcntl: console_curl. The allocator family: ps5_heap.c (the C heap is too small). The file family: src/nfs/nfs.cpp
 # (a game on an /nfs share is read through libnfs by the scan and by the core alike).
@@ -666,6 +686,9 @@ ifeq ($(APP_CORE),geargrafx)
 endif
 ifeq ($(APP_CORE),odin)
 	@bash tools/build-odin.sh
+endif
+ifeq ($(APP_CORE),xbased)
+	@bash tools/build-xbased.sh
 endif
 ifeq ($(APP_CORE),blastem)
 	@bash tools/build-blastem.sh
