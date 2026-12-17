@@ -71,19 +71,12 @@ bool arcade_game_info(const char *path, ArcadeGame *out)
                  "Its cabinet also has a card reader.");
     return true;
 }
-/* ChihiroStation's title screens and gameplay pictures: ArcadeDB's of MAME's sets, by the set's name (libretro-thumbnails
- * has no Chihiro folder, and its MAME one leaves out the Chihiro sets) */
+/* ChihiroStation's title screens and gameplay pictures: none to download. ArcadeDB, the only site with MAME's Chihiro
+ * sets by name, refuses the app (403), and libretro-thumbnails has none of them. They come from beside the games
+ * instead: MAME's own titles/<set>.png and snap/<set>.png (covers.c, LOCAL_DIRS), e.g. from progettoSNAPS' packs. */
 bool arcade_art_url(const char *set, bool snap, char *url, size_t size)
 {
-    if (!set || !url || size < 200)
-        return false;
-    for (size_t i = 0; i < sizeof(GAMES) / sizeof(GAMES[0]); ++i)
-        if (!strcasecmp(GAMES[i].name, set))
-        {
-            snprintf(url, size, "https://adb.arcadeitalia.net/media/mame.current/%s/%s.png", snap ? "ingames" : "titles",
-                     GAMES[i].name);
-            return true;
-        }
+    (void)set, (void)snap, (void)url, (void)size;
     return false;
 }
 #endif

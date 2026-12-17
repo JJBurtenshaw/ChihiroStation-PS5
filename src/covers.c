@@ -527,7 +527,8 @@ void covers_file_name(const Game *g, char *out, size_t size)
  * until the library is scanned again: on a share, every question is a trip to the server. Off in Settings (local_art). */
 static const char *const LOCAL_DIRS[8][8] = {
     [LOCAL_ART_COVER] = {"media/box2dfront", "media/covers", "covers", "boxart", "Named_Boxarts", "boxarts"},
-    [LOCAL_ART_SNAP] = {"media/screenshot", "media/screenshots", "media/snap", "screenshots", "snaps", "Named_Snaps"},
+    [LOCAL_ART_SNAP] = {"media/screenshot", "media/screenshots", "media/snap", "screenshots", "snaps", "Named_Snaps",
+                        "snap"}, /* (MAME's own: snap/<set>.png) */
     [LOCAL_ART_TITLE] = {"media/sstitle", "media/screenshottitle", "media/titlescreens", "media/titles", "titlescreens",
                          "titles", "Named_Titles"},
     [LOCAL_ART_DISC] = {"media/support", "media/disc", "media/discs", "media/physicalmedia", "physicalmedia", "support",
@@ -1117,9 +1118,10 @@ bool covers_local_art(const char *folder, const char *file_name, const char *dis
          * logos and other art are picked by hand (Details, then Square). */
         if (kind == LOCAL_ART_COVER)
         {
-            static const char *const SHOTS[] = {"media/screenshottitle", "media/titlescreens", "media/titles",
+            /* (and MAME's own: titles/<set>.png, snap/<set>.png) */
+            static const char *const SHOTS[] = {"media/screenshottitle", "media/titlescreens", "media/titles", "titles",
                                                 "media/screenshot",      "media/screenshots",  "media/snap",
-                                                "media/snaps"};
+                                                "media/snaps",           "snap",               "snaps"};
             for (size_t k = 0; k < sizeof(SHOTS) / sizeof(SHOTS[0]); ++k)
             {
                 path_join(dir, sizeof(dir), bases[l], SHOTS[k]);
