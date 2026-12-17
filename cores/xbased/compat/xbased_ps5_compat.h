@@ -117,6 +117,11 @@ extern "C" {
 #endif
 void xbased_ps5_name_file(const char *path);
 int xbased_ps5_fd_path(int fd, char *out, size_t cap);
+/* xbased_ps5_mem.c: code memory (direct memory made executable), mprotect for any memory, %gs's base */
+void *xbased_ps5_jit_alloc(size_t size);
+int xbased_ps5_mprotect(void *addr, size_t size, int prot);
+int xbased_ps5_set_gs(void *base);
+void *xbased_ps5_reserve_guest(size_t len);
 #ifdef __cplusplus
 }
 #endif
