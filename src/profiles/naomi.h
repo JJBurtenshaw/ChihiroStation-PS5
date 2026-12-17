@@ -23,7 +23,7 @@
 #define SwanStationPS5_TITLE "NaomiStation"           /* what is shown on screen */
 #define SwanStationPS5_TITLE_ID "PPSA98661"          /* also in systems/naomi/sce_sys/param.json */
 #define SwanStationPS5_DATA_ROOT "/data/NaomiStation" /* the data folder on the PS5 */
-#define SwanStationPS5_VERSION "0.1.0" STATION_RC_SUFFIX
+#define SwanStationPS5_VERSION "0.1.1" STATION_RC_SUFFIX
 #define STATION_VRR 1 /* 120 Hz and VRR: the game's frames by its own clock (src/main.c, clock_wait) */
 #define STATION_SYSTEM_NAME "Naomi"                   /* the system, in the interface's texts */
 #define STATION_CORE_NAME "Flycast"                  /* the emulator */

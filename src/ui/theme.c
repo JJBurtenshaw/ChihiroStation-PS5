@@ -260,6 +260,69 @@ static const Theme THEMES[THEME_COUNT] = {
         .light = true,
         .font_regular = "fonts/Roboto-400.ttf", .font_bold = "fonts/Roboto-600.ttf"},
 };
+#elif defined(STATION_ARCADE_SHELF) && defined(STATION_NAOMI)
+/* NaomiStation's own: Naomi Orange (the default, the board's logo), Naomi 2 (its blue and silver), Atomiswave (Sammy's
+ * board: aqua on a grid), GD-ROM (the disc's gold on black), Midnight (true black) and Cabinet (light: a white
+ * cabinet's panel with orange buttons). The slots are the arcade shelf's (theme.h). */
+const char *const THEME_NAMES[THEME_COUNT] = {"Naomi Orange", "Naomi 2", "Atomiswave", "GD-ROM", "Midnight", "Cabinet"};
+const char *const THEME_ABOUT[THEME_COUNT] = {
+    "The Naomi logo's orange on warm charcoal, under a lamp.",
+    "Naomi 2's deep blue and silver: the title screens on a lit stage.",
+    "Sammy's board: aqua light on a dark grid floor.",
+    "A GD-ROM's gold on black, with a serif for the titles.",
+    "True black for OLED screens, with white accents. With Background set to Black, the whole screen too.",
+    "Light: a white cabinet panel with orange buttons."};
+
+static const Theme THEMES[THEME_COUNT] = {
+    [THEME_MODEL3] = { /* Naomi Orange */
+        .bg = 0xff15110eu, .bg_deep = 0xff0c0907u, .card = 0xff231b15u, .card_soft = 0xe0231b15u,
+        .row_selected = 0xff4a2a12u, .focus = 0xffff7a1au, .pill = 0xff2c221au, .switch_on = 0xffff7a1au,
+        .switch_off = 0xff4a3e34u, .text = 0xfffff3e8u, .text_dim = 0xffb9a493u, .text_soft = 0xffeedccbu,
+        .hint = 0xffbfa996u, .gold = 0xffffc24au, .danger = 0xffff7a7au, .good = 0xff8fd68au,
+        .divider = 0xff33281fu, .cover_outline = 0xffff7a1au, .backdrop_tint = 0xffff8c33u, .backdrop = BACKDROP_LAMP,
+        .plain_selection = true,
+        .font_regular = "fonts/Montserrat-500.ttf", .font_bold = "fonts/Montserrat-700.ttf"},
+    [THEME_REAL3D] = { /* Naomi 2 */
+        .bg = 0xff0a1222u, .bg_deep = 0xff060b16u, .card = 0xff122038u, .card_soft = 0xe0122038u,
+        .row_selected = 0xff1d3a66u, .focus = 0xff4fa8ffu, .pill = 0xff17284au, .switch_on = 0xff4fa8ffu,
+        .switch_off = 0xff34466au, .text = 0xffeef4ffu, .text_dim = 0xff93a6c6u, .text_soft = 0xffcdd9eeu,
+        .hint = 0xff9aadcdu, .gold = 0xffe9c86au, .danger = 0xffff8a80u, .good = 0xff7fd3a8u,
+        .divider = 0xff1c2c4au, .cover_outline = 0xffc8d4e6u, .backdrop_tint = 0xff8fb4e8u, .backdrop = BACKDROP_STAGE,
+        .plain_selection = true,
+        .font_regular = "fonts/IBMPlexSans-400.ttf", .font_bold = "fonts/IBMPlexSans-600.ttf"},
+    [THEME_NEON] = { /* Atomiswave */
+        .bg = 0xff031417u, .bg_deep = 0xff020b0du, .card = 0xff082428u, .card_soft = 0xe0082428u,
+        .row_selected = 0xff0f4a4fu, .focus = 0xff2ff3e0u, .pill = 0xff0a2e33u, .switch_on = 0xff2ff3e0u,
+        .switch_off = 0xff2a4c50u, .text = 0xffe8fffcu, .text_dim = 0xff86bdb7u, .text_soft = 0xffc4ece7u,
+        .hint = 0xff8cc4beu, .gold = 0xffffd23fu, .danger = 0xffff6f8au, .good = 0xff5ff2a0u,
+        .divider = 0xff0f3539u, .cover_outline = 0xff2ff3e0u, .backdrop_tint = 0xff2ff3e0u, .backdrop = BACKDROP_GRID,
+        .plain_selection = true,
+        .font_regular = "fonts/ChakraPetch-500.ttf", .font_bold = "fonts/ChakraPetch-700.ttf"},
+    [THEME_SUNSET] = { /* GD-ROM */
+        .bg = 0xff0c0b09u, .bg_deep = 0xff060504u, .card = 0xff1a1712u, .card_soft = 0xe01a1712u,
+        .row_selected = 0xff3d3218u, .focus = 0xffe8bf5au, .pill = 0xff221e16u, .switch_on = 0xffe8bf5au,
+        .switch_off = 0xff433b2cu, .text = 0xfff8f1e0u, .text_dim = 0xffaa9d80u, .text_soft = 0xffe6dcc4u,
+        .hint = 0xffb0a386u, .gold = 0xffe8bf5au, .danger = 0xffff8a80u, .good = 0xff9fd68au,
+        .divider = 0xff2c2619u, .cover_outline = 0xffe8bf5au, .backdrop_tint = 0xffd9b25au, .backdrop = BACKDROP_FLOOR,
+        .plain_selection = true,
+        .font_regular = "fonts/WorkSans-400.ttf", .font_bold = "fonts/Fraunces-600.ttf"},
+    [THEME_MIDNIGHT] = {
+        .bg = 0xff000000u, .bg_deep = 0xff000000u, .card = 0xff0c0c0eu, .card_soft = 0xe00c0c0eu,
+        .row_selected = 0xff1c1c22u, .focus = 0xffffffffu, .pill = 0xff141418u, .switch_on = 0xffffffffu,
+        .switch_off = 0xff333338u, .text = 0xfff2f2f2u, .text_dim = 0xff8a8a90u, .text_soft = 0xffcfcfd4u,
+        .hint = 0xff8a8a90u, .gold = 0xffe6c35cu, .danger = 0xffff6b6bu, .good = 0xff6fd38au,
+        .divider = 0xff1e1e22u, .cover_outline = 0xffffffffu, .backdrop_tint = 0xff0e0e10u, .backdrop = BACKDROP_FLAT,
+        .plain_selection = true,
+        .font_regular = "fonts/Inter-400.ttf", .font_bold = "fonts/Inter-600.ttf"},
+    [THEME_SILVER] = { /* Cabinet */
+        .bg = 0xfff4f1ecu, .bg_deep = 0xffe8e3dbu, .card = 0xffffffffu, .card_soft = 0xf0ffffffu,
+        .row_selected = 0xffffe3ccu, .focus = 0xffe8630au, .pill = 0xffece6ddu, .switch_on = 0xffe8630au,
+        .switch_off = 0xffc9c1b5u, .text = 0xff221c16u, .text_dim = 0xff6a5f53u, .text_soft = 0xff3e352cu,
+        .hint = 0xff665b50u, .gold = 0xffb87a00u, .danger = 0xffc8352eu, .good = 0xff23864eu,
+        .divider = 0xffd9d1c5u, .cover_outline = 0xffe8630au, .backdrop_tint = 0xfff4f1ecu, .backdrop = BACKDROP_FLAT,
+        .light = true,
+        .font_regular = "fonts/DMSans-400.ttf", .font_bold = "fonts/DMSans-700.ttf"},
+};
 #elif defined(STATION_ARCADE_SHELF)
 #if defined(STATION_SUPERMODEL)
 const char *const THEME_NAMES[THEME_COUNT] = {"Model 3", "Real3D", "Neon Arcade", "Sunset", "Midnight", "Silver"};
