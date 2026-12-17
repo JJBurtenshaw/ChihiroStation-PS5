@@ -459,7 +459,7 @@ index 48c09c9..43795e5 100644
      void *p = mmap(NULL, size, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
      return p == MAP_FAILED ? NULL : p;
 diff --git a/native/core/mmio.c b/native/core/mmio.c
-index 95d6613..08a606d 100644
+index 95d6613..eb0e26d 100644
 --- a/native/core/mmio.c
 +++ b/native/core/mmio.c
 @@ -104,14 +104,23 @@ static void dev_write(const NcMmioDev *dev, uint32_t off, uint64_t v, unsigned b
@@ -505,7 +505,7 @@ index 95d6613..08a606d 100644
      } else {
          memcpy((void *)(uintptr_t)addr, &v, bytes);
      }
-@@ -140,7 +150,7 @@ bool nc_mmio_fault(const NcVm *vm, const siginfo_t *info, void *ucontext)
+@@ -140,15 +150,24 @@ bool nc_mmio_fault(const NcVm *vm, const siginfo_t *info, void *ucontext)
      if (!dev) {
          return false;
      }
@@ -514,6 +514,24 @@ index 95d6613..08a606d 100644
      if (nc_x64_string(ucontext, &sm)) {
          return true;
      }
+     NcX64Access a;
+     if (!nc_x64_access(ucontext, (uint64_t)(uintptr_t)info->si_addr, &a)) {
+         static unsigned logged;
++        const uint8_t *pc = (const uint8_t *)nc_cpu_context_pc(ucontext);
++#ifdef XBASED_PS5
++        if (!xbased_ps5_code_readable(pc, 8)) {   /* (the host's own code: execute-only, not to be read) */
++            if (logged++ < 16) {
++                nc_log("xbased-native-mmio", "%s %08x: an access from the host's own code at %p", dev->name,
++                       (uint32_t)guest, (const void *)pc);
++            }
++            return false;
++        }
++#endif
+         if (logged++ < 16) {
+-            const uint8_t *pc = (const uint8_t *)nc_cpu_context_pc(ucontext);
+             nc_log("xbased-native-mmio", "%s %08x: the host instruction at %p isn't one to replay "
+                    "(%02x %02x %02x %02x %02x %02x %02x %02x)", dev->name, (uint32_t)guest, (const void *)pc, pc[0],
+                    pc[1], pc[2], pc[3], pc[4], pc[5], pc[6], pc[7]);
 diff --git a/native/core/vm.c b/native/core/vm.c
 index 24bada4..82d2904 100644
 --- a/native/core/vm.c
@@ -1393,10 +1411,10 @@ index b1d9c35..3fb1e88 100644
              failed = true;
              fprintf(stderr, "xbased-native: x64asm: %s (%u operands) doesn't encode\n", ZydisMnemonicGetString(m),
 diff --git a/native/cpu/x64emu.cpp b/native/cpu/x64emu.cpp
-index c60d3c3..7a3336c 100644
+index c60d3c3..51d3c75 100644
 --- a/native/cpu/x64emu.cpp
 +++ b/native/cpu/x64emu.cpp
-@@ -95,6 +95,11 @@ bool names_rsp(const ZydisDecodedOperand &o)
+@@ -95,9 +95,30 @@ bool names_rsp(const ZydisDecodedOperand &o)
  
  } // namespace
  
@@ -1405,10 +1423,29 @@ index c60d3c3..7a3336c 100644
 +extern "C" uint64_t g_nc_x64_gs_base;
 +uint64_t g_nc_x64_gs_base;
 +
++/* Whether the instruction at rip may be read: on the PS5 only the generated code's can (every module's code is
++ * execute-only there, and a read of it ends the process before any handler); a fault from the host's own code is
++ * then turned down, as one this doesn't know */
++static bool rip_readable(uint64_t rip)
++{
++#ifdef XBASED_PS5
++    return xbased_ps5_code_readable((const void *)(uintptr_t)rip, ZYDIS_MAX_INSTRUCTION_LENGTH);
++#else
++    (void)rip;
++    return true;
++#endif
++}
++
  extern "C" bool nc_x64_access(const void *ctxp, uint64_t fault_addr, NcX64Access *a)
  {
      const CONTEXT *c = static_cast<const CONTEXT *>(ctxp);
-@@ -129,14 +134,18 @@ extern "C" bool nc_x64_access(const void *ctxp, uint64_t fault_addr, NcX64Access
++    if (!rip_readable(c->Rip)) {
++        return false;
++    }
+     Decoded &d = t_dec;
+     d.valid = false;
+     static thread_local ZydisDecoder dec;
+@@ -129,14 +150,18 @@ extern "C" bool nc_x64_access(const void *ctxp, uint64_t fault_addr, NcX64Access
      bool ok = true;
      uint64_t ea = reg_value(c, o.mem.base, &ok) + reg_value(c, o.mem.index, &ok) * (o.mem.scale ? o.mem.scale : 1) +
                    (uint64_t)(o.mem.disp.has_displacement ? o.mem.disp.value : 0);
@@ -1428,7 +1465,17 @@ index c60d3c3..7a3336c 100644
      const unsigned bytes = o.size / 8;
      if (!bytes || bytes > 16 || fault_addr < ea || fault_addr - ea >= bytes) {
          return false;
-@@ -168,8 +177,9 @@ extern "C" bool nc_x64_fault_reads(const void *ctxp, uint64_t fault_addr)
+@@ -155,6 +180,9 @@ extern "C" bool nc_x64_access(const void *ctxp, uint64_t fault_addr, NcX64Access
+ extern "C" bool nc_x64_fault_reads(const void *ctxp, uint64_t fault_addr)
+ {
+     const CONTEXT *c = static_cast<const CONTEXT *>(ctxp);
++    if (!rip_readable(c->Rip)) {
++        return false;
++    }
+     static thread_local ZydisDecoder dec;
+     static thread_local bool init;
+     if (!init) {
+@@ -168,8 +196,9 @@ extern "C" bool nc_x64_fault_reads(const void *ctxp, uint64_t fault_addr)
      }
      for (unsigned i = 0; i < in.operand_count; i++) {
          const ZydisDecodedOperand &o = ops[i];
@@ -1439,7 +1486,7 @@ index c60d3c3..7a3336c 100644
              continue;
          }
          bool ok = true;
-@@ -182,6 +192,9 @@ extern "C" bool nc_x64_fault_reads(const void *ctxp, uint64_t fault_addr)
+@@ -182,6 +211,9 @@ extern "C" bool nc_x64_fault_reads(const void *ctxp, uint64_t fault_addr)
          if (in.address_width == 32) {
              ea = (uint32_t)ea;
          }
@@ -1449,6 +1496,16 @@ index c60d3c3..7a3336c 100644
          const uint64_t bytes = o.size / 8;
          if (bytes && fault_addr >= ea && fault_addr - ea < bytes) {
              return (o.actions & ZYDIS_OPERAND_ACTION_MASK_READ) && !(o.actions & ZYDIS_OPERAND_ACTION_MASK_WRITE);
+@@ -298,6 +330,9 @@ extern "C" bool nc_x64_run(void *ctxp, uint8_t data[16])
+ extern "C" bool nc_x64_string(void *ctxp, const NcX64Mem *mem)
+ {
+     CONTEXT *c = static_cast<CONTEXT *>(ctxp);
++    if (!rip_readable(c->Rip)) {
++        return false;
++    }
+     const uint8_t *p = (const uint8_t *)c->Rip;
+     bool rep = false, a32 = false, o16 = false, rexw = false;
+     unsigned n = 0;
 diff --git a/native/dev/apu/dsp/dsp_rec.cpp b/native/dev/apu/dsp/dsp_rec.cpp
 index 8de2afd..fe5bbdd 100644
 --- a/native/dev/apu/dsp/dsp_rec.cpp
@@ -1499,10 +1556,59 @@ index 14d3331..d7e00bf 100644
  static void WakeByAddressAll(void *p)
  {
 diff --git a/native/hle/dirty.c b/native/hle/dirty.c
-index 0a60658..85d9c75 100644
+index 0a60658..954e584 100644
 --- a/native/hle/dirty.c
 +++ b/native/hle/dirty.c
-@@ -478,6 +478,23 @@ bool nc_hle_dirty_fault(const siginfo_t *info, void *ucontext)
+@@ -448,6 +448,48 @@ static void dirty_sample(uint32_t pa)
+ static __thread uintptr_t t_open_at;
+ static __thread unsigned t_open_again;
+ 
++#ifdef XBASED_PS5
++/* The PS5's 16 KiB blocks: an access from the host's own code (a kernel call's copy, a device's) that its own page
++ * lets through, faulted by a neighbour's protection in the same block. That instruction can't be read to be run
++ * against RAM (the host's code is execute-only), so the neighbours give their protection up as if each had been
++ * accessed the same way: a tracked page counted written, an image's page brought up to date. The access then runs
++ * again. True once the block lets it through. */
++static bool host_code_opens_block(const siginfo_t *info, uint32_t guest, bool write)
++{
++    const uint32_t block = guest & ~(uint32_t)(0x4000u - 1);
++    uint8_t *const host_block = (uint8_t *)((uintptr_t)info->si_addr & ~(uintptr_t)(0x4000u - 1));
++    for (uint32_t off = 0; off < 0x4000u; off += NC_PAGE) {
++        const uint32_t npa = nc_vm_phys(g_vm, block + off);
++        if (npa == UINT32_MAX || npa >= g_vm->phys_end) {
++            continue;
++        }
++        if (nc_vm_noaccess_has(g_vm, npa)) {
++            hle_mem_stale_access_rw(npa, write);
++            continue;
++        }
++        if (!write) {
++            continue;
++        }
++        const uint8_t wp = __atomic_load_n(&g_vm->wp[npa / NC_PAGE], __ATOMIC_ACQUIRE);
++        if (wp == NC_WP_WRITTEN) {
++            open_view(npa, host_block + off);
++        } else if (wp) {
++            dirty_sample(npa);
++            nc_core_code_written(npa);
++            hle_mem_first_write(npa, 4);
++            open_view(npa, host_block + off);
++        }
++    }
++    const bool open = nc_vm_host_allows(g_vm, guest, write);
++    static unsigned s_logged;
++    if (s_logged++ < 8) {
++        nc_log("xbased-native-watch", "%s at guest %08x from the host's own code: its 16 KiB block's neighbours "
++               "opened%s", write ? "store" : "read", guest, open ? "" : ", and it is still closed");
++    }
++    return open;
++}
++#endif
++
+ bool nc_hle_dirty_fault(const siginfo_t *info, void *ucontext)
+ {
+     if (!g_vm) {
+@@ -478,6 +520,26 @@ bool nc_hle_dirty_fault(const siginfo_t *info, void *ucontext)
          hle_mem_stale_access_rw(pa, known ? store : !nc_ram_fault_reads(info, ucontext));
          return true;
      }
@@ -1513,6 +1619,9 @@ index 0a60658..85d9c75 100644
 +        const bool write = !nc_ram_fault_reads(info, ucontext);
 +        if (nc_vm_page_allows(g_vm, (uint32_t)guest, write) && !nc_vm_host_allows(g_vm, (uint32_t)guest, write)) {
 +            if (nc_ram_emulate(g_vm, info, ucontext, guest_stored)) {
++                return true;
++            }
++            if (host_code_opens_block(info, (uint32_t)guest, write)) {
 +                return true;
 +            }
 +            static unsigned s_logged;

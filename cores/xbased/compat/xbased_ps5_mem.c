@@ -27,6 +27,10 @@ void nc_log(const char *tag, const char *fmt, ...);
 #define PS5_PAGE 0x4000u
 
 /* size bytes of code memory, read, write and execute, zeroed: NULL if the console has none */
+/* The generated code's memory (xbased_ps5_code_readable) */
+#define JIT_REGIONS 8
+static struct { uintptr_t base; size_t size; } g_jit[JIT_REGIONS];
+
 void *xbased_ps5_jit_alloc(size_t size)
 {
     size = (size + 0x1FFFFF) & ~(size_t)0x1FFFFF;
@@ -50,7 +54,29 @@ void *xbased_ps5_jit_alloc(size_t size)
         return NULL;
     }
     memset(at, 0, size);
+    for (int i = 0; i < JIT_REGIONS; i++) {
+        if (!__atomic_load_n(&g_jit[i].size, __ATOMIC_ACQUIRE)) {
+            g_jit[i].base = (uintptr_t)at;
+            __atomic_store_n(&g_jit[i].size, size, __ATOMIC_RELEASE);
+            break;
+        }
+    }
     return at;
+}
+
+/* Whether the n bytes at p are the generated code's (xbased_ps5_jit_alloc's, read and write as well as run), so
+ * a fault handler may read the instruction there. The app's own code, and every library's, is execute-only on the
+ * PS5: a read of it ends the process at once (SYSTEM_XO_VIOLATION), before any handler. */
+bool xbased_ps5_code_readable(const void *p, size_t n)
+{
+    const uintptr_t a = (uintptr_t)p;
+    for (int i = 0; i < JIT_REGIONS; i++) {
+        const size_t size = __atomic_load_n(&g_jit[i].size, __ATOMIC_ACQUIRE);
+        if (size && a >= g_jit[i].base && a + n <= g_jit[i].base + size) {
+            return true;
+        }
+    }
+    return false;
 }
 
 /* mprotect for any of the app's memory (direct memory too): its address and size to whole pages */
