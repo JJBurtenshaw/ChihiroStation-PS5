@@ -57,7 +57,17 @@
 #else
 #define STATION_SUPERMODEL_SHELF 0
 #endif
+#if defined(STATION_ARCADE_SHELF)
+#define FLOW_SHIFT 175.0f
+#define TITLE_SHIFT -40.0f /* the name, tags and pictures one group, centred on the screen: the name 109 px over the pictures */
+#define POSTER_DROP 55.0f   /* (the pictures' middle this far under the screen's) */
+#define ZOOM_TIME 0.6f    /* a game starting: everything but its picture fades out as the picture comes forward */
+#define ZOOM_GROW 0.08f
+#else
 #define FLOW_SHIFT 100.0f /* the cover row of the default layout sits lower, centred with its title and tags */
+#define TITLE_SHIFT 0.0f
+#define POSTER_DROP 0.0f
+#endif
 #define COVER_H 500.0f
 /* YmirStation: the shelf's cases are as wide as each other, a tall one (a North American Saturn game's) about 1.75 times
  * as high as a CD jewel case. A tall case (case3d_max_stretch) stands TALL_CASE_H * COVER_H high, the shelf's table
@@ -249,7 +259,7 @@ static int selected_game(void);
 static float launch_total(void)
 {
 #if defined(STATION_ARCADE_SHELF)
-    return POSTER_TIME + LAUNCH_TIME;
+    return ZOOM_TIME;
 #endif
     return launch_animated(selected_game()) ? disc_time() + LAUNCH_TIME : LAUNCH_TIME;
 }
@@ -1286,8 +1296,7 @@ static void poster_quad(PlatTexture *tex, float cx, float mid, float x0, float x
 static float poster_go(void)
 {
     float go = 0.0f;
-    if (S.launch_t > 0.0f)
-        go = fminf(S.launch_t / (POSTER_TIME * 0.9f), 1.0f);
+    /* (starting, the title screen stays: it comes forward as the rest fades out, see the end of shelf_screen) */
     /* Details: its cabinet or logo, unless Triangle asked for the title screen (case_open) */
     go = fmaxf(go, S.details_t * (1.0f - S.case_open_t));
     return go * go * (3.0f - 2.0f * go);
@@ -1333,7 +1342,7 @@ static void draw_poster(PlatTexture *tex, const Game *g, float cx, float table, 
     /* a wide one (the Multi 32's two screens): the box's width, black above and below, the same size as the rest */
     const bool wide = tex && aspect >= 1.6f;
     const float pw = fill || wide ? box_w : fminf(box_w, box * aspect), ph = fill || wide ? box : pw / aspect;
-    const float mid = plat_height() * 0.5f;
+    const float mid = plat_height() * 0.5f + POSTER_DROP;
     table = mid + ph * 0.5f;
     const float top = table - ph;
     if (ta > 0)
@@ -2189,8 +2198,8 @@ static void draw_info(const Game *g, float alpha)
                                (app.global.case_size != 1 || STATION_SQUARE_CASES || station_case_style() != 0)
                            ? CASE_LIFT
                            : 0.0f;
-    const float title_y = spines ? 730 : flow_y() - COVER_H * 0.5f - 120 - lift;
-    const float tags_y = spines ? 814 : flow_y() - COVER_H * 0.5f - 62 - lift;
+    const float title_y = spines ? 730 : flow_y() - COVER_H * 0.5f - 120 - lift - TITLE_SHIFT;
+    const float tags_y = spines ? 814 : flow_y() - COVER_H * 0.5f - 62 - lift - TITLE_SHIFT;
     float tw = text_width(52, FONT_BOLD, display_title(g));
     if (st && st->favorite)
         icon_draw(ICON_STAR, CENTER_X - fminf(tw, 1500) * 0.5f - 52, title_y + 10, 40,
@@ -4417,6 +4426,24 @@ void shelf_screen(uint32_t pressed)
         start_black = false;
         draw_rect(0, 0, plat_width(), plat_height(), 0xff000000u);
     }
+#if defined(STATION_ARCADE_SHELF)
+    /* a game starting: everything but its title screen fades to black as the picture comes forward; it stays there
+     * while the game loads (and under the NFS copy's bar), "Loading..." under it */
+    if (game >= 0 && (S.launch_t > 0.0f || start_black || app_game_loading()))
+    {
+        float e = S.launch_t > 0.0f ? fminf(S.launch_t / ZOOM_TIME, 1.0f) : 1.0f;
+        e = e * e * (3.0f - 2.0f * e);
+        start_black = false;
+        draw_rect(0, 0, plat_width(), plat_height(), argb_alpha(0xff000000u, e));
+        poster_grow_next = 1.0f + POSTER_SELECTED_GROW;
+        draw_case(shelf_cover(game), &app.library.games[game], CENTER_X, flow_y(), COVER_H * 1.06f * (1.0f + ZOOM_GROW * e),
+                  0.0f, 0.0f, 0xffffffffu, false);
+        if (!app_game_loading())
+            text_draw(CENTER_X, plat_height() * 0.5f + POSTER_DROP + 300.0f, 30, FONT_REGULAR,
+                      argb_alpha(TH_TEXT_DIM, e), ALIGN_CENTER, tr("Loading..."));
+    }
+    else
+#endif
     if (S.launch_t > 0.0f)
     {
         bool disc = game >= 0 && launch_animated(game);

@@ -39,6 +39,8 @@
                                           * in a folder of the same name beside it (ikaruga.zip, ikaruga/gdl-0010.chd) */
 #define STATION_NAME_REGIONS 1         /* no serials: a game's region comes from its file name, "(USA)" or "(JP)" */
 #define STATION_SAV_SAVES 1            /* the Saves screen lists <saves>/<game>.sav (src/ui/sav_saves.inc) */
+#define STATION_NO_SAVES_SCREEN 1      /* ...but it isn't offered: Flycast reports no save RAM. It keeps a game's NVRAM,
+                                        * EEPROM and card reader data itself, in <saves>/ */
 /* #define STATION_JEWEL_ONLY 1 */     /* every game in a CD jewel case, its cover stretched to fill it; without it (as
                                         * here), tall cases too (Settings > Library > Case size, as YmirStation's) */
 /* #define STATION_DVD_ONLY 1 */       /* every game in a DVD case (an Amaray keep case: PS2, GameCube, Wii...) */
