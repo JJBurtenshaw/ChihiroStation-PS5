@@ -235,6 +235,8 @@ static const char *option(const char *key)
         {"reicast_internal_resolution", "640x480"},
         {"reicast_threaded_rendering", "enabled"},
         {"reicast_enable_purupuru", "disabled"},
+        {"reicast_allow_service_buttons", "enabled"},
+        {"reicast_vblank_pacing", "enabled"},
     };
     for (size_t i = 0; i < sizeof(set) / sizeof(set[0]); ++i)
         if (!strcmp(key, set[i].key))
@@ -406,7 +408,9 @@ int main(int argc, char **argv)
     printf("save RAM %zu bytes\n", fc_retro_get_memory_size(RETRO_MEMORY_SAVE_RAM));
     fc_retro_unload_game();
     fc_retro_deinit();
-    const bool pass = frames >= total && hw_frames > total / 2 && samples > total * 500 && ok && picture;
+    /* (with Vblank Pacing a frame the game didn't draw is repeated: a 30 fps game draws half of them, a loading
+     * screen fewer) */
+    const bool pass = frames >= total && hw_frames > total / 10 && samples > total * 500 && ok && picture;
     printf("%s\n", pass ? "PASS" : "FAIL");
     return pass ? 0 : 1;
 }
