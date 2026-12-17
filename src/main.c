@@ -3718,7 +3718,7 @@ static void nfs_copy_draw(void)
         snprintf(wait, sizeof(wait), tr("No data from the share for %u s."), still);
     /* the arcade apps' loading screen (LindberghStation's), over the shelf's launch */
     shelf_draw_loading_screen(tr("Copying from the NFS share"), total ? (float)((double)done / (double)total) : 0.0f,
-                              line, wait, tr("{Circle} Stop"), 1.0f);
+                              line, wait, tr("{Circle} Stop"), 1.0f, true);
 }
 #endif
 #if !defined(STATION_ARCADE_SETS)
@@ -5233,7 +5233,7 @@ void station_embedded_look(EmbedLook *out)
 }
 
 void station_embedded_loading(const char *heading, float progress, const char *line, const char *warning,
-                              const char *hint)
+                              const char *hint, bool moving)
 {
     if (!embedded_started)
         return;
@@ -5242,10 +5242,10 @@ void station_embedded_loading(const char *heading, float progress, const char *l
     if (!plat_begin_frame(0xff000000u))
         return;
     shelf_draw_launch_backdrop();
-    shelf_draw_loading_screen(heading ? heading : tr("Loading"), progress, line, warning, hint, 1.0f);
+    shelf_draw_loading_screen(heading ? heading : tr("Loading"), progress, line, warning, hint, 1.0f, moving);
     plat_end_frame();
 #else
-    (void)heading, (void)progress, (void)line, (void)warning, (void)hint;
+    (void)heading, (void)progress, (void)line, (void)warning, (void)hint, (void)moving;
 #endif
 }
 
