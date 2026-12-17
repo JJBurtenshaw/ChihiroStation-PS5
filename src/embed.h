@@ -90,6 +90,14 @@ typedef struct
 } EmbedLook;
 void station_embedded_look(EmbedLook *out);
 
+/* One frame of the arcade Stations' loading screen (LindberghStation's, as the shelf shows it while a game loads), over
+ * the picked game's title screen: heading (NULL: "Loading") over the game's name, a bar of progress (0 to 1; < 0 not
+ * known), a line under it with a turning spinner, then a warning and a hint (each NULL for none). For the host's own
+ * waits after the shelf hands a game over (a copy from an NFS share, the ROMs read): call it again for each frame. Does
+ * nothing before the shelf has run. */
+void station_embedded_loading(const char *heading, float progress, const char *line, const char *warning,
+                              const char *hint);
+
 /* ---------------------------------------------------------------- the host's side */
 
 /* The host's Vulkan screen: the objects the interface draws with (as void*: VkInstance, VkPhysicalDevice, VkDevice,
