@@ -34,6 +34,11 @@ bool arcade_game_info(const char *path, ArcadeGame *out);
  * the list. NaomiStation: libretro-thumbnails' file, made a URL, or else ArcadeDB's by the set's name
  * (src/core/naomi_games.c, naomi_art.inc). ChihiroStation: ArcadeDB's (src/core/chihiro_games.c). */
 bool arcade_art_url(const char *set, bool snap, char *url, size_t size);
+/* ArcadeDB's scraper service, for a set's pictures (adb.arcadeitalia.net/service_scraper.php); after # the picture */
+#define ARCADE_ART_ADB "https://adb.arcadeitalia.net/service_scraper.php?ajax=query_mame&game_name="
+/* the address arcade_art_url gave made a picture's: ArcadeDB's service asked for its picture's (blocking: a worker
+ * thread's, src/art.c); false when it has none */
+bool arcade_art_resolve(char *url, size_t size);
 #endif
 
 #endif

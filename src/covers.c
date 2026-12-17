@@ -1595,7 +1595,7 @@ static uint8_t *produce(const Slot *job, int *w, int *h, bool *placeholder, int 
             str_copy(dir, sizeof(dir), path);
             *strrchr(dir, '/') = '\0';
             make_dirs(dir);
-            NetResult r = net_download(url, path);
+            NetResult r = arcade_art_resolve(url, sizeof(url)) ? net_download(url, path) : NET_NOT_FOUND;
             /* a git symlink (one picture for several sets): the picture it names, in the same folder */
             if (r == NET_OK && link_target(path, target, sizeof(target)) && strrchr(url, '/'))
             {

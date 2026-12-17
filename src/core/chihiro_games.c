@@ -80,8 +80,7 @@ bool arcade_art_url(const char *set, bool snap, char *url, size_t size)
     for (size_t i = 0; i < sizeof(GAMES) / sizeof(GAMES[0]); ++i)
         if (!strcasecmp(GAMES[i].name, set))
         {
-            snprintf(url, size, "https://adb.arcadeitalia.net/media/mame.current/%s/%s.png", snap ? "ingames" : "titles",
-                     GAMES[i].name);
+            snprintf(url, size, ARCADE_ART_ADB "%s#%s", GAMES[i].name, snap ? "ingame" : "title"); /* (arcade_art_resolve) */
             return true;
         }
     return false;
