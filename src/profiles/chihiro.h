@@ -38,6 +38,8 @@
                                           * the same name beside it (hotd3.zip, hotd3/gdx-0001.chd) */
 #define STATION_NAME_REGIONS 1         /* no serials: a game's region comes from its file name, "(USA)" or "(JP)" */
 #define STATION_SAV_SAVES 1            /* the Saves screen lists <saves>/<game>.sav (src/ui/sav_saves.inc) */
+#define STATION_NO_SAVES_SCREEN 1      /* ...but it isn't offered: xbased reports no save RAM. It keeps the board's data
+                                        * itself, in <saves>/xbased-hdd */
 /* no STATION_CASE_CHOICE: the games are posters (coverflow.c, draw_poster), not cases */
 #define STATION_NO_CHD 1               /* the core shares no libchdr (src/ra/chd_reader.c: no .chd hashes) */
 #define STATION_NO_BIOS 1              /* no BIOS to describe (src/main.c, app_describe_bios): xbased stands in for the
