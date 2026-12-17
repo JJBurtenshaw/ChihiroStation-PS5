@@ -9,6 +9,7 @@
 #if defined(__PROSPERO__) || defined(__FreeBSD__)
 #include <pthread.h>
 #include <pthread_np.h>
+#include <stdbool.h>
 #include <stddef.h>
 #include <sys/mman.h>
 #include <sys/thr.h>
@@ -127,6 +128,7 @@ ssize_t xbased_ps5_readlink(const char *path, char *buf, size_t cap);
 #define readlink xbased_ps5_readlink
 /* xbased_ps5_mem.c: code memory (direct memory made executable), mprotect for any memory, %gs's base */
 void *xbased_ps5_jit_alloc(size_t size);
+bool xbased_ps5_code_readable(const void *p, size_t n); /* (the generated code: the rest is execute-only) */
 int xbased_ps5_mprotect(void *addr, size_t size, int prot);
 int xbased_ps5_set_gs(void *base);
 void *xbased_ps5_reserve_guest(size_t len);

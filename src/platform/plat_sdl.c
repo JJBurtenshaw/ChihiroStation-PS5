@@ -771,8 +771,16 @@ void plat_poll(PadState pads[SwanStationPS5_MAX_PADS], bool *quit)
         p->ly = SDL_JoystickGetAxis(j, 1);
         p->rx = SDL_JoystickGetAxis(j, 2);
         p->ry = SDL_JoystickGetAxis(j, 3);
-        p->l2 = (uint8_t)((SDL_JoystickGetAxis(j, 4) + 32768) >> 8);
-        p->r2 = (uint8_t)((SDL_JoystickGetAxis(j, 5) + 32768) >> 8);
+        /* The triggers' axes run from -32768 at rest to 32767 pressed, but read 0 (half pressed) until a trigger
+         * first moves: until then, at rest (a driving game saw the brake and the gas half down from its start) */
+        static bool trigger_moved[SwanStationPS5_MAX_PADS][2];
+        const Sint16 a4 = SDL_JoystickGetAxis(j, 4), a5 = SDL_JoystickGetAxis(j, 5);
+        if (a4 != 0)
+            trigger_moved[i][0] = true;
+        if (a5 != 0)
+            trigger_moved[i][1] = true;
+        p->l2 = trigger_moved[i][0] ? (uint8_t)((a4 + 32768) >> 8) : 0;
+        p->r2 = trigger_moved[i][1] ? (uint8_t)((a5 + 32768) >> 8) : 0;
         int h = motion_on || touch_on ? pad_handle(i) : -1;
         if (h >= 0)
         {

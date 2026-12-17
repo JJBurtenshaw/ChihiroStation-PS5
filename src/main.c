@@ -3428,8 +3428,10 @@ static void game_help_draw(void)
         lines[n][0] = "{Up}", lines[n++][1] = tr("Test menu");
         lines[n][0] = "{Down}", lines[n++][1] = tr("Service");
     }
+#if !defined(STATION_CHIHIRO) /* (ChihiroStation's Service is the D-pad's alone) */
     else
         lines[n][0] = "{R3}", lines[n++][1] = tr("Service");
+#endif
 #else
     static char test[48];
     snprintf(test, sizeof(test), "{Up} %s", tr("(hold)")); /* the core's TestButton: D-pad up held a second */
@@ -4146,6 +4148,13 @@ void app_open_settings(enum Screen back_to)
     settings_opened();
 }
 
+void app_open_remap(enum Screen back_to)
+{
+    app.settings_return = back_to;
+    app.screen = SCREEN_SETTINGS;
+    settings_open_remap();
+}
+
 /* ---------------------------------------------------------------- emulation */
 
 /* The player's button mapping: each controller button presses its mapped PS1
@@ -4424,49 +4433,26 @@ static void game_screen(PadState *pads)
 #if defined(STATION_CHIHIRO)
         /* ChihiroStation: no stick ever reaches Test, Service or a coin. L3 and R3 go to no cabinet button (R3 still
          * centres the gun games' sight, in controls_apply, then is taken off: arcade_cabinet_buttons). Test and Service
-         * come only from the D-pad itself, read here before the stick can drive it: Up held 2 s is Test, Down held 2 s
-         * Service. After Test, the cabinet's test menu is worked from the D-pad: Down is Service (the next item), Cross
-         * is Test (choose); that ends 20 s after its last press. */
+         * come only from the D-pad itself, read here before the stick can drive it, and only with Enable Test Menu on
+         * for the game (the game menu): a press of Up is Test, of Down Service, and the game sees neither. Off, the
+         * D-pad is the game's alone. */
         {
-            static uint64_t up_since[SwanStationPS5_MAX_PADS], down_since[SwanStationPS5_MAX_PADS];
-            static bool up_fired[SwanStationPS5_MAX_PADS], down_fired[SwanStationPS5_MAX_PADS];
-            static uint64_t test_menu_until[SwanStationPS5_MAX_PADS];
             static uint32_t prev[SwanStationPS5_MAX_PADS];
             const uint32_t b = pads[i].buttons, newly_b = b & ~prev[i];
             prev[i] = b;
-            const bool in_test_menu = t_now < test_menu_until[i];
-            if (!(b & BIT(BTN_UP)))
-                up_since[i] = 0, up_fired[i] = false;
-            else if (!up_since[i])
-                up_since[i] = t_now;
-            else if (!up_fired[i] && t_now - up_since[i] >= 2000000)
+            if (app_test_menu_on())
             {
-                up_fired[i] = true;
-                arcade_test_frames[i] = 6;
-                test_menu_until[i] = t_now + 20000000;
-                SwanStationPS5_log("arcade: up held 2 s on pad %d: Test (the test menu's D-pad on)", i + 1);
-            }
-            if (in_test_menu)
-            {
+                if (newly_b & BIT(BTN_UP))
+                {
+                    arcade_test_frames[i] = 6;
+                    SwanStationPS5_log("arcade: up on pad %d: Test", i + 1);
+                }
                 if (newly_b & BIT(BTN_DOWN))
-                    arcade_service_frames[i] = 6, test_menu_until[i] = t_now + 20000000;
-                if (newly_b & BIT(BTN_CROSS))
-                    arcade_test_frames[i] = 6, test_menu_until[i] = t_now + 20000000;
-                if (newly_b & (BIT(BTN_UP) | BIT(BTN_DOWN) | BIT(BTN_CROSS)))
-                    test_menu_until[i] = t_now + 20000000;
-                /* (the game sees no D-pad or Cross while its test menu is worked) */
-                pads[i].buttons &= ~(BIT(BTN_UP) | BIT(BTN_DOWN) | BIT(BTN_CROSS));
-                down_since[i] = 0, down_fired[i] = false;
-            }
-            else if (!(b & BIT(BTN_DOWN)))
-                down_since[i] = 0, down_fired[i] = false;
-            else if (!down_since[i])
-                down_since[i] = t_now;
-            else if (!down_fired[i] && t_now - down_since[i] >= 2000000)
-            {
-                down_fired[i] = true;
-                arcade_service_frames[i] = 6;
-                SwanStationPS5_log("arcade: down held 2 s on pad %d: Service", i + 1);
+                {
+                    arcade_service_frames[i] = 6;
+                    SwanStationPS5_log("arcade: down on pad %d: Service", i + 1);
+                }
+                pads[i].buttons &= ~(BIT(BTN_UP) | BIT(BTN_DOWN));
             }
         }
         if (0)
@@ -5874,21 +5860,18 @@ resume:;
         }
 #endif
 #if defined(STATION_CHIHIRO) && defined(__PROSPERO__)
-        /* ChihiroStation, while xbased's core is ported: the memory test (src/core/chihiro_probe.c), once for each
-         * version, the first time the shelf shows */
+        /* ChihiroStation: xbased's memory test (src/core/chihiro_probe.c), the first time the shelf shows, only when
+         * asked for: a file named run-xbased-probe in the data folder, taken away as the test starts */
         static bool probed;
         if (!probed && app.screen == SCREEN_LIBRARY)
         {
             probed = true;
             const char *log_path = SwanStationPS5_DATA_ROOT "/xbased-probe-app.log";
-            char marker[SwanStationPS5_PATH_MAX];
-            snprintf(marker, sizeof(marker), "%s/xbased-probe-%s.done", SwanStationPS5_DATA_ROOT, SwanStationPS5_VERSION);
-            if (!path_exists(marker))
+            const char *marker = SwanStationPS5_DATA_ROOT "/run-xbased-probe";
+            if (path_exists(marker))
             {
                 extern int xbased_probe_run(const char *log_path, int to_stdout);
-                FILE *f = fopen(marker, "w"); /* first: a test that crashes the app isn't run again */
-                if (f)
-                    fclose(f);
+                remove(marker); /* first: a test that crashes the app isn't run again */
                 SwanStationPS5_log("xbased: the memory test, into %s", log_path);
                 const int failed = xbased_probe_run(log_path, 0);
                 SwanStationPS5_log("xbased: the memory test: %d failed", failed);

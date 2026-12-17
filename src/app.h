@@ -126,6 +126,7 @@ bool app_test_menu_offered(void);
 bool app_test_menu_on(void);
 void app_test_menu_set(bool on);
 void app_open_settings(enum Screen back_to);
+void app_open_remap(enum Screen back_to); /* Settings' button mapping alone; Circle goes back to back_to */
 /* Settings from the shelf, with `game` (the one under the cursor) to choose "This game" for. */
 void app_open_shelf_settings(const Game *game);
 /* Back from Settings to the shelf: the shelf's game no longer has its settings loaded. */
@@ -179,6 +180,7 @@ void profile_screen(uint32_t pressed);
 void cheat_search_screen(uint32_t pressed);
 void menu_open(void);
 void settings_opened(void);
+void settings_open_remap(void); /* Settings' button-mapping page alone (the game menu's Buttons, STATION_MENU_REMAP) */
 void shelf_init(int last_game);
 void shelf_select_game(int library_index);
 /* Nothing is open on the shelf (no Continue box, no launch under way, no cover picker). */

@@ -35,6 +35,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
+#include <sched.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -87,7 +88,6 @@ static void say(const char *fmt, ...)
     if (g_log)
     {
         fprintf(g_log, "core: %s\n", line);
-        fflush(g_log);
     }
 }
 
@@ -107,6 +107,8 @@ static void put_hex(char **p, uint64_t v)
 /* A line for the fault no handler of xbased's took, then whatever handled it before (the app's, or the crash) */
 static void on_crash(int sig, siginfo_t *si, void *ucp)
 {
+    if (g_log)
+        fflush(g_log); /* (not async-signal-safe: the app is going down anyway) */
     if (g_log_fd >= 0)
     {
         char line[200], *p = line;
@@ -148,8 +150,29 @@ static void on_crash(int sig, siginfo_t *si, void *ucp)
     raise(sig);
 }
 
+static void *log_flusher(void *arg)
+{
+    (void)arg;
+    const struct timespec half = {0, 500000000};
+    for (;;)
+    {
+        nanosleep(&half, NULL);
+        if (g_log)
+            fflush(g_log);
+    }
+    return NULL;
+}
+
 static void crash_log_install(void)
 {
+    static bool flushing;
+    if (!flushing)
+    {
+        pthread_t t;
+        flushing = pthread_create(&t, NULL, log_flusher, NULL) == 0;
+        if (flushing)
+            pthread_detach(t);
+    }
     static const int sigs[] = {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT};
     xbased_ps5_calibrate();
     for (size_t i = 0; i < sizeof(sigs) / sizeof(sigs[0]); ++i)
@@ -226,6 +249,111 @@ static const struct retro_hw_render_context_negotiation_interface_vulkan negotia
     NULL,
 };
 
+
+/* ---------------------------------------------------------------- a profile of the guest CPU's thread
+ * Where its time goes (beta14: each kernel call ~60 ms of wall time for ~1 ms of its own CPU): every 2 ms for the
+ * first minute it is stopped by SIGUSR2 and its stack scanned for return addresses into the app's code; the most
+ * frequent are logged every 10 s, as offsets from retro_run (nm the build's llvm-pie.elf). */
+extern const char __ehdr_start[];
+
+
+#define PROF_SLOTS 1024
+static struct
+{
+    uintptr_t at;
+    uint32_t hits;
+} g_prof[PROF_SLOTS];
+static volatile uint32_t g_prof_seq, g_prof_samples, g_prof_outside;
+
+static void prof_add(uintptr_t a)
+{
+    uint32_t h = (uint32_t)((a * 0x9E3779B97F4A7C15ull) >> 54) & (PROF_SLOTS - 1);
+    for (int i = 0; i < 16; i++, h = (h + 1) & (PROF_SLOTS - 1))
+    {
+        if (g_prof[h].at == a || g_prof[h].at == 0)
+        {
+            g_prof[h].at = a;
+            g_prof[h].hits++;
+            return;
+        }
+    }
+}
+
+static void prof_signal(int sig, siginfo_t *si, void *ucp)
+{
+    (void)sig, (void)si;
+    const uintptr_t lo = (uintptr_t)__ehdr_start, hi = lo + 0x4000000; /* (the app: 44 MB; no etext with its linker script) */
+    if (ucp && xbased_ps5_reg[XBASED_REG_RIP] >= 0 && xbased_ps5_reg[XBASED_REG_RSP] >= 0)
+    {
+        const uintptr_t rip = (uintptr_t)XBASED_UC_GREGS(ucp)[REG_RIP];
+        const uintptr_t *sp = (const uintptr_t *)(uintptr_t)XBASED_UC_GREGS(ucp)[REG_RSP];
+        if (rip >= lo && rip < hi)
+            prof_add(rip | 1); /* (odd: where it was, not a return address) */
+        else
+            g_prof_outside++;
+        int found = 0;
+        for (int i = 0; i < 512 && found < 4; i++) /* (4 KiB of stack: its own frames are on it) */
+            if (sp[i] >= lo && sp[i] < hi)
+            {
+                prof_add(sp[i]);
+                found++;
+            }
+    }
+    g_prof_samples++;
+    __atomic_add_fetch(&g_prof_seq, 1, __ATOMIC_RELEASE);
+}
+
+static void prof_report(void)
+{
+    uint32_t idx[24] = {0};
+    int n = 0;
+    for (int k = 0; k < 24; k++)
+    {
+        int best = -1;
+        for (int i = 0; i < PROF_SLOTS; i++)
+        {
+            bool taken = false;
+            for (int j = 0; j < n; j++)
+                taken |= (int)idx[j] == i;
+            if (!taken && g_prof[i].hits && (best < 0 || g_prof[i].hits > g_prof[best].hits))
+                best = i;
+        }
+        if (best < 0)
+            break;
+        idx[n++] = (uint32_t)best;
+    }
+    char line[1024];
+    size_t w = (size_t)snprintf(line, sizeof(line), "profile: %u samples (%u outside the app's code), retro_run at %p:",
+                                g_prof_samples, g_prof_outside, (void *)retro_run);
+    for (int j = 0; j < n && w < sizeof(line) - 40; j++)
+        w += (size_t)snprintf(line + w, sizeof(line) - w, " %s+%#lx:%u", g_prof[idx[j]].at & 1 ? "at" : "ret",
+                              (unsigned long)((g_prof[idx[j]].at & ~(uintptr_t)1) - (uintptr_t)retro_run),
+                              g_prof[idx[j]].hits);
+    say("%s", line);
+}
+
+static void *prof_thread(void *arg)
+{
+    (void)arg;
+    struct sigaction sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sa_sigaction = prof_signal;
+    sa.sa_flags = SA_SIGINFO | SA_RESTART;
+    sigemptyset(&sa.sa_mask);
+    if (sigaction(SIGUSR2, &sa, NULL) != 0)
+        return NULL;
+    const struct timespec tick = {0, 2000000};
+    for (int t = 1; t <= 30000 && __atomic_load_n(&g_core_state, __ATOMIC_ACQUIRE) >= 0; t++)
+    {
+        nanosleep(&tick, NULL);
+        if (__atomic_load_n(&g_core_state, __ATOMIC_ACQUIRE) == 1)
+            pthread_kill(g_core_thread, SIGUSR2);
+        if (t % 5000 == 0)
+            prof_report();
+    }
+    return NULL;
+}
+
 /* ---------------------------------------------------------------- the core's thread */
 
 static void *core_thread(void *arg)
@@ -264,12 +392,39 @@ static void context_reset(void)
     pthread_attr_t attr;
     pthread_attr_init(&attr);
     pthread_attr_setstacksize(&attr, 16u << 20);
-    if (pthread_create(&g_core_thread, &attr, core_thread, NULL) != 0)
+    /* the guest's CPU at the app's own thread's priority: a new thread's default left it waiting ~60 ms at a time
+     * (beta13: every kernel call "held the CPU" 60 ms, interrupts taken as late) */
+    {
+        int policy = 0;
+        struct sched_param param;
+        if (pthread_getschedparam(pthread_self(), &policy, &param) == 0)
+        {
+            pthread_attr_setinheritsched(&attr, PTHREAD_EXPLICIT_SCHED);
+            pthread_attr_setschedpolicy(&attr, policy);
+            pthread_attr_setschedparam(&attr, &param);
+            say("the core's thread: policy %d, priority %d (the app's)", policy, param.sched_priority);
+        }
+    }
+    int created = pthread_create(&g_core_thread, &attr, core_thread, NULL);
+    if (created != 0)
+    {
+        say("the core's thread at that priority: refused (%d), the default instead", created);
+        pthread_attr_setinheritsched(&attr, PTHREAD_INHERIT_SCHED);
+        created = pthread_create(&g_core_thread, &attr, core_thread, NULL);
+    }
+    if (created != 0)
     {
         say("no thread for the core");
         g_core_state = -1;
     }
     pthread_attr_destroy(&attr);
+    /* the profile only when asked for (a file named run-xbased-profile in the data folder): it reads the guest
+     * CPU's thread's stack from a signal, and a read past that stack's end can reach memory the PS5 doesn't let be
+     * read (SYSTEM_XO_VIOLATION) */
+    pthread_t prof;
+    if (created == 0 && access("/data/ChihiroStation/run-xbased-profile", F_OK) == 0 &&
+        pthread_create(&prof, NULL, prof_thread, NULL) == 0)
+        pthread_detach(prof);
 }
 
 static void context_destroy(void)
@@ -392,7 +547,9 @@ bool retro_load_game(const struct retro_game_info *game)
     FILE *log = fopen(XBASED_LOG, "w");
     if (log)
     {
-        setvbuf(log, NULL, _IONBF, 0); /* each line as it comes: a crash keeps the last */
+        /* buffered, flushed twice a second (log_flusher): unbuffered, each line was a write to /data that held the
+         * guest's CPU for tens of ms (beta15's profile: its thread mostly in nc_log); a crash flushes it (on_crash) */
+        setvbuf(log, NULL, _IOFBF, 1u << 16);
         nc_log_set_file(log);
         g_log = log;
         g_log_fd = fileno(log);
@@ -564,8 +721,10 @@ static void show_frame(void)
 
 static void play_sound(void)
 {
+    /* a frame's worth (48000 / 60 = 800) and a little over, so the ring never grows: the APU waits at its high
+     * watermark instead. Taking all there was (up to 2048) queued ~200 ms at the host, which dropped it (beta16). */
     static int16_t buf[2 * 2048];
-    int frames = xbased_ps5_audio_take(buf, 2048);
+    int frames = xbased_ps5_audio_take(buf, 816);
     if (frames > 0 && audio_batch_cb)
         audio_batch_cb(buf, (size_t)frames);
 }

@@ -659,7 +659,9 @@ static void test_gs(void)
         (unsigned long)now);
     *(volatile uint32_t *)(window + 0x123450) = 0x12345678u;
     *(volatile uint32_t *)(window + 0x10000) = 0xcafef00du;
-    int ok = 0, ok2 = 0, kept = 0;
+    /* (volatile: set between sigsetjmp and the longjmp back, they keep their values only so) */
+    volatile int ok = 0, ok2 = 0;
+    int kept = 0;
     if (rc == 0 && !sigsetjmp(recover, 1))
     {
         fault_mode = MODE_UNEXPECTED;

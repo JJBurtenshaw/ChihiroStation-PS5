@@ -37,7 +37,7 @@ static const Row CHIHIRO_LAUNCH[] = {
 static const char *const CHIHIRO_HELP_TIMES[] = {"Off", "3 seconds", "5 seconds", "10 seconds", "15 seconds"};
 
 static const Row CHIHIRO_HELP[] = {
-    {NULL, "Help when a game starts", "The buttons, shown at the bottom left as each game starts: the game menu's combination, the {Touchpad} for a coin, {Options} for Start, {Up} held for the test menu (there {Down} moves to the next item and {Cross} chooses) and {Down} held for service. The sticks never press Test, Service or a coin. How long it stays, or Off.",
+    {NULL, "Help when a game starts", "The buttons, shown at the bottom left as each game starts: the game menu's combination, the {Touchpad} for a coin, {Options} for Start, and with Enable Test Menu on in the game menu {Up} for Test and {Down} for Service. The sticks never press Test, Service or a coin. How long it stays, or Off.",
      K_CHOICE, APPLY_NOW, SP_NONE, true, INT_FIELD(game_help), CHIHIRO_HELP_TIMES, 5, 0, NULL},
 };
 

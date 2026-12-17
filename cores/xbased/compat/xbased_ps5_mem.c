@@ -27,6 +27,10 @@ void nc_log(const char *tag, const char *fmt, ...);
 #define PS5_PAGE 0x4000u
 
 /* size bytes of code memory, read, write and execute, zeroed: NULL if the console has none */
+/* The generated code's memory (xbased_ps5_code_readable) */
+#define JIT_REGIONS 8
+static struct { uintptr_t base; size_t size; } g_jit[JIT_REGIONS];
+
 void *xbased_ps5_jit_alloc(size_t size)
 {
     size = (size + 0x1FFFFF) & ~(size_t)0x1FFFFF;
@@ -50,7 +54,29 @@ void *xbased_ps5_jit_alloc(size_t size)
         return NULL;
     }
     memset(at, 0, size);
+    for (int i = 0; i < JIT_REGIONS; i++) {
+        if (!__atomic_load_n(&g_jit[i].size, __ATOMIC_ACQUIRE)) {
+            g_jit[i].base = (uintptr_t)at;
+            __atomic_store_n(&g_jit[i].size, size, __ATOMIC_RELEASE);
+            break;
+        }
+    }
     return at;
+}
+
+/* Whether the n bytes at p are the generated code's (xbased_ps5_jit_alloc's, read and write as well as run), so
+ * a fault handler may read the instruction there. The app's own code, and every library's, is execute-only on the
+ * PS5: a read of it ends the process at once (SYSTEM_XO_VIOLATION), before any handler. */
+bool xbased_ps5_code_readable(const void *p, size_t n)
+{
+    const uintptr_t a = (uintptr_t)p;
+    for (int i = 0; i < JIT_REGIONS; i++) {
+        const size_t size = __atomic_load_n(&g_jit[i].size, __ATOMIC_ACQUIRE);
+        if (size && a >= g_jit[i].base && a + n <= g_jit[i].base + size) {
+            return true;
+        }
+    }
+    return false;
 }
 
 /* mprotect for any of the app's memory (direct memory too): its address and size to whole pages */
@@ -78,9 +104,10 @@ int sceKernelReserveVirtualRange(void **address, size_t length, int flags, size_
 
 /* The guest's address space: len bytes of reserved, inaccessible addresses, 4 GiB aligned (the guest's VA 0 is the
  * first, xbased's translator wants it so: cpu_x86.cpp, generic_string), clear of the GPU's window at 8 GiB.
- * The kernel refused a 4 GiB alignment (beta9: every try failed), so the alignment asked for is 64 KiB, as the probe's
- * test that passed: first at 4 GiB-aligned hints near 64 GiB and up, kept where the kernel honoured the hint; then
- * len + 4 GiB anywhere, with the 4 GiB-aligned len inside it used (the rest stays reserved). NULL if none is free. */
+ * Where the kernel itself puts a reservation: the probe's (test 10) went to 0x300000000 and took shared memory
+ * mapped into it; beta10's, at a hint of 64 GiB, refused it (ENOMEM). A 4 GiB alignment is refused outright (beta9),
+ * so 64 KiB is asked for: the kernel's own place when that is 4 GiB aligned, else len + 4 GiB with the aligned len
+ * inside used (the rest stays reserved). NULL if none is free. */
 static int usable(uintptr_t a, size_t len)
 {
     const uintptr_t gpu_lo = 0x200000000ull, gpu_hi = 0x300000000ull;
@@ -89,32 +116,28 @@ static int usable(uintptr_t a, size_t len)
 
 void *xbased_ps5_reserve_guest(size_t len)
 {
+    const size_t pad = 0x100000000ull;
     int last_rc = 0;
-    for (unsigned i = 0; i < 64; i++) {
-        void *at = (void *)(uintptr_t)(0x1000000000ull + (uint64_t)i * 0x200000000ull);
-        int rc = sceKernelReserveVirtualRange(&at, len, 0 /* a hint: never over what is there */, 0x10000);
+    for (unsigned i = 0; i < 4; i++) {
+        void *at = NULL;
+        int rc = sceKernelReserveVirtualRange(&at, len, 0, 0x10000);
         if (rc != 0 || !at) {
             last_rc = rc;
-            continue;
+            break;
         }
         if (usable((uintptr_t)at, len)) {
             nc_log("xbased-ps5", "vm: the guest's %zu GiB at %p", len >> 30, at);
             return at;
         }
-        if (i == 0) {
-            nc_log("xbased-ps5", "vm: asked for %p, got %p", (void *)(uintptr_t)0x1000000000ull, at);
-        }
+        nc_log("xbased-ps5", "vm: %p isn't 4 GiB aligned: %zu GiB more around it", at, pad >> 30);
         munmap(at, len);
-    }
-    const size_t pad = 0x100000000ull;
-    for (unsigned i = 0; i < 4; i++) {
-        void *at = NULL;
-        int rc = sceKernelReserveVirtualRange(&at, len + pad, 0, 0x10000);
+        at = NULL;
+        rc = sceKernelReserveVirtualRange(&at, len + pad, 0, 0x10000);
         if (rc != 0 || !at) {
             last_rc = rc;
             break;
         }
-        uintptr_t a = ((uintptr_t)at + pad - 1) & ~(uintptr_t)(pad - 1);
+        const uintptr_t a = ((uintptr_t)at + pad - 1) & ~(uintptr_t)(pad - 1);
         if (usable(a, len)) {
             nc_log("xbased-ps5", "vm: the guest's %zu GiB at %p (inside %p)", len >> 30, (void *)a, at);
             return (void *)a;
@@ -124,4 +147,39 @@ void *xbased_ps5_reserve_guest(size_t len)
     }
     nc_log("xbased-ps5", "vm: no 4 GiB-aligned room for the guest's %zu GiB (last %#x)", len >> 30, (unsigned)last_rc);
     return NULL;
+}
+
+/* Guest RAM (native/core/vm.c): len bytes of direct memory, its physical address; -1 if refused. Shared memory, as
+ * xbased uses on Linux, comes from the app's small budget (beta11: mapping 128 MiB of it twice failed, ENOMEM). */
+int64_t xbased_ps5_ram_alloc(size_t len)
+{
+    len = (len + 0x1FFFFF) & ~(size_t)0x1FFFFF;
+    int64_t phys = 0;
+    int rc = sceKernelAllocateDirectMemory(0, (int64_t)sceKernelGetDirectMemorySize(), len, 0x200000, 0 /* WB */,
+                                           &phys);
+    if (rc < 0) {
+        nc_log("xbased-ps5", "guest RAM: %zu MiB of direct memory refused (%#x)", len >> 20, (unsigned)rc);
+        return -1;
+    }
+    nc_log("xbased-ps5", "guest RAM: %zu MiB of direct memory", len >> 20);
+    return phys;
+}
+
+/* Guest RAM at phys mapped read-write at want (over what is there, as MAP_FIXED), or where the kernel puts it when
+ * want is NULL; MAP_FAILED, errno set, if not */
+void *xbased_ps5_ram_map(void *want, size_t len, int64_t phys)
+{
+    void *at = want;
+    const size_t align = !want && !(len & 0x1FFFFF) && !(phys & 0x1FFFFF) ? 0x200000 : PS5_PAGE;
+    int rc = sceKernelMapDirectMemory(&at, len, 0x3 /* CPU read, write */, want ? 0x10 /* fixed */ : 0, phys, align);
+    if (rc < 0 || !at || (want && at != want)) {
+        static int warned;
+        if (warned++ < 8) {
+            nc_log("xbased-ps5", "guest RAM: %zu KiB of it at %p failed (%#x, at %p)", len >> 10, want, (unsigned)rc,
+                   at);
+        }
+        errno = ENOMEM;
+        return MAP_FAILED;
+    }
+    return at;
 }
