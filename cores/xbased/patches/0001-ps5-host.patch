@@ -29,6 +29,251 @@ index ab6b098..25bcad2 100644
      } else {
          for (int i = 0; i < 64 && *p == seen; i++) {
              _mm_pause();
+diff --git a/hw/xbox/hle/vk/swapchain.c b/hw/xbox/hle/vk/swapchain.c
+index 2c3e51a..ca5da7f 100644
+--- a/hw/xbox/hle/vk/swapchain.c
++++ b/hw/xbox/hle/vk/swapchain.c
+@@ -58,7 +58,7 @@
+ #include "hw/xbox/hle/vk/share.h"
+ #include <psapi.h>
+ #endif
+-#ifndef _WIN32
++#if !defined(_WIN32) && !defined(XBASED_PS5)
+ #include <SDL3/SDL_vulkan.h>
+ #endif
+ #ifdef __linux__
+@@ -2596,7 +2596,11 @@ bool hle_present_begin(HleWindow *win, uint32_t *w, uint32_t *h)
+     if (win != g_ps.win && (!win || hle_now_ns() - g_ps.lost_ns > 250000000ll)) {
+         drop_window();
+         if (win) {
+-#ifndef _WIN32
++#if defined(XBASED_PS5)
++            /* ChihiroStation: no window here; the host shows the display's
++             * frames itself (cores/xbased/xbased_libretro.cpp) */
++            if (true) {
++#elif !defined(_WIN32)
+             if (!SDL_Vulkan_CreateSurface((SDL_Window *)win->sdl_window, g_hvk.inst, NULL, &g_ps.surf)) {
+ #else
+             VkWin32SurfaceCreateInfoKHR sci = { .sType = VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR,
+diff --git a/hw/xbox/hle/vk/vkdev.c b/hw/xbox/hle/vk/vkdev.c
+index 63c9454..bbddea5 100644
+--- a/hw/xbox/hle/vk/vkdev.c
++++ b/hw/xbox/hle/vk/vkdev.c
+@@ -1,7 +1,7 @@
+ /*
+  * xbased HLE GPU — Vulkan instance/device, floor + plus capability tiers.
+  */
+-#ifndef _WIN32
++#if !defined(_WIN32) && !defined(XBASED_PS5)
+ #include <SDL3/SDL_vulkan.h>
+ #endif
+ #include "hw/xbox/hle/base.h"
+@@ -77,8 +77,19 @@ bool hle_vk_check(VkResult r, const char *what)
+     return false;
+ }
+ 
++#ifdef XBASED_PS5
++/* ChihiroStation: the host's Vulkan (libretro's) and its queue, which the
++ * host submits to from its own thread: its lock taken around every submit */
++HleVkHost g_hle_vk_host;
++#endif
++
+ void hle_vk_queue_lock(void)
+ {
++#ifdef XBASED_PS5
++    if (g_hle_vk_host.lock_queue) {
++        g_hle_vk_host.lock_queue(g_hle_vk_host.user);
++    }
++#endif
+     if (pthread_mutex_trylock(&g_queue_lock.m) == 0) {
+         return;
+     }
+@@ -90,6 +101,11 @@ void hle_vk_queue_lock(void)
+ void hle_vk_queue_unlock(void)
+ {
+     hle_mutex_unlock(&g_queue_lock);
++#ifdef XBASED_PS5
++    if (g_hle_vk_host.unlock_queue) {
++        g_hle_vk_host.unlock_queue(g_hle_vk_host.user);
++    }
++#endif
+ }
+ 
+ int64_t hle_vk_queue_wait_ns(void)
+@@ -108,6 +124,16 @@ void hle_vk_set_ready(void)
+     hle_atomic_set(&g_ready, true);
+ }
+ 
++/* the instance gone with a failed start: the host's stays (XBASED_PS5) */
++static void hle_vk_drop_instance(VkInstance inst)
++{
++#ifdef XBASED_PS5
++    (void)inst;
++#else
++    vkDestroyInstance(inst, NULL);
++#endif
++}
++
+ static bool has_ext(const VkExtensionProperties *e, uint32_t n, const char *name)
+ {
+     for (uint32_t i = 0; i < n; i++) {
+@@ -249,6 +275,16 @@ int hle_vk_init(void)
+         .pApplicationName = "xbased-hle",
+         .apiVersion = force11 ? VK_API_VERSION_1_1 : VK_API_VERSION_1_3,
+     };
++#ifdef XBASED_PS5
++    /* the host's instance and GPU (the libretro core's negotiation) */
++    if (!g_hle_vk_host.instance || !g_hle_vk_host.gpu) {
++        hle_log("xbased-hle-back", "vk: no instance from the host");
++        snprintf(g_hle_unavailable, sizeof(g_hle_unavailable), "%s", k_no_vulkan);
++        return -1;
++    }
++    (void)app;
++    v->inst = g_hle_vk_host.instance;
++#else
+     /* the window's surface (vk/swapchain.c): where the loader has it */
+     uint32_t nie = 0;
+     vkEnumerateInstanceExtensionProperties(NULL, &nie, NULL);
+@@ -285,6 +321,7 @@ int hle_vk_init(void)
+         snprintf(g_hle_unavailable, sizeof(g_hle_unavailable), "%s", k_no_vulkan);
+         return -1;
+     }
++#endif
+     volkLoadInstanceOnly(v->inst);
+     /* a PC may have several: a discrete GPU first, then an integrated one
+      * (XBASED_GPU=N picks the Nth as the loader lists them) */
+@@ -316,6 +353,9 @@ int hle_vk_init(void)
+             }
+         }
+         v->phys = all[best];
++#ifdef XBASED_PS5
++        v->phys = g_hle_vk_host.gpu;    /* (the host's, whatever the list) */
++#endif
+     }
+     vkGetPhysicalDeviceProperties(v->phys, &v->props);
+     vkGetPhysicalDeviceMemoryProperties(v->phys, &v->mem);
+@@ -375,7 +415,7 @@ int hle_vk_init(void)
+         hle_log("xbased-hle-back", "vk: \"%s\" is a Vulkan 1.0 device", v->props.deviceName);
+         snprintf(g_hle_unavailable, sizeof(g_hle_unavailable), "%s lacks vulkan1.1",
+                  v->props.deviceName);
+-        vkDestroyInstance(v->inst, NULL);
++        hle_vk_drop_instance(v->inst);
+         v->inst = VK_NULL_HANDLE;
+         return -2;
+     }
+@@ -599,7 +639,11 @@ int hle_vk_init(void)
+     c->cache_control = v13 ? q13.pipelineCreationCacheControl
+                            : e_pcc && q_pcc.pipelineCreationCacheControl;
+     c->occl_precise = q.features.occlusionQueryPrecise;
++#ifdef XBASED_PS5
++    c->swapchain = false;   /* no window of its own: the host's swapchain (its extensions, below) */
++#else
+     c->swapchain = nix && has_ext(ext, ne, VK_KHR_SWAPCHAIN_EXTENSION_NAME);
++#endif
+ #ifdef __linux__
+     c->present_wait = c->swapchain && e_pw && q_pid.presentId && q_pw.presentWait && !getenv("XBASED_HLE_NO_PRESENT_WAIT");
+ #endif
+@@ -628,7 +672,7 @@ int hle_vk_init(void)
+                 v->props.deviceName, c->missing);
+         snprintf(g_hle_unavailable, sizeof(g_hle_unavailable), "%s lacks %s", v->props.deviceName,
+                  c->missing);
+-        vkDestroyInstance(v->inst, NULL);
++        hle_vk_drop_instance(v->inst);
+         v->inst = VK_NULL_HANDLE;
+         return -2;
+     }
+@@ -755,7 +799,7 @@ int hle_vk_init(void)
+     }
+ #endif
+ 
+-    const char *exts[32];
++    const char *exts[48];
+     uint32_t nx = 0;
+     if (!v13) {
+         if (!v12) {                     /* core in 1.2 */
+@@ -806,6 +850,18 @@ int hle_vk_init(void)
+     if (c->swapchain) {
+         exts[nx++] = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
+     }
++#ifdef XBASED_PS5
++    /* what the host needs of the device too (its screen's swapchain), once */
++    for (unsigned i = 0; i < g_hle_vk_host.extension_count && nx < 48; i++) {
++        bool have = false;
++        for (uint32_t j = 0; j < nx && !have; j++) {
++            have = !strcmp(exts[j], g_hle_vk_host.extensions[i]);
++        }
++        if (!have && has_ext(ext, ne, g_hle_vk_host.extensions[i])) {
++            exts[nx++] = g_hle_vk_host.extensions[i];
++        }
++    }
++#endif
+ #ifdef __linux__
+     if (c->present_wait) {
+         exts[nx++] = VK_KHR_PRESENT_ID_EXTENSION_NAME;
+@@ -829,7 +885,7 @@ int hle_vk_init(void)
+     VkResult r = vkCreateDevice(v->phys, &dci, NULL, &v->dev);
+     if (r != VK_SUCCESS) {
+         hle_log("xbased-hle-back", "vk: vkCreateDevice failed (%d)", r);
+-        vkDestroyInstance(v->inst, NULL);
++        hle_vk_drop_instance(v->inst);
+         v->inst = VK_NULL_HANDLE;
+         v->dev = VK_NULL_HANDLE;
+         return -1;
+diff --git a/hw/xbox/hle/vk/vkdev.h b/hw/xbox/hle/vk/vkdev.h
+index 347dbad..2e883ad 100644
+--- a/hw/xbox/hle/vk/vkdev.h
++++ b/hw/xbox/hle/vk/vkdev.h
+@@ -148,6 +148,21 @@ extern HleVk g_hvk;
+  * Vulkan 1.1 is the floor's version: 1.2's and 1.3's parts come from their
+  * extensions (timeline semaphores required) or vk/compat.c. */
+ int hle_vk_init(void);
++#ifdef XBASED_PS5
++/* ChihiroStation (the PS5): no instance of its own, but the host's, its GPU, the
++ * device extensions the host needs of the device, and the host's queue lock
++ * (libretro's lock_queue: the host submits from its own thread) */
++typedef struct HleVkHost {
++    VkInstance instance;
++    VkPhysicalDevice gpu;
++    const char *const *extensions;
++    unsigned extension_count;
++    void (*lock_queue)(void *user);
++    void (*unlock_queue)(void *user);
++    void *user;
++} HleVkHost;
++extern HleVkHost g_hle_vk_host;
++#endif
+ /* The back end is up (hle_back_start done): other threads may use g_hvk. */
+ bool hle_vk_ready(void);
+ 
+diff --git a/native/arcade/pic.c b/native/arcade/pic.c
+index deabd3e..9993981 100644
+--- a/native/arcade/pic.c
++++ b/native/arcade/pic.c
+@@ -233,9 +233,24 @@ static bool try_dir(const char *dir, NcGdrom *g, NcArcKey *out, int *seen)
+     return found;
+ }
+ 
++#ifdef XBASED_PS5
++/* ChihiroStation: the set's own MAME zip, tried first (its CHD may be in a
++ * chds folder of its own, away from the zips) */
++char g_nc_arc_key_zip[1024];
++#endif
++
+ int nc_arc_key(const char *path, NcGdrom *g, NcArcKey *out)
+ {
+     memset(out, 0, sizeof(*out));
++#ifdef XBASED_PS5
++    if (g_nc_arc_key_zip[0]) {
++        int seen0 = 0;
++        if (try_zip(g_nc_arc_key_zip, g, out, &seen0)) {
++            snprintf(out->from, sizeof(out->from), "%s", g_nc_arc_key_zip);
++            return NC_ARC_KEY_OK;
++        }
++    }
++#endif
+     char dir[1100];
+     snprintf(dir, sizeof(dir), "%s", path);
+     int seen = 0;
 diff --git a/native/compat/linux/include/nc_winapi.h b/native/compat/linux/include/nc_winapi.h
 index d7d3015..b6f9b94 100644
 --- a/native/compat/linux/include/nc_winapi.h
@@ -159,6 +404,23 @@ index 693f9dd..7776384 100644
      /* a savestate: the thread it was running, or the scheduler first */
      const NcCpuContext *start = g_loaded ? nc_kstate_start_context(&c->kernel) : &g_boot->ctx;
      nc_cpu_run(c->cpu, start ? start : &g_boot->ctx);
+diff --git a/native/core/fold_image.c b/native/core/fold_image.c
+index b1998f4..9389aea 100644
+--- a/native/core/fold_image.c
++++ b/native/core/fold_image.c
+@@ -402,7 +402,12 @@ static bool fd_path(int fd, char *out, size_t cap)
+     snprintf(link, sizeof(link), "/proc/self/fd/%d", fd);
+     const ssize_t n = readlink(link, out, cap - 1);
+     if (n <= 0) {
++#ifdef XBASED_PS5
++        /* the PS5 has no /proc: the files ChihiroStation named (cores/xbased/compat) */
++        return xbased_ps5_fd_path(fd, out, cap);
++#else
+         return false;
++#endif
+     }
+     out[n] = 0;
+ #endif
 diff --git a/native/core/vm.c b/native/core/vm.c
 index 24bada4..3542b52 100644
 --- a/native/core/vm.c

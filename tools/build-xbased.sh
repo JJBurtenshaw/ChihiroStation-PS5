@@ -93,6 +93,7 @@ mapfile -t sources < <(
     echo "$deps/volk/volk.c"
     echo "$deps/spirv_reflect/spirv_reflect.c"
     echo "$deps/libchdr/unity.c"
+    echo "$deps/libchdr/src/libchdr_codec_avhuff.c"
     for f in GenericCodeGen/CodeGen.cpp GenericCodeGen/Link.cpp ResourceLimits/ResourceLimits.cpp \
         ResourceLimits/resource_limits_c.cpp CInterface/glslang_c_interface.cpp OSDependent/Unix/ossource.cpp; do
         echo "$gl/glslang/$f"

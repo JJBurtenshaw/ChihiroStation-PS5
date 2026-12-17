@@ -110,5 +110,16 @@ int xbased_ps5_calibrate(void);
 /* the FPU's FXSAVE image (Linux's fpregs pointer) */
 #define XBASED_UC_FPREGS(uc) (xbased_ps5_fx >= 0 ? (void *)((char *)(void *)(uc) + xbased_ps5_fx) : (void *)0)
 
+/* A file's path from an open descriptor of it (Linux reads /proc/self/fd): the files named to
+ * xbased_ps5_name_file, matched by device and inode (xbased_ps5_files.c) */
+#ifdef __cplusplus
+extern "C" {
+#endif
+void xbased_ps5_name_file(const char *path);
+int xbased_ps5_fd_path(int fd, char *out, size_t cap);
+#ifdef __cplusplus
+}
+#endif
+
 #endif
 #endif
