@@ -733,6 +733,32 @@ bool arcade_art_resolve(char *url, size_t size)
     char *body = NULL;
     size_t length = 0;
     const int status = net_request(url, NULL, NULL, NULL, &body, &length);
+    /* still gzipped (no Content-Encoding said so): unpacked here; the gzip header (RFC 1952) skipped, then deflate */
+    if (body && length > 18 && (uint8_t)body[0] == 0x1f && (uint8_t)body[1] == 0x8b && body[2] == 8)
+    {
+        const uint8_t flags = (uint8_t)body[3];
+        size_t at = 10;
+        if (flags & 4 && at + 2 <= length) /* FEXTRA */
+            at += 2 + ((uint8_t)body[at] | (size_t)(uint8_t)body[at + 1] << 8);
+        for (int f = 8; f <= 16; f <<= 1) /* FNAME, FCOMMENT: NUL-terminated */
+            if (flags & f)
+                while (at < length && body[at++])
+                    ;
+        if (flags & 2) /* FHCRC */
+            at += 2;
+        size_t out_len = 0;
+        void *out = at < length ? tinfl_decompress_mem_to_heap(body + at, length - at, &out_len, 0) : NULL;
+        char *text = out ? malloc(out_len + 1) : NULL;
+        if (text)
+        {
+            memcpy(text, out, out_len);
+            text[out_len] = '\0';
+            free(body);
+            body = text;
+            length = out_len;
+        }
+        mz_free(out);
+    }
     bool ok = false;
     const char *p = status == 200 && body ? strstr(body, key) : NULL;
     if (p)
