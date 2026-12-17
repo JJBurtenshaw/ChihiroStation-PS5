@@ -1,0 +1,515 @@
+diff --git a/hw/xbox/hle/vk/back.c b/hw/xbox/hle/vk/back.c
+index ab6b098..25bcad2 100644
+--- a/hw/xbox/hle/vk/back.c
++++ b/hw/xbox/hle/vk/back.c
+@@ -2764,6 +2764,7 @@ __attribute__((target("mwaitx"))) static void wait_mwaitx(const volatile uint32_
+     }
+ }
+ 
++#ifndef XBASED_PS5 /* the PS5's Zen 2 has MWAITX, not WAITPKG (and its SDK's headers no _umonitor) */
+ __attribute__((target("waitpkg"))) static void wait_umwait(const volatile uint32_t *p, uint32_t seen)
+ {
+     _umonitor((void *)p);
+@@ -2771,6 +2772,7 @@ __attribute__((target("waitpkg"))) static void wait_umwait(const volatile uint32
+         _umwait(0, __rdtsc() + 20000 * 3);      /* C0.2 */
+     }
+ }
++#endif
+ 
+ static void x86_wait_line(const volatile uint32_t *p, uint32_t seen)
+ {
+@@ -2788,8 +2790,10 @@ static void x86_wait_line(const volatile uint32_t *p, uint32_t seen)
+     }
+     if (kind == 1) {
+         wait_mwaitx(p, seen);
++#ifndef XBASED_PS5
+     } else if (kind == 2) {
+         wait_umwait(p, seen);
++#endif
+     } else {
+         for (int i = 0; i < 64 && *p == seen; i++) {
+             _mm_pause();
+diff --git a/hw/xbox/hle/vk/swapchain.c b/hw/xbox/hle/vk/swapchain.c
+index 2c3e51a..ca5da7f 100644
+--- a/hw/xbox/hle/vk/swapchain.c
++++ b/hw/xbox/hle/vk/swapchain.c
+@@ -58,7 +58,7 @@
+ #include "hw/xbox/hle/vk/share.h"
+ #include <psapi.h>
+ #endif
+-#ifndef _WIN32
++#if !defined(_WIN32) && !defined(XBASED_PS5)
+ #include <SDL3/SDL_vulkan.h>
+ #endif
+ #ifdef __linux__
+@@ -2596,7 +2596,11 @@ bool hle_present_begin(HleWindow *win, uint32_t *w, uint32_t *h)
+     if (win != g_ps.win && (!win || hle_now_ns() - g_ps.lost_ns > 250000000ll)) {
+         drop_window();
+         if (win) {
+-#ifndef _WIN32
++#if defined(XBASED_PS5)
++            /* ChihiroStation: no window here; the host shows the display's
++             * frames itself (cores/xbased/xbased_libretro.cpp) */
++            if (true) {
++#elif !defined(_WIN32)
+             if (!SDL_Vulkan_CreateSurface((SDL_Window *)win->sdl_window, g_hvk.inst, NULL, &g_ps.surf)) {
+ #else
+             VkWin32SurfaceCreateInfoKHR sci = { .sType = VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR,
+diff --git a/hw/xbox/hle/vk/vkdev.c b/hw/xbox/hle/vk/vkdev.c
+index 63c9454..bbddea5 100644
+--- a/hw/xbox/hle/vk/vkdev.c
++++ b/hw/xbox/hle/vk/vkdev.c
+@@ -1,7 +1,7 @@
+ /*
+  * xbased HLE GPU — Vulkan instance/device, floor + plus capability tiers.
+  */
+-#ifndef _WIN32
++#if !defined(_WIN32) && !defined(XBASED_PS5)
+ #include <SDL3/SDL_vulkan.h>
+ #endif
+ #include "hw/xbox/hle/base.h"
+@@ -77,8 +77,19 @@ bool hle_vk_check(VkResult r, const char *what)
+     return false;
+ }
+ 
++#ifdef XBASED_PS5
++/* ChihiroStation: the host's Vulkan (libretro's) and its queue, which the
++ * host submits to from its own thread: its lock taken around every submit */
++HleVkHost g_hle_vk_host;
++#endif
++
+ void hle_vk_queue_lock(void)
+ {
++#ifdef XBASED_PS5
++    if (g_hle_vk_host.lock_queue) {
++        g_hle_vk_host.lock_queue(g_hle_vk_host.user);
++    }
++#endif
+     if (pthread_mutex_trylock(&g_queue_lock.m) == 0) {
+         return;
+     }
+@@ -90,6 +101,11 @@ void hle_vk_queue_lock(void)
+ void hle_vk_queue_unlock(void)
+ {
+     hle_mutex_unlock(&g_queue_lock);
++#ifdef XBASED_PS5
++    if (g_hle_vk_host.unlock_queue) {
++        g_hle_vk_host.unlock_queue(g_hle_vk_host.user);
++    }
++#endif
+ }
+ 
+ int64_t hle_vk_queue_wait_ns(void)
+@@ -108,6 +124,16 @@ void hle_vk_set_ready(void)
+     hle_atomic_set(&g_ready, true);
+ }
+ 
++/* the instance gone with a failed start: the host's stays (XBASED_PS5) */
++static void hle_vk_drop_instance(VkInstance inst)
++{
++#ifdef XBASED_PS5
++    (void)inst;
++#else
++    vkDestroyInstance(inst, NULL);
++#endif
++}
++
+ static bool has_ext(const VkExtensionProperties *e, uint32_t n, const char *name)
+ {
+     for (uint32_t i = 0; i < n; i++) {
+@@ -249,6 +275,16 @@ int hle_vk_init(void)
+         .pApplicationName = "xbased-hle",
+         .apiVersion = force11 ? VK_API_VERSION_1_1 : VK_API_VERSION_1_3,
+     };
++#ifdef XBASED_PS5
++    /* the host's instance and GPU (the libretro core's negotiation) */
++    if (!g_hle_vk_host.instance || !g_hle_vk_host.gpu) {
++        hle_log("xbased-hle-back", "vk: no instance from the host");
++        snprintf(g_hle_unavailable, sizeof(g_hle_unavailable), "%s", k_no_vulkan);
++        return -1;
++    }
++    (void)app;
++    v->inst = g_hle_vk_host.instance;
++#else
+     /* the window's surface (vk/swapchain.c): where the loader has it */
+     uint32_t nie = 0;
+     vkEnumerateInstanceExtensionProperties(NULL, &nie, NULL);
+@@ -285,6 +321,7 @@ int hle_vk_init(void)
+         snprintf(g_hle_unavailable, sizeof(g_hle_unavailable), "%s", k_no_vulkan);
+         return -1;
+     }
++#endif
+     volkLoadInstanceOnly(v->inst);
+     /* a PC may have several: a discrete GPU first, then an integrated one
+      * (XBASED_GPU=N picks the Nth as the loader lists them) */
+@@ -316,6 +353,9 @@ int hle_vk_init(void)
+             }
+         }
+         v->phys = all[best];
++#ifdef XBASED_PS5
++        v->phys = g_hle_vk_host.gpu;    /* (the host's, whatever the list) */
++#endif
+     }
+     vkGetPhysicalDeviceProperties(v->phys, &v->props);
+     vkGetPhysicalDeviceMemoryProperties(v->phys, &v->mem);
+@@ -375,7 +415,7 @@ int hle_vk_init(void)
+         hle_log("xbased-hle-back", "vk: \"%s\" is a Vulkan 1.0 device", v->props.deviceName);
+         snprintf(g_hle_unavailable, sizeof(g_hle_unavailable), "%s lacks vulkan1.1",
+                  v->props.deviceName);
+-        vkDestroyInstance(v->inst, NULL);
++        hle_vk_drop_instance(v->inst);
+         v->inst = VK_NULL_HANDLE;
+         return -2;
+     }
+@@ -599,7 +639,11 @@ int hle_vk_init(void)
+     c->cache_control = v13 ? q13.pipelineCreationCacheControl
+                            : e_pcc && q_pcc.pipelineCreationCacheControl;
+     c->occl_precise = q.features.occlusionQueryPrecise;
++#ifdef XBASED_PS5
++    c->swapchain = false;   /* no window of its own: the host's swapchain (its extensions, below) */
++#else
+     c->swapchain = nix && has_ext(ext, ne, VK_KHR_SWAPCHAIN_EXTENSION_NAME);
++#endif
+ #ifdef __linux__
+     c->present_wait = c->swapchain && e_pw && q_pid.presentId && q_pw.presentWait && !getenv("XBASED_HLE_NO_PRESENT_WAIT");
+ #endif
+@@ -628,7 +672,7 @@ int hle_vk_init(void)
+                 v->props.deviceName, c->missing);
+         snprintf(g_hle_unavailable, sizeof(g_hle_unavailable), "%s lacks %s", v->props.deviceName,
+                  c->missing);
+-        vkDestroyInstance(v->inst, NULL);
++        hle_vk_drop_instance(v->inst);
+         v->inst = VK_NULL_HANDLE;
+         return -2;
+     }
+@@ -755,7 +799,7 @@ int hle_vk_init(void)
+     }
+ #endif
+ 
+-    const char *exts[32];
++    const char *exts[48];
+     uint32_t nx = 0;
+     if (!v13) {
+         if (!v12) {                     /* core in 1.2 */
+@@ -806,6 +850,18 @@ int hle_vk_init(void)
+     if (c->swapchain) {
+         exts[nx++] = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
+     }
++#ifdef XBASED_PS5
++    /* what the host needs of the device too (its screen's swapchain), once */
++    for (unsigned i = 0; i < g_hle_vk_host.extension_count && nx < 48; i++) {
++        bool have = false;
++        for (uint32_t j = 0; j < nx && !have; j++) {
++            have = !strcmp(exts[j], g_hle_vk_host.extensions[i]);
++        }
++        if (!have && has_ext(ext, ne, g_hle_vk_host.extensions[i])) {
++            exts[nx++] = g_hle_vk_host.extensions[i];
++        }
++    }
++#endif
+ #ifdef __linux__
+     if (c->present_wait) {
+         exts[nx++] = VK_KHR_PRESENT_ID_EXTENSION_NAME;
+@@ -829,7 +885,7 @@ int hle_vk_init(void)
+     VkResult r = vkCreateDevice(v->phys, &dci, NULL, &v->dev);
+     if (r != VK_SUCCESS) {
+         hle_log("xbased-hle-back", "vk: vkCreateDevice failed (%d)", r);
+-        vkDestroyInstance(v->inst, NULL);
++        hle_vk_drop_instance(v->inst);
+         v->inst = VK_NULL_HANDLE;
+         v->dev = VK_NULL_HANDLE;
+         return -1;
+diff --git a/hw/xbox/hle/vk/vkdev.h b/hw/xbox/hle/vk/vkdev.h
+index 347dbad..2e883ad 100644
+--- a/hw/xbox/hle/vk/vkdev.h
++++ b/hw/xbox/hle/vk/vkdev.h
+@@ -148,6 +148,21 @@ extern HleVk g_hvk;
+  * Vulkan 1.1 is the floor's version: 1.2's and 1.3's parts come from their
+  * extensions (timeline semaphores required) or vk/compat.c. */
+ int hle_vk_init(void);
++#ifdef XBASED_PS5
++/* ChihiroStation (the PS5): no instance of its own, but the host's, its GPU, the
++ * device extensions the host needs of the device, and the host's queue lock
++ * (libretro's lock_queue: the host submits from its own thread) */
++typedef struct HleVkHost {
++    VkInstance instance;
++    VkPhysicalDevice gpu;
++    const char *const *extensions;
++    unsigned extension_count;
++    void (*lock_queue)(void *user);
++    void (*unlock_queue)(void *user);
++    void *user;
++} HleVkHost;
++extern HleVkHost g_hle_vk_host;
++#endif
+ /* The back end is up (hle_back_start done): other threads may use g_hvk. */
+ bool hle_vk_ready(void);
+ 
+diff --git a/native/arcade/pic.c b/native/arcade/pic.c
+index deabd3e..9993981 100644
+--- a/native/arcade/pic.c
++++ b/native/arcade/pic.c
+@@ -233,9 +233,24 @@ static bool try_dir(const char *dir, NcGdrom *g, NcArcKey *out, int *seen)
+     return found;
+ }
+ 
++#ifdef XBASED_PS5
++/* ChihiroStation: the set's own MAME zip, tried first (its CHD may be in a
++ * chds folder of its own, away from the zips) */
++char g_nc_arc_key_zip[1024];
++#endif
++
+ int nc_arc_key(const char *path, NcGdrom *g, NcArcKey *out)
+ {
+     memset(out, 0, sizeof(*out));
++#ifdef XBASED_PS5
++    if (g_nc_arc_key_zip[0]) {
++        int seen0 = 0;
++        if (try_zip(g_nc_arc_key_zip, g, out, &seen0)) {
++            snprintf(out->from, sizeof(out->from), "%s", g_nc_arc_key_zip);
++            return NC_ARC_KEY_OK;
++        }
++    }
++#endif
+     char dir[1100];
+     snprintf(dir, sizeof(dir), "%s", path);
+     int seen = 0;
+diff --git a/native/compat/linux/include/nc_winapi.h b/native/compat/linux/include/nc_winapi.h
+index d7d3015..b6f9b94 100644
+--- a/native/compat/linux/include/nc_winapi.h
++++ b/native/compat/linux/include/nc_winapi.h
+@@ -139,7 +139,11 @@ typedef struct MEMORY_BASIC_INFORMATION {
+ static inline SIZE_T VirtualQuery(LPCVOID addr, MEMORY_BASIC_INFORMATION *mbi, SIZE_T len)
+ {
+     (void)len;
++#ifdef XBASED_PS5
++    char v; /* FreeBSD's mincore */
++#else
+     unsigned char v;
++#endif
+     void *page = (void *)((uintptr_t)addr & ~(uintptr_t)0xFFF);
+     mbi->BaseAddress = page;
+     mbi->RegionSize = 0x1000;
+@@ -195,7 +199,11 @@ static inline LONG64 InterlockedIncrement64(volatile LONG64 *v)
+ 
+ static inline DWORD GetCurrentThreadId(void)
+ {
++#ifdef XBASED_PS5
++    return (DWORD)gettid();
++#else
+     return (DWORD)syscall(SYS_gettid);
++#endif
+ }
+ 
+ static inline void Sleep(DWORD ms)
+diff --git a/native/compat/linux/seh.c b/native/compat/linux/seh.c
+index 63f8a7b..f0d543b 100644
+--- a/native/compat/linux/seh.c
++++ b/native/compat/linux/seh.c
+@@ -18,6 +18,12 @@
+ #include <stdlib.h>
+ #include <ucontext.h>
+ 
++/* the context's registers and FXSAVE image (the PS5 finds its own: cores/xbased/compat in ChihiroStation) */
++#ifndef XBASED_UC_GREGS
++#define XBASED_UC_GREGS(uc) ((uc)->uc_mcontext.gregs)
++#define XBASED_UC_FPREGS(uc) ((uc)->uc_mcontext.fpregs)
++#endif
++
+ #define MAX_HANDLERS 8
+ 
+ static PVECTORED_EXCEPTION_HANDLER g_h[MAX_HANDLERS];
+@@ -28,7 +34,7 @@ static int g_installed;
+ 
+ static void to_context(const ucontext_t *uc, CONTEXT *c)
+ {
+-    const greg_t *g = uc->uc_mcontext.gregs;
++    const greg_t *g = XBASED_UC_GREGS(uc);
+     c->Rax = (DWORD64)g[REG_RAX];
+     c->Rcx = (DWORD64)g[REG_RCX];
+     c->Rdx = (DWORD64)g[REG_RDX];
+@@ -47,8 +53,8 @@ static void to_context(const ucontext_t *uc, CONTEXT *c)
+     c->R15 = (DWORD64)g[REG_R15];
+     c->Rip = (DWORD64)g[REG_RIP];
+     c->EFlags = (DWORD)g[REG_EFL];
+-    if (uc->uc_mcontext.fpregs) {
+-        memcpy(&c->FltSave, uc->uc_mcontext.fpregs, 512);
++    if (XBASED_UC_FPREGS(uc)) {
++        memcpy(&c->FltSave, XBASED_UC_FPREGS(uc), 512);
+     } else {
+         memset(&c->FltSave, 0, 512);
+     }
+@@ -56,7 +62,7 @@ static void to_context(const ucontext_t *uc, CONTEXT *c)
+ 
+ static void from_context(const CONTEXT *c, ucontext_t *uc)
+ {
+-    greg_t *g = uc->uc_mcontext.gregs;
++    greg_t *g = XBASED_UC_GREGS(uc);
+     g[REG_RAX] = (greg_t)c->Rax;
+     g[REG_RCX] = (greg_t)c->Rcx;
+     g[REG_RDX] = (greg_t)c->Rdx;
+@@ -75,10 +81,10 @@ static void from_context(const CONTEXT *c, ucontext_t *uc)
+     g[REG_R15] = (greg_t)c->R15;
+     g[REG_RIP] = (greg_t)c->Rip;
+     g[REG_EFL] = (greg_t)c->EFlags;
+-    if (uc->uc_mcontext.fpregs) {
++    if (XBASED_UC_FPREGS(uc)) {
+         /* the FXSAVE image's first 512 bytes; the kernel's XSAVE extension
+          * behind them (the upper YMM halves) is left as it was */
+-        memcpy(uc->uc_mcontext.fpregs, &c->FltSave, 512);
++        memcpy(XBASED_UC_FPREGS(uc), &c->FltSave, 512);
+     }
+ }
+ 
+@@ -109,7 +115,7 @@ static void on_signal(int sig, siginfo_t *si, void *ucp)
+     er.ExceptionAddress = (PVOID)c.Rip;
+     er.NumberParameters = 2;
+     /* page fault error code bit 1: a write */
+-    er.ExceptionInformation[0] = (uc->uc_mcontext.gregs[REG_ERR] & 2) ? 1 : 0;
++    er.ExceptionInformation[0] = (XBASED_UC_GREGS(uc)[REG_ERR] & 2) ? 1 : 0;
+     er.ExceptionInformation[1] = (ULONG_PTR)si->si_addr;
+     EXCEPTION_POINTERS ep = {&er, &c};
+     for (int i = 0; i < g_n; i++) {
+@@ -134,6 +140,9 @@ PVOID AddVectoredExceptionHandler(ULONG first, PVECTORED_EXCEPTION_HANDLER h)
+         g_n++;
+     }
+     if (!g_installed) {
++#ifdef XBASED_PS5
++        xbased_ps5_calibrate(); /* where the PS5's context keeps the registers, before any fault needs them */
++#endif
+         struct sigaction sa;
+         memset(&sa, 0, sizeof(sa));
+         sa.sa_sigaction = on_signal;
+diff --git a/native/core/core.c b/native/core/core.c
+index 693f9dd..7776384 100644
+--- a/native/core/core.c
++++ b/native/core/core.c
+@@ -18,7 +18,9 @@ void (*nc_crash_hook)(void);
+ #include <string.h>
+ #include <stdlib.h>
+ #include <strings.h>
++#ifndef XBASED_PS5
+ #include <sys/prctl.h>
++#endif
+ #include <unistd.h>
+ 
+ #define MAIN_STACK_SIZE (256u * 1024u)
+@@ -428,7 +430,9 @@ void nc_core_run(NcCore *c)
+     /* The guest thread's short host waits (a Sleep(0) poll that went on, the
+      * idle CPU) end when they should: Linux lets a normal thread's timed
+      * wait run 50 us late by default. */
++#ifndef XBASED_PS5
+     prctl(PR_SET_TIMERSLACK, 1000UL, 0, 0, 0);
++#endif
+     /* a savestate: the thread it was running, or the scheduler first */
+     const NcCpuContext *start = g_loaded ? nc_kstate_start_context(&c->kernel) : &g_boot->ctx;
+     nc_cpu_run(c->cpu, start ? start : &g_boot->ctx);
+diff --git a/native/core/fold_image.c b/native/core/fold_image.c
+index b1998f4..9389aea 100644
+--- a/native/core/fold_image.c
++++ b/native/core/fold_image.c
+@@ -402,7 +402,12 @@ static bool fd_path(int fd, char *out, size_t cap)
+     snprintf(link, sizeof(link), "/proc/self/fd/%d", fd);
+     const ssize_t n = readlink(link, out, cap - 1);
+     if (n <= 0) {
++#ifdef XBASED_PS5
++        /* the PS5 has no /proc: the files ChihiroStation named (cores/xbased/compat) */
++        return xbased_ps5_fd_path(fd, out, cap);
++#else
+         return false;
++#endif
+     }
+     out[n] = 0;
+ #endif
+diff --git a/native/core/vm.c b/native/core/vm.c
+index 24bada4..3542b52 100644
+--- a/native/core/vm.c
++++ b/native/core/vm.c
+@@ -47,9 +47,18 @@ bool nc_vmos_map(NcVm *vm, uint32_t va, uint32_t pa, uint32_t len);
+ bool nc_vmos_unmap(NcVm *vm, uint32_t va, uint32_t len);
+ void nc_vmos_protect(NcVm *vm, uint32_t va, uint32_t len, int prot);
+ #else
++#ifdef XBASED_PS5
++#include <fcntl.h>
++#endif
+ static int memfd(const char *name)
+ {
++#ifdef XBASED_PS5
++    /* the PS5 (FreeBSD 11): an anonymous shared memory object */
++    (void)name;
++    return shm_open(SHM_ANON, O_RDWR | O_CLOEXEC, 0600);
++#else
+     return (int)syscall(__NR_memfd_create, name, MFD_CLOEXEC);
++#endif
+ }
+ #endif
+ 
+diff --git a/native/dev/nv2a.c b/native/dev/nv2a.c
+index 14d3331..d7e00bf 100644
+--- a/native/dev/nv2a.c
++++ b/native/dev/nv2a.c
+@@ -42,6 +42,9 @@
+ #include <time.h>
+ #ifdef _WIN32
+ #include <windows.h>
++#elif defined(XBASED_PS5)
++#include <sys/types.h>
++#include <sys/umtx.h>
+ #else
+ #include <linux/futex.h>
+ #include <sys/syscall.h>
+@@ -1325,7 +1328,20 @@ static void spin_until(uint64_t until)
+  * later each frame: at 370 fps Conker's vCPU idled waiting for it. */
+ static volatile uint32_t g_flip_waits;
+ 
+-#ifndef _WIN32
++#if defined(XBASED_PS5)
++/* the PS5 (FreeBSD): WaitOnAddress / WakeByAddressAll as umtx waits */
++static void WakeByAddressAll(void *p)
++{
++    _umtx_op(p, UMTX_OP_WAKE_PRIVATE, 0x7FFFFFFF, NULL, NULL);
++}
++
++static void WaitOnAddress(volatile void *p, void *expected, size_t n, unsigned ms)
++{
++    (void)n;
++    struct timespec ts = {(time_t)(ms / 1000), (long)(ms % 1000) * 1000000};
++    _umtx_op((void *)p, UMTX_OP_WAIT_UINT_PRIVATE, *(uint32_t *)expected, (void *)sizeof ts, &ts);
++}
++#elif !defined(_WIN32)
+ /* Linux: WaitOnAddress / WakeByAddressAll as futexes */
+ static void WakeByAddressAll(void *p)
+ {
+diff --git a/native/hle/glue.c b/native/hle/glue.c
+index c1c5f52..c0596f2 100644
+--- a/native/hle/glue.c
++++ b/native/hle/glue.c
+@@ -227,9 +227,12 @@ static void smp_setup(void)
+     nc_log("xbased-native-hle", "pc sampler: the vCPU thread suspended per sample, core at %p", info.dli_fbase);
+ }
+ #else
++#ifndef XBASED_UC_GREGS
++#define XBASED_UC_GREGS(uc) ((uc)->uc_mcontext.gregs)
++#endif
+ static void smp_signal(int sig, siginfo_t *si, void *uc)
+ {
+-    const uintptr_t pc = (uintptr_t)((ucontext_t *)uc)->uc_mcontext.gregs[REG_RIP];
++    const uintptr_t pc = (uintptr_t)XBASED_UC_GREGS((ucontext_t *)uc)[REG_RIP];
+     uint32_t eip;
+     uint32_t v;
+     if (g_nc_idle_waiting) {
+diff --git a/native/state/def.h b/native/state/def.h
+index 2752210..e38957a 100644
+--- a/native/state/def.h
++++ b/native/state/def.h
+@@ -35,8 +35,8 @@
+  * sizes from the assembly instead) */
+ #ifdef NC_STATE_PROBE
+ #define NC_REC(T, size) const unsigned long nc_probe_size_##T = sizeof(T);
+-#elif defined(_WIN32)
+-/* Windows' host types (its pthread mutexes, NC_SKIP members) have other
++#elif defined(_WIN32) || defined(XBASED_PS5)
++/* Windows' and the PS5's (FreeBSD's) host types (its pthread mutexes, NC_SKIP members) have other
+  * sizes: the sizes are Linux's; the members are still checked below. */
+ #define NC_REC(T, size)
+ #else

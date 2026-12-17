@@ -66,7 +66,10 @@ at two addresses, protects a block and takes the fault, as `lindbergh-probe` did
 ## The steps
 
 1. **The probe** (above): shared memory at two addresses, 16 KiB protection faults, the signal context's registers, the
-   4 GiB reservation, and executable memory for the JIT (`ps5_exec`, as Flycast's and Odin's use).
+   4 GiB reservation, and executable memory for the JIT. `cores/xbased/probe/xbased_probe.c`, built by
+   `tools/build-xbased-probe.sh` into `dist/xbased-probe.elf`: send it to the ELF loader (`nc -q 1 <PS5 IP> 9021 <
+   dist/xbased-probe.elf`); its report comes back over the connection and stays in
+   `/data/ChihiroStation/xbased-probe.log`. On a PC (Linux) it passes all 16 of its checks.
 2. **xbased's core as one archive** (`tools/build-xbased.sh`, as `tools/build-odin.sh`): `native/` without `app/`, and
    `hw/xbox/hle/`, compiled with the PS5's clang, with `compat/ps5`, its globals kept to itself (`ld.lld -r`, only the
    libretro functions exported). Its dependencies: Zydis, xxHash, volk, glslang, SPIRV-Reflect, libchdr. Not libslirp
