@@ -125,6 +125,30 @@ void embedded_screens_set(bool both)
     embedded_menu->screens_set(both, embedded_menu->user);
 }
 
+/* Enable Test Menu (app_test_menu_on): the host keeps it for its game; 0 as the host said as the menu opened, else 1
+ * off or 2 on, as chosen while it is open */
+static int embedded_test_menu_now;
+
+bool app_test_menu_offered(void)
+{
+    return embedded_menu && embedded_menu->test_menu_set;
+}
+
+bool app_test_menu_on(void)
+{
+    if (!app_test_menu_offered())
+        return false;
+    return embedded_test_menu_now ? embedded_test_menu_now == 2 : embedded_menu->test_menu;
+}
+
+void app_test_menu_set(bool on)
+{
+    if (!app_test_menu_offered())
+        return;
+    embedded_test_menu_now = on ? 2 : 1;
+    embedded_menu->test_menu_set(on, embedded_menu->user);
+}
+
 const char *embedded_button_name(int index)
 {
     const char *name = embedded_menu && embedded_menu->button_name ? embedded_menu->button_name(index, embedded_menu->user)
@@ -203,6 +227,83 @@ bool embedded_host_capture(uint8_t *rgba, int w, int h)
     return true;
 }
 
+#elif defined(STATION_TEST_MENU)
+/* Enable Test Menu (app_test_menu_on), off at first and kept for each game in <user>/test-menu.ini: a line
+ * "<game's id>=1" for each game it is on for */
+static bool test_menu_on;
+static char test_menu_id[sizeof(((Game *)0)->id)];
+
+static void test_menu_file(char *out, size_t size)
+{
+    path_join(out, size, app.paths.user, "test-menu.ini");
+}
+
+/* as a game starts (app_start_game) */
+static void test_menu_load(const Game *g)
+{
+    char path[SwanStationPS5_PATH_MAX];
+    test_menu_file(path, sizeof(path));
+    str_copy(test_menu_id, sizeof(test_menu_id), g ? g->id : "");
+    test_menu_on = test_menu_id[0] && config_peek_bool_or(path, test_menu_id, false);
+    if (test_menu_on)
+        SwanStationPS5_log("test menu: on for %s (D-pad up: Test, D-pad down: Service)", test_menu_id);
+}
+
+bool app_test_menu_offered(void)
+{
+    return app.game != NULL && test_menu_id[0];
+}
+
+bool app_test_menu_on(void)
+{
+    return test_menu_on && app_test_menu_offered();
+}
+
+void app_test_menu_set(bool on)
+{
+    if (!app_test_menu_offered())
+        return;
+    test_menu_on = on;
+    /* the file again: the other games' lines as they were, this game's only when it is on */
+    char path[SwanStationPS5_PATH_MAX], temp[SwanStationPS5_PATH_MAX + 8];
+    test_menu_file(path, sizeof(path));
+    snprintf(temp, sizeof(temp), "%s.tmp", path);
+    FILE *in = fopen(path, "r"), *out = fopen(temp, "w");
+    if (!out)
+    {
+        if (in)
+            fclose(in);
+        SwanStationPS5_log("test menu: couldn't write %s", temp);
+        return;
+    }
+    const size_t n = strlen(test_menu_id);
+    char line[256];
+    while (in && fgets(line, sizeof(line), in))
+        if (!(strncmp(line, test_menu_id, n) == 0 && line[n] == '=') && line[0] != '\n')
+            fputs(line, out);
+    if (in)
+        fclose(in);
+    if (on)
+        fprintf(out, "%s=1\n", test_menu_id);
+    const bool ok = fclose(out) == 0 && rename(temp, path) == 0;
+    SwanStationPS5_log("test menu: %s for %s%s", on ? "on" : "off", test_menu_id, ok ? "" : " (not kept: the file failed)");
+}
+
+#else
+bool app_test_menu_offered(void)
+{
+    return false;
+}
+
+bool app_test_menu_on(void)
+{
+    return false;
+}
+
+void app_test_menu_set(bool on)
+{
+    (void)on;
+}
 #endif
 /* The in-game menu's Screenshot, in every app (menu_screen.c, shot_page) */
 void *tdefl_write_image_to_png_file_in_memory(const void *image, int w, int h, int num_chans, size_t *len_out);
@@ -3318,22 +3419,29 @@ static void game_help_draw(void)
         snprintf(menu, sizeof(menu), "%s %s", combo, tr("(hold)"));
     else
         str_copy(menu, sizeof(menu), combo);
-    char test[48];
-    snprintf(test, sizeof(test), "{Up} %s", tr("(hold)")); /* the core's TestButton: D-pad up held a second */
-#if defined(STATION_CHIHIRO)
-    char service[48];
-    snprintf(service, sizeof(service), "{Down} %s", tr("(hold)")); /* ChihiroStation: Service on the D-pad, not R3 */
-#endif
-    const char *lines[][2] = {{menu, tr("Game menu")},
-                              {"{Touchpad}", tr("Insert coin")},
-                              {"{Options}", tr("Start")},
-                              {test, tr("Test menu")},
-#if defined(STATION_CHIHIRO)
-                              {service, tr("Service")}};
+    const char *lines[5][2] = {{menu, tr("Game menu")}, {"{Touchpad}", tr("Insert coin")}, {"{Options}", tr("Start")}};
+    int n = 3;
+#if defined(STATION_TEST_MENU)
+    /* Enable Test Menu on for the game (the game menu): the D-pad's up is Test, its down Service; off, R3 is Service */
+    if (app_test_menu_on())
+    {
+        lines[n][0] = "{Up}", lines[n++][1] = tr("Test menu");
+        lines[n][0] = "{Down}", lines[n++][1] = tr("Service");
+    }
+    else
+        lines[n][0] = "{R3}", lines[n++][1] = tr("Service");
 #else
-                              {"{R3}", tr("Service")}};
+    static char test[48];
+    snprintf(test, sizeof(test), "{Up} %s", tr("(hold)")); /* the core's TestButton: D-pad up held a second */
+    lines[n][0] = test, lines[n++][1] = tr("Test menu");
+#if defined(STATION_CHIHIRO)
+    static char service[48];
+    snprintf(service, sizeof(service), "{Down} %s", tr("(hold)")); /* ChihiroStation: Service on the D-pad, not R3 */
+    lines[n][0] = service, lines[n++][1] = tr("Service");
+#else
+    lines[n][0] = "{R3}", lines[n++][1] = tr("Service");
 #endif
-    const int n = (int)(sizeof(lines) / sizeof(lines[0]));
+#endif
     const float shown = (now - help_start) / 1000.0f, left = (help_until - now) / 1000.0f;
     const float a = left < 0.4f ? left / 0.4f : shown < 0.25f ? shown / 0.25f : 1.0f;
     const float size = 26.0f, line = 42.0f, pad = 24.0f, gap = 28.0f;
@@ -3653,6 +3761,9 @@ void app_start_game(int index, bool resume)
     char error[480], own[SwanStationPS5_PATH_MAX];
     app_game_config_path(own, sizeof(own), g);
     app.game_has_own = config_load_game(&app.settings, &app.global, own);
+#if defined(STATION_TEST_MENU)
+    test_menu_load(g);
+#endif
     bool translated = play_prepare_patch(g);
     play_rewind_reset();
     controls_start(g, &app.settings);
@@ -3945,6 +4056,9 @@ void app_stop_game(void)
     plat_audio_clear();
     cheats_clear(&app.cheats);
     app.game = NULL;
+#if defined(STATION_TEST_MENU)
+    test_menu_load(NULL);
+#endif
     sfx_silence(false);
     app.game_has_own = false;
     app.settings = app.global;
@@ -4291,7 +4405,8 @@ static void game_screen(PadState *pads)
 #if defined(STATION_ARCADE_PADS)
         /* NaomiStation, ChihiroStation: Select is the coin, put in by a press of the touchpad alone (as it is let go,
          * below), never while it is held for a shortcut; L3 and R3 held with it are the menu's, not the cabinet's Test
-         * and Service. Test is the D-pad's up held for 2 seconds (a moment of L3, the core's Test) */
+         * and Service. Test and Service come from the D-pad: NaomiStation's with Enable Test Menu on (below),
+         * ChihiroStation's held 2 seconds */
         if (touch_of[i])
             pads[i].buttons &= ~(BIT(BTN_L3) | BIT(BTN_R3));
         pads[i].buttons &= ~BIT(BTN_L3);
@@ -4346,23 +4461,35 @@ static void game_screen(PadState *pads)
         if (0)
 #endif
         {
-            static uint64_t up_since[SwanStationPS5_MAX_PADS];
-            static bool up_fired[SwanStationPS5_MAX_PADS];
-            static int test_frames[SwanStationPS5_MAX_PADS];
-            if (!(pads[i].buttons & BIT(BTN_UP)))
-                up_since[i] = 0, up_fired[i] = false;
-            else if (!up_since[i])
-                up_since[i] = t_now;
-            else if (!up_fired[i] && t_now - up_since[i] >= 2000000)
+            /* NaomiStation: with Enable Test Menu on for the game (the game menu), a press of the D-pad's up is Test (a
+             * moment of L3, the core's Test) and a press of its down Service (a moment of R3, the core's Service);
+             * with it off the D-pad presses neither */
+            static uint32_t prev[SwanStationPS5_MAX_PADS];
+            static int test_frames[SwanStationPS5_MAX_PADS], service_frames[SwanStationPS5_MAX_PADS];
+            const uint32_t newly_b = pads[i].buttons & ~prev[i];
+            prev[i] = pads[i].buttons;
+            if (app_test_menu_on())
             {
-                up_fired[i] = true;
-                test_frames[i] = 6;
-                SwanStationPS5_log("arcade: up held 2 s on pad %d: Test", i + 1);
+                if (newly_b & BIT(BTN_UP))
+                {
+                    test_frames[i] = 6;
+                    SwanStationPS5_log("arcade: up on pad %d: Test", i + 1);
+                }
+                if (newly_b & BIT(BTN_DOWN))
+                {
+                    service_frames[i] = 6;
+                    SwanStationPS5_log("arcade: down on pad %d: Service", i + 1);
+                }
             }
             if (test_frames[i] > 0)
             {
                 pads[i].buttons |= BIT(BTN_L3);
                 --test_frames[i];
+            }
+            if (service_frames[i] > 0)
+            {
+                pads[i].buttons |= BIT(BTN_R3);
+                --service_frames[i];
             }
         }
 #else
@@ -5135,6 +5262,7 @@ int station_embedded_menu(const EmbedMenu *menu)
     }
     embedded_menu = menu;
     embedded_screens_now = 0;
+    embedded_test_menu_now = 0;
     embedded_menu_result = EMBED_MENU_RESUME;
     embedded_backdrop = menu->frame && menu->width > 0 && menu->height > 0
                             ? plat_texture_create(menu->frame, menu->width, menu->height, true)
