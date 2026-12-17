@@ -9,6 +9,9 @@
  * from then on it comes from there. One download at a time.
  */
 #include "art.h"
+#if defined(STATION_NAOMI)
+#include "arcade.h"
+#endif
 
 #include "app.h"
 #include "cheats.h"
@@ -296,7 +299,11 @@ static int fetch_main(void *unused)
         SDL_AtomicSet(&busy, 0);
         return 0;
     }
+#if defined(STATION_NAOMI)
+    NetResult r = naomi_art_resolve(fetch_url, sizeof(fetch_url)) ? net_download(fetch_url, temp) : NET_NOT_FOUND;
+#else
     NetResult r = net_download(fetch_url, temp);
+#endif
     if (r == NET_OK)
     {
         /* a git symlink of libretro-thumbnails (one picture shared by several games): its text is the picture's name,
@@ -401,7 +408,6 @@ static bool fetch_start(int s, bool verify)
 }
 
 #if defined(STATION_NAOMI)
-#include "arcade.h"
 /* the address of a game's picture of this kind in libretro-thumbnails, by its set (the file's name) */
 static bool naomi_art_of(const Game *g, int kind, char *url, size_t size)
 {

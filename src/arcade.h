@@ -34,6 +34,9 @@ bool arcade_game_info(const char *path, ArcadeGame *out);
  * file name made a URL, or else ArcadeDB's by the set's name; false for a set not on the list (src/core/naomi_games.c,
  * naomi_art.inc) */
 bool naomi_art_url(const char *set, bool snap, char *url, size_t size);
+/* the address naomi_art_url gave made a picture's: ArcadeDB's asked for its picture's (blocking: a worker thread's);
+ * false when it has none */
+bool naomi_art_resolve(char *url, size_t size);
 #endif
 
 #endif
