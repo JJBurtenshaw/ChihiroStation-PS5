@@ -2057,6 +2057,18 @@ static void draw_controller(float cx, float cy, int highlight)
     }
 }
 
+/* The button-mapping page opened alone, from the game menu (settings_open_remap): Circle goes back there */
+static bool remap_alone;
+
+void settings_open_remap(void)
+{
+    settings_opened();
+    S.remap = true;
+    S.remap_cursor = 0;
+    S.remap_y = 0;
+    remap_alone = true;
+}
+
 static void remap_page(uint32_t pressed)
 {
     int before = S.remap_cursor;
@@ -2092,6 +2104,11 @@ static void remap_page(uint32_t pressed)
         S.remap = false;
         app_save_settings();
         sfx_play(SFX_BACK);
+        if (remap_alone)
+        {
+            remap_alone = false;
+            app.screen = app.settings_return;
+        }
         return;
     }
 

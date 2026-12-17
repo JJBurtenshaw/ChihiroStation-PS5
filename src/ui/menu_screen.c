@@ -167,6 +167,10 @@ static bool item_shown_now(int i)
     if (i == MI_SAVE || i == MI_LOAD)
         return embedded_host_active() ? embedded_host_can_save() : true;
 #else
+#if defined(STATION_MENU_REMAP)
+    if (i == MI_BUTTONS) /* Settings' button mapping, from the game */
+        return app.game != NULL;
+#endif
     if (i == MI_COIN || i == MI_TEST || i == MI_BUTTONS || i == MI_SCREENS)
         return false;
     if (i == MI_SHOT) /* the game's picture for the shelf, Details or a file: every app (app_game_screenshot) */
@@ -711,6 +715,12 @@ void menu_screen(uint32_t pressed)
             M.shot_cursor = 0;
             M.shot_y = 0;
             return;
+#if defined(STATION_MENU_REMAP) && !defined(STATION_EMBEDDED)
+        case MI_BUTTONS:
+            sfx_play(SFX_SELECT);
+            app_open_remap(SCREEN_MENU);
+            return;
+#endif
 #if defined(STATION_EMBEDDED)
         case MI_BUTTONS:
             sfx_play(SFX_SELECT);
