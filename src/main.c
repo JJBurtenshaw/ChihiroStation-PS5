@@ -3269,7 +3269,7 @@ static const char *menu_combo_hint(void)
                                         : "Hold {Touchpad} + {R3} to open the game menu.";
 }
 
-#if defined(STATION_ODIN)
+#if defined(STATION_GAME_HELP)
 /* ---------------------------------------------------------------- the buttons' help as a game starts */
 
 /* Settings > Controls > Help when a game starts: a panel at the bottom left, fading in and out (Supermodel-PS5's) */
@@ -3331,19 +3331,19 @@ static void game_help_draw(void)
 }
 #endif
 
-#if defined(STATION_ODIN) || defined(STATION_NAOMI)
+#if defined(STATION_ARCADE_SETS)
 /* ---------------------------------------------------------------- a game on an NFS share: copied first */
 
 /* A game on an NFS share is copied to the console before it starts, with its parent's set, the BIOS and the shared
  * sets it takes files from (cores/odin/odin_libretro.cpp, retro_odinstation_sets_of): Odin reads its files whole as it
  * builds the board, and the shelf shows how far the copy is instead of a frozen picture (NaomiStation's too: a
- * cartridge game's sets, src/core/naomi_games.c, naomi_sets_of). The copies go in
+ * cartridge game's sets, src/core/naomi_games.c, arcade_sets_of). The copies go in
  * <cache>/nfs-game, which keeps the last game's only: starting it again copies nothing. */
 static bool copy_file(const char *from, const char *to, EmbedProgressFn progress, void *user, char *error, size_t size);
 #if defined(STATION_ODIN)
 int odin_retro_odinstation_sets_of(const char *list_path, const char *name, char *out, size_t size);
 #else
-int naomi_sets_of(const char *name, char *out, size_t size); /* src/core/naomi_games.c */
+int arcade_sets_of(const char *name, char *out, size_t size); /* src/core/naomi_games.c, chihiro_games.c */
 #endif
 
 #define NFS_COPY_SETS 12
@@ -3460,7 +3460,7 @@ static bool nfs_copy_begin(int index, bool resume, const Game *g, char *path, si
 #else
     /* NaomiStation: a cartridge game with its parent set and BIOS; a GD-ROM game loads from the share as it is (its
      * zip is small, and its disc in MAME's chds folder beside the roms is read as it plays) */
-    const int listed = naomi_sets_of(name, sets, sizeof(sets));
+    const int listed = arcade_sets_of(name, sets, sizeof(sets));
     if (listed == 0)
         return false;
     if (listed < 0)
@@ -3653,7 +3653,7 @@ void app_start_game(int index, bool resume)
     sound_low_reset = true;
     SwanStationPS5_log("start: %s (%s) from %s%s", shelf_game_title(g), g->serial, g->path,
               app.game_has_own ? " with its own settings" : "");
-#if defined(STATION_ODIN) || defined(STATION_NAOMI)
+#if defined(STATION_ARCADE_SETS)
     char load_path[SwanStationPS5_PATH_MAX];
     str_copy(load_path, sizeof(load_path), g->path);
     if (nfs_copy_begin(index, resume, g, load_path, sizeof(load_path)))
@@ -3679,7 +3679,7 @@ void app_start_game(int index, bool resume)
     app.game = g;
     app.game_index = index;
     app.global.last_game = index;
-#if defined(STATION_ODIN) || defined(STATION_NAOMI)
+#if defined(STATION_ARCADE_SETS)
     /* a version picked from its game's menu: the shelf comes back on its game */
     for (int i = 0; g->set_hidden && i < app.library.count; ++i)
         if (!app.library.games[i].set_hidden && !strcmp(app.library.games[i].set, g->set))
@@ -3722,7 +3722,7 @@ void app_start_game(int index, bool resume)
             n = strlen(hint);
             snprintf(hint + n, sizeof(hint) - n, tr("%s for the ANALOG button."), COMBOS[combo]);
         }
-#if defined(STATION_ODIN)
+#if defined(STATION_GAME_HELP)
         game_help_show(); /* the game menu's combination is in it: no notice too */
         if (app.global.menu_reminder && !app.global.game_help)
 #else
@@ -4201,7 +4201,7 @@ static void game_screen(PadState *pads)
     /* The touchpad is also the shortcuts' key, so Select waits this long to be sure no shortcut
      * follows; after it, holding the touchpad holds Select until a shortcut is used. */
     const uint64_t select_hold_us = 0, tap_us = 150000;
-#if defined(STATION_NAOMI)
+#if defined(STATION_ARCADE_PADS)
     (void)select_hold_us, (void)tap_us;
 #endif
     for (int i = 0; i < SwanStationPS5_MAX_PADS; ++i)
@@ -4215,9 +4215,9 @@ static void game_screen(PadState *pads)
         {
             /* a quick tap: Select for ~100 ms, long enough for every game to see it (a longer
              * touch has been held as Select while it lasted, below) */
-#if defined(STATION_NAOMI)
+#if defined(STATION_ARCADE_PADS)
             if (touch_since[i] && !touch_used[i] && t_now - touch_since[i] < 1000000)
-                select_frames[i] = 6; /* NaomiStation: a press of any length, let go with no shortcut used: a coin */
+                select_frames[i] = 6; /* an arcade app: a press of any length, let go with no shortcut used: a coin */
 #else
             if (touch_since[i] && !touch_used[i] && t_now - touch_since[i] <= tap_us)
                 select_frames[i] = 6;
@@ -4257,10 +4257,10 @@ static void game_screen(PadState *pads)
         if (i == 0 && touch) /* the combo buttons go to SwanStationPS5, not the game */
             pads[i].buttons &= ~(chord ? combo_keys & ~BIT(BTN_R1) : combo_keys);
         pads[i].buttons = map_buttons(pads[i].buttons & ~BIT(BTN_MENU));
-#if defined(STATION_NAOMI)
-        /* NaomiStation: Select is the coin, put in by a press of the touchpad alone (as it is let go, below), never
-         * while it is held for a shortcut; L3 and R3 held with it are the menu's, not the cabinet's Test and Service.
-         * Test is the D-pad's up held for 2 seconds (a moment of L3, Flycast's Test) */
+#if defined(STATION_ARCADE_PADS)
+        /* NaomiStation, ChihiroStation: Select is the coin, put in by a press of the touchpad alone (as it is let go,
+         * below), never while it is held for a shortcut; L3 and R3 held with it are the menu's, not the cabinet's Test
+         * and Service. Test is the D-pad's up held for 2 seconds (a moment of L3, the core's Test) */
         if (touch_of[i])
             pads[i].buttons &= ~(BIT(BTN_L3) | BIT(BTN_R3));
         pads[i].buttons &= ~BIT(BTN_L3);
@@ -4276,7 +4276,7 @@ static void game_screen(PadState *pads)
             {
                 up_fired[i] = true;
                 test_frames[i] = 6;
-                SwanStationPS5_log("naomi: up held 2 s on pad %d: Test", i + 1);
+                SwanStationPS5_log("arcade: up held 2 s on pad %d: Test", i + 1);
             }
             if (test_frames[i] > 0)
             {
@@ -4891,7 +4891,7 @@ bool station_embedded_unlock(char *error, size_t size)
 }
 #endif
 
-#if defined(STATION_EMBEDDED) || defined(STATION_ODIN) || defined(STATION_NAOMI)
+#if defined(STATION_EMBEDDED) || defined(STATION_ARCADE_SETS)
 /* A file copied whole (from an NFS share), to a .part renamed when it is all there; one already there, of its size,
  * is kept. progress returning false stops it. */
 static bool copy_file(const char *from, const char *to, EmbedProgressFn progress, void *user, char *error, size_t size)
@@ -5553,7 +5553,7 @@ resume:;
         const uint64_t p1_polled = plat_ticks_us();
         uint32_t pressed = nav_pressed(pads);
         disc_auto_frame();
-#if defined(STATION_ODIN) || defined(STATION_NAOMI)
+#if defined(STATION_ARCADE_SETS)
         nfs_copy_input(&pressed);
 #endif
         const uint64_t p1_disc = plat_ticks_us();
@@ -5907,10 +5907,10 @@ resume:;
         message_box_draw();
         question_draw();
         confirm_draw();
-#if defined(STATION_ODIN)
+#if defined(STATION_GAME_HELP)
         game_help_draw();
 #endif
-#if defined(STATION_ODIN) || defined(STATION_NAOMI)
+#if defined(STATION_ARCADE_SETS)
         nfs_copy_draw();
 #endif
         toast_render();

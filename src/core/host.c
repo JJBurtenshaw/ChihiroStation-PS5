@@ -3853,9 +3853,9 @@ bool host_load(const char *game_path, const char *serial, const Paths *paths, co
         naomi_turntables = !strncasecmp(slash ? slash + 1 : (game_path ? game_path : ""), "crackndj", 8);
     }
 #endif
-    /* (NaomiStation: Flycast reads MAME's sets from the zips themselves, its parent's and the BIOS's too: never
-     * unpacked) */
-#if defined(STATION_ROM_EXTENSIONS) && !defined(STATION_NAOMI)
+    /* (NaomiStation, ChihiroStation: the core reads MAME's sets from the zips themselves, its parent's and the BIOS's
+     * too: never unpacked) */
+#if defined(STATION_ROM_EXTENSIONS) && !defined(STATION_MAME_FOLDER)
     static char unzipped[SwanStationPS5_PATH_MAX];
 #if defined(STATION_STEREO)
     if (!str_icmp(path_ext(game_path), "zip") && !stereo_arcade(game_path))

@@ -26,7 +26,7 @@ static const struct
 /* The sets a game on an NFS share is copied with before it starts (src/main.c, nfs_copy_begin): its own, the parent set
  * whose ROMs it shares and its BIOS set, one a line. 0 for a GD-ROM game, which isn't copied: its zip is small and
  * its disc (MAME's chds folder) is read as it plays; -1 for a set not on the list. */
-int naomi_sets_of(const char *name, char *out, size_t size)
+int arcade_sets_of(const char *name, char *out, size_t size)
 {
     for (size_t i = 0; i < sizeof(GAMES) / sizeof(GAMES[0]); ++i)
         if (!strcasecmp(GAMES[i].name, name))
