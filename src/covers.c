@@ -1579,48 +1579,65 @@ static uint8_t *produce(const Slot *job, int *w, int *h, bool *placeholder, int 
         }
     }
 #if defined(STATION_ARCADE_ART)
-    /* NaomiStation: the game's title screen from libretro-thumbnails (src/core/naomi_art.inc), as the shelf's picture of
-     * it, kept in covers/titles/<set>.png; not looked for again within a week of finding none */
+    /* NaomiStation, ChihiroStation: the game's title screen from libretro-thumbnails (src/core/naomi_art.inc) or ArcadeDB,
+     * as the shelf's picture of it, kept in covers/titles/<set>.png; not looked for again within a week of finding none.
+     * ArcadeDB's title screen is often a black frame or the BIOS's screen (a game MAME doesn't run): a nearly plain
+     * picture isn't taken, its in-game picture is instead (and with neither, the name's poster) */
     {
         char file[140], url[700];
         snprintf(file, sizeof(file), "titles/%.100s.png", job->file_name);
         path_join(path, sizeof(path), paths.covers, file);
+        const bool from_adb =
+            arcade_art_url(job->file_name, false, url, sizeof(url)) && strstr(url, "service_scraper.php") != NULL;
+        if (from_adb && path_exists(path) && arcade_art_plain(path)) /* (kept before the check came) */
+            remove(path);
         /* (ArcadeDB's are asked whatever an earlier look remembered: those weren't looked for then) */
-        if (!path_exists(path) && download_enabled && network_failures < 3 &&
-            arcade_art_url(job->file_name, false, url, sizeof(url)) &&
-            (strstr(url, "arcadeitalia") || !missed_recently(job->key)))
+        if (!path_exists(path) && download_enabled && network_failures < 3 && url[0] &&
+            (from_adb || !missed_recently(job->key)))
         {
             SDL_LockMutex(net_lock);
             char dir[SwanStationPS5_PATH_MAX], target[300];
             str_copy(dir, sizeof(dir), path);
             *strrchr(dir, '/') = '\0';
             make_dirs(dir);
-            NetResult r = arcade_art_resolve(url, sizeof(url)) ? net_download(url, path) : NET_NOT_FOUND;
-            /* a git symlink (one picture for several sets): the picture it names, in the same folder */
-            if (r == NET_OK && link_target(path, target, sizeof(target)) && strrchr(url, '/'))
+            for (int k = 0; k < (from_adb ? 2 : 1) && !path_exists(path); ++k)
             {
-                size_t w = (size_t)(strrchr(url, '/') + 1 - url);
-                for (const unsigned char *c = (const unsigned char *)target; *c && w + 4 < sizeof(url); ++c)
+                if (k == 1 && !arcade_art_url(job->file_name, true, url, sizeof(url)))
+                    break;
+                NetResult r = arcade_art_resolve(url, sizeof(url)) ? net_download(url, path) : NET_NOT_FOUND;
+                /* a git symlink (one picture for several sets): the picture it names, in the same folder */
+                if (r == NET_OK && link_target(path, target, sizeof(target)) && strrchr(url, '/'))
                 {
-                    if (isalnum(*c) || strchr("-._~", *c))
-                        url[w++] = (char)*c;
-                    else
-                        w += (size_t)snprintf(url + w, sizeof(url) - w, "%%%02X", *c);
+                    size_t w = (size_t)(strrchr(url, '/') + 1 - url);
+                    for (const unsigned char *c = (const unsigned char *)target; *c && w + 4 < sizeof(url); ++c)
+                    {
+                        if (isalnum(*c) || strchr("-._~", *c))
+                            url[w++] = (char)*c;
+                        else
+                            w += (size_t)snprintf(url + w, sizeof(url) - w, "%%%02X", *c);
+                    }
+                    url[w] = '\0';
+                    remove(path);
+                    r = net_download(url, path);
                 }
-                url[w] = '\0';
-                remove(path);
-                r = net_download(url, path);
+                if (r == NET_UNAVAILABLE && ++network_failures == 3)
+                    SwanStationPS5_log("covers: network unavailable, downloads paused");
+                if (r == NET_OK)
+                    network_failures = 0;
+                if (r != NET_OK || !picture_ok(path, job->title))
+                    remove(path);
+                if (from_adb && path_exists(path) && arcade_art_plain(path))
+                {
+                    SwanStationPS5_log("covers: %s's %s is nearly one colour, not used", job->title,
+                                       k ? "in-game picture" : "title screen");
+                    remove(path);
+                }
+                SwanStationPS5_log("covers: %s's %s (%s): %s", job->title, k ? "in-game picture" : "title screen", url,
+                                   path_exists(path) ? "ok" : "none");
             }
-            if (r == NET_UNAVAILABLE && ++network_failures == 3)
-                SwanStationPS5_log("covers: network unavailable, downloads paused");
-            if (r == NET_OK)
-                network_failures = 0;
-            if (r != NET_OK || !picture_ok(path, job->title))
-                remove(path);
             /* (ArcadeDB, for a set libretro-thumbnails lacks: asked again next time, not remembered as none) */
-            if (!path_exists(path) && network_failures == 0 && !strstr(url, "arcadeitalia"))
+            if (!path_exists(path) && network_failures == 0 && !from_adb)
                 remember_miss(job->key);
-            SwanStationPS5_log("covers: %s's title screen (%s): %s", job->title, url, path_exists(path) ? "ok" : "none");
             SDL_UnlockMutex(net_lock);
         }
         uint8_t *px = path_exists(path) ? load_image(path, w, h) : NULL;

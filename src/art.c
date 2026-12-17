@@ -300,7 +300,13 @@ static int fetch_main(void *unused)
         return 0;
     }
 #if defined(STATION_ARCADE_ART)
+    const bool from_adb = strstr(fetch_url, "service_scraper.php") != NULL;
     NetResult r = arcade_art_resolve(fetch_url, sizeof(fetch_url)) ? net_download(fetch_url, temp) : NET_NOT_FOUND;
+    if (r == NET_OK && from_adb && arcade_art_plain(temp)) /* (a black frame, the BIOS's screen: no picture) */
+    {
+        SwanStationPS5_log("art: %s is nearly one colour, not used", fetch_url);
+        r = NET_NOT_FOUND;
+    }
 #else
     NetResult r = net_download(fetch_url, temp);
 #endif
@@ -486,6 +492,18 @@ PlatTexture *art_get(const Game *g, int kind)
     slot->used = clock_tick;
     if (slot->state == ST_NEW)
     {
+#if defined(STATION_ARCADE_ART)
+        /* ArcadeDB's picture kept before it was checked: a nearly plain one (a black frame, the BIOS's screen) goes */
+        if ((kind == ART_SNAP || kind == ART_TITLE) && arcade_art_of(g, kind, slot->name, sizeof(slot->name)) &&
+            strstr(slot->name, "service_scraper.php"))
+        {
+            char kept[SwanStationPS5_PATH_MAX];
+            art_path(g, kind, kept, sizeof(kept));
+            if (path_exists(kept) && arcade_art_plain(kept))
+                remove(kept);
+        }
+        slot->name[0] = '\0';
+#endif
         if (load(slot))
         {
             slot->state = ST_LOADED;
@@ -784,5 +802,28 @@ bool arcade_art_resolve(char *url, size_t size)
     SwanStationPS5_log("art: ArcadeDB %s (%d): %s", key, status, ok ? url : "none");
     free(body);
     return ok;
+}
+
+bool arcade_art_plain(const char *path)
+{
+    int w = 0, h = 0, n = 0;
+    uint8_t *rgba = stbi_load(path, &w, &h, &n, 4);
+    if (!rgba)
+        return false;
+    /* colours in 8 levels a channel, counted on a grid of about 100 x 100 points */
+    static uint32_t bins[512];
+    memset(bins, 0, sizeof(bins));
+    const int sx = w > 100 ? w / 100 : 1, sy = h > 100 ? h / 100 : 1;
+    uint32_t total = 0, top = 0;
+    for (int y = 0; y < h; y += sy)
+        for (int x = 0; x < w; x += sx)
+        {
+            const uint8_t *p = rgba + ((size_t)y * w + x) * 4;
+            const uint32_t b = ++bins[(p[0] >> 5) << 6 | (p[1] >> 5) << 3 | p[2] >> 5];
+            top = b > top ? b : top;
+            ++total;
+        }
+    stbi_image_free(rgba);
+    return total && top * 10 >= total * 9;
 }
 #endif
