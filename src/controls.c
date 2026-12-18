@@ -237,6 +237,41 @@ bool controls_saturn_pad2_automatic(const Settings *s)
 }
 #endif
 
+#if defined(STATION_MD)
+int controls_md_multitap_for(const Game *g, const Settings *s)
+{
+    /* MegaStation: Settings > Controls > Multitap, or for Automatic the tap the game was made for (EA's games take EA's
+     * 4 Way Play, the others Sega's Team Player; Mega Bomberman and Barkley take either). Never for a game not listed:
+     * one that doesn't know the tap reads it as a broken pad in port 1. */
+    if (s->md_multitap == 1)
+        return 0;
+    if (s->md_multitap >= 2)
+        return s->md_multitap - 1; /* 1 the Team Player, 2 the 4 Way Play */
+    static const char *const four_way_games[] = {
+        "NHL '94", "NHL 95", "NHL '95", "NHL 96", "NHL 97", "NHL 98", "FIFA International Soccer", "FIFA Soccer 95",
+        "FIFA Soccer 96", "FIFA 97", "FIFA - Road to World Cup 98", "Madden NFL '94", "Madden NFL 95", "Madden NFL 96",
+        "Madden NFL 97", "Madden NFL 98", "NBA Live 95", "NBA Live 96", "NBA Live 97", "NBA Live 98", "NBA Showdown",
+        "Bill Walsh College Football", "College Football USA", "Coach K College Basketball", "General Chaos",
+        "Mutant League Hockey", "Rugby World Cup 95", "Australian Rugby League", "Elitserien", "Triple Play",
+    };
+    static const char *const team_player_games[] = {
+        "Gauntlet IV", "Mega Bomberman", "Columns III", "Party Quiz Mega Q", "Pele II", "Prime Time NFL",
+        "NBA Action", "World Series Baseball", "Puzzle & Action", "Ichidant", "J. League Pro Striker",
+        "Dragon - The Bruce Lee Story", "Saturday Night Slam Masters", "Street Racer", "Tiny Toon Adventures - Acme All-Stars",
+        "Ultimate Soccer", "Head-On Soccer", "Fever Pitch Soccer", "World Championship Soccer II",
+        "College Football's National Championship", "NFL '95", "NFL 98", "Yuu Yuu Hakusho - Makyou Toitsusen",
+        "Barkley Shut Up and Jam", "Wimbledon",
+    };
+    for (size_t i = 0; g && i < sizeof(four_way_games) / sizeof(four_way_games[0]); ++i)
+        if (strstr(g->title, four_way_games[i]))
+            return 2;
+    for (size_t i = 0; g && i < sizeof(team_player_games) / sizeof(team_player_games[0]); ++i)
+        if (strstr(g->title, team_player_games[i]))
+            return 1;
+    return 0;
+}
+#endif
+
 int controls_gun_for(const Game *g, const Settings *s)
 {
 #if defined(STATION_SNES)
@@ -366,6 +401,9 @@ void controls_reconfigure(const Game *g, const Settings *s)
     controls_start(g, s);
     host_set_gun(gun);
     host_set_special(special);
+#if defined(STATION_MD)
+    host_set_md_multitap(controls_md_multitap_for(g, s));
+#endif
     host_apply_devices(s);
 }
 

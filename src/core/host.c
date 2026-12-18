@@ -1873,6 +1873,12 @@ static bool md_prepare_bios(const char *game_path, char *error, size_t error_siz
 }
 
 static int gun_device; /* (below: host_set_gun) */
+static int md_multitap; /* 0 none, 1 Sega's Team Player, 2 EA's 4 Way Play in port 1 (host_set_md_multitap) */
+
+void host_set_md_multitap(int tap)
+{
+    md_multitap = tap;
+}
 #if defined(STATION_VR)
 static bool segavr; /* the Sega VR headset in port 2 (host_set_segavr) */
 static void segavr_set_shift(int pixels); /* Settings > PS VR2 > Eye alignment (Nuclear Rush) */
@@ -1885,6 +1891,17 @@ static void apply_md_options(const Settings *s)
     /* six-button pads (a few early three-button games misread one: a setting for those can follow); a light gun in
      * port 2 instead of the second pad (cores/blastem/patches: the Menacer and the Justifier), aimed by player 1 */
     set_option("blastem_io_1", "gamepad6.1");
+    /* players 3 and 4: a multitap in port 1 with all four players' pads (cores/blastem/patches: libretro's ports 1 to 4
+     * are its four), for the games made for one. EA's 4 Way Play takes both ports; with Sega's Team Player, port 2's pad
+     * would be a fifth player (no PS5 controller for it), or the light gun */
+    if (md_multitap == 2)
+    {
+        set_option("blastem_io_1", "ea_multitap_port_a");
+        set_option("blastem_io_2", "ea_multitap_port_b");
+        return;
+    }
+    if (md_multitap == 1)
+        set_option("blastem_io_1", "sega_multitap.1");
 #if defined(STATION_VR)
     segavr_set_shift(s->stereo_shift);
     /* the Sega VR headset in port 2 instead, for a game made for it played with PS VR2 on (host_set_segavr) */
@@ -1894,7 +1911,8 @@ static void apply_md_options(const Settings *s)
         return;
     }
 #endif
-    set_option("blastem_io_2", gun_device == 1 ? "menacer" : gun_device == 2 ? "justifier" : "gamepad6.2");
+    set_option("blastem_io_2", gun_device == 1 ? "menacer" : gun_device == 2 ? "justifier"
+                               : md_multitap == 1 ? "gamepad6.5" : "gamepad6.2");
 }
 #elif defined(STATION_SNES)
 /* CycleStation: bsnes's options (target-libretro/libretro.cpp). Every shortcut off: the cycle-based PPU (no scanline

@@ -18,6 +18,13 @@ static const Row MD_PADS[] = {
      K_TOGGLE, APPLY_NOW, SP_NONE, false, INT_FIELD(stick_dpad), STATION_STICK, 2, 0, STATION_STICK_ORDER},
 };
 
+static const char *const MD_MULTITAPS[] = {"Automatic", "Off", "Team Player", "EA 4 Way Play"};
+
+static const Row MD_PLAYERS[] = {
+    {NULL, "Multitap", "Players 3 and 4, each with a PS5 controller, through a multitap in port 1: Sega's Team Player or EA's 4 Way Play. Automatic: each to the games made for it (EA's sports games, Gauntlet IV, Mega Bomberman...). A game that doesn't know the multitap can't use it. The J-Cart games (Micro Machines 2...) have their own two ports and need none.",
+     K_CHOICE, APPLY_NEXT_GAME, SP_NONE, false, INT_FIELD(md_multitap), MD_MULTITAPS, 4, 0, NULL},
+};
+
 static const char *const MD_GUNS[] = {"Automatic", "Menacer", "Justifier", "Off"};
 static const unsigned char MD_GUN_ORDER[] = {0, 1, 3, 2}; /* (the setting's values: 2 Off, 3 Justifier) */
 
@@ -103,7 +110,7 @@ static const StationSwap STATION_SWAPS[] = {
     SWAP(CONTROLS, "Left stick as D-pad", MD_PADS),
     DROP(CONTROLS, "Vibration"),
     SWAP(CONTROLS, "Light bar", STATION_LIGHTBAR),
-    DROP(CONTROLS, "Players"), /* two pads, no multitap */
+    SWAP(CONTROLS, "Players", MD_PLAYERS), /* a multitap: Sega's or EA's */
     DROP(CONTROLS, "Rumble feel"),
     SWAP(CONTROLS, "Trigger effects", MD_TRIGGERS), /* On / Off: the light guns' click is the only effect */
     DROP(CONTROLS, "Swap {R2} / {L2} with {Cross} / {Square}"),
