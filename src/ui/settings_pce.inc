@@ -29,7 +29,7 @@ static const Row PCE_PADS[] = {
 };
 
 static const Row PCE_PLAYERS[] = {
-    {NULL, "Turbo Tap", "Up to 4 players, each with a PS5 controller, through the Turbo Tap (the multitap), for the games that support it (Bomberman, Dungeon Explorer...).",
+    {NULL, "Turbo Tap", "The Turbo Tap (the multitap) goes in by itself when a second controller is connected: up to 4 players, each with a PS5 controller (Bomberman, Dungeon Explorer...). On: in with one controller too.",
      K_TOGGLE, APPLY_NEXT_GAME, SP_NONE, false, BOOL_FIELD(multitap), OFF_ON, 2, 0, NULL},
 };
 
