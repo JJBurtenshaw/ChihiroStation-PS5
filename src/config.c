@@ -410,7 +410,7 @@ static bool config_apply(Settings *s, const char *path)
         else if (strcmp(key, "saturn_controller1") == 0)
             s->saturn_pad1 = atoi(value) % 5;
         else if (strcmp(key, "saturn_controller2") == 0)
-            s->saturn_pad2 = atoi(value) % 4;
+            s->saturn_pad2 = atoi(value) % 6;
         /* before Automatic (0.2.0): 0 Control Pad (the default, now Automatic), 1.. the others, one place on */
         else if (strcmp(key, "saturn_pad1") == 0)
             s->saturn_pad1 = atoi(value) % 4 ? atoi(value) % 4 + 1 : 0;
@@ -462,6 +462,8 @@ static bool config_apply(Settings *s, const char *path)
             s->snes_scope = clamp_int(atoi(value), 0, 3);
         else if (strcmp(key, "md_gun") == 0)
             s->md_gun = clamp_int(atoi(value), 0, 3);
+        else if (strcmp(key, "md_multitap") == 0)
+            s->md_multitap = clamp_int(atoi(value), 0, 3);
         else if (strcmp(key, "vb_view") == 0)
             s->vb_view = clamp_int(atoi(value), 0, 4);
         else if (strcmp(key, "stereo_shift") == 0)
@@ -777,7 +779,7 @@ bool config_save(const Settings *s, const char *path)
     fprintf(f, "snes_scope=%d\n", s->snes_scope);
 #endif
 #if defined(STATION_MD)
-    fprintf(f, "md_gun=%d\nstereo_shift=%d\n", s->md_gun, s->stereo_shift);
+    fprintf(f, "md_gun=%d\nmd_multitap=%d\nstereo_shift=%d\n", s->md_gun, s->md_multitap, s->stereo_shift);
 #endif
 #if defined(STATION_VB)
     fprintf(f, "vb_view=%d\nvb_colour=%d\nvb_right_dpad=%d\nvb_ab=%d\n", s->vb_view, s->vb_colour, s->vb_right_dpad,

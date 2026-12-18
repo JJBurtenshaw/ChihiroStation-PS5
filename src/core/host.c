@@ -803,6 +803,7 @@ static int vb_ab;         /* with the face buttons as the right D-pad, where A, 
 #if defined(STATION_PCE)
 static bool pce_six_button; /* Settings > Controls > Six-button pad */
 static bool pce_turbo;      /* Turbo buttons (the two-button pad's) */
+static bool pce_tap;        /* the Turbo Tap is plugged in: Settings says so, or a second controller is connected */
 static int pce_turbo_rate = 15; /* their presses a second */
 static unsigned turbo_frame; /* counts the frames run, for the turbo's beat */
 #endif
@@ -1381,7 +1382,10 @@ static void apply_pce_options(const Settings *s)
     (void)cards;
     set_option("geargrafx_cdrom_bios", "System Card 3"); /* the card pce_prepare_bios chose, under that name */
     set_option("geargrafx_no_sprite_limit", s->pce_sprite_limit ? "Enabled" : "Disabled");
-    set_option("geargrafx_turbotap", s->multitap ? "Enabled" : "Disabled");
+    /* the PC Engine has one controller port: a second player needs the Turbo Tap. It goes in with a second controller
+     * (or always, with Settings > Controls > Turbo Tap on); one player reads the tap's first pad as the bare port */
+    pce_tap = s->multitap || plat_pad_name(1) != NULL;
+    set_option("geargrafx_turbotap", pce_tap ? "Enabled" : "Disabled");
     set_option("geargrafx_aspect_ratio", "4:3 DAR"); /* as on a TV, whatever the game's width */
     set_option("geargrafx_backup_ram", "Enabled");
     set_option("geargrafx_cdrom_preload", "Disabled"); /* the disc is read as it plays, NFS shares included */
@@ -1869,6 +1873,12 @@ static bool md_prepare_bios(const char *game_path, char *error, size_t error_siz
 }
 
 static int gun_device; /* (below: host_set_gun) */
+static int md_multitap; /* 0 none, 1 Sega's Team Player, 2 EA's 4 Way Play in port 1 (host_set_md_multitap) */
+
+void host_set_md_multitap(int tap)
+{
+    md_multitap = tap;
+}
 #if defined(STATION_VR)
 static bool segavr; /* the Sega VR headset in port 2 (host_set_segavr) */
 static void segavr_set_shift(int pixels); /* Settings > PS VR2 > Eye alignment (Nuclear Rush) */
@@ -1881,6 +1891,17 @@ static void apply_md_options(const Settings *s)
     /* six-button pads (a few early three-button games misread one: a setting for those can follow); a light gun in
      * port 2 instead of the second pad (cores/blastem/patches: the Menacer and the Justifier), aimed by player 1 */
     set_option("blastem_io_1", "gamepad6.1");
+    /* players 3 and 4: a multitap in port 1 with all four players' pads (cores/blastem/patches: libretro's ports 1 to 4
+     * are its four), for the games made for one. EA's 4 Way Play takes both ports; with Sega's Team Player, port 2's pad
+     * would be a fifth player (no PS5 controller for it), or the light gun */
+    if (md_multitap == 2)
+    {
+        set_option("blastem_io_1", "ea_multitap_port_a");
+        set_option("blastem_io_2", "ea_multitap_port_b");
+        return;
+    }
+    if (md_multitap == 1)
+        set_option("blastem_io_1", "sega_multitap.1");
 #if defined(STATION_VR)
     segavr_set_shift(s->stereo_shift);
     /* the Sega VR headset in port 2 instead, for a game made for it played with PS VR2 on (host_set_segavr) */
@@ -1890,7 +1911,8 @@ static void apply_md_options(const Settings *s)
         return;
     }
 #endif
-    set_option("blastem_io_2", gun_device == 1 ? "menacer" : gun_device == 2 ? "justifier" : "gamepad6.2");
+    set_option("blastem_io_2", gun_device == 1 ? "menacer" : gun_device == 2 ? "justifier"
+                               : md_multitap == 1 ? "gamepad6.5" : "gamepad6.2");
 }
 #elif defined(STATION_SNES)
 /* CycleStation: bsnes's options (target-libretro/libretro.cpp). Every shortcut off: the cycle-based PPU (no scanline
@@ -3283,7 +3305,8 @@ static int16_t RETRO_CALLCONV input_state_cb(unsigned port, unsigned device, uns
 #endif
 #if defined(STATION_SNES) || defined(STATION_MD)
     if ((device & RETRO_DEVICE_MASK) == RETRO_DEVICE_LIGHTGUN)
-        port = 0; /* the gun (Super Scope, Menacer, Justifier) is in port 2; player 1's controller is the gun */
+        port = port >= 2 ? 1 : 0; /* the gun (Super Scope, Menacer, Justifier) is in port 2: player 1's controller is the
+                                   * gun, and player 2's the second Justifier (the cores' patches read it as port 3) */
 #endif
 #if defined(STATION_STEREO)
     /* Line of Fire's hidden 3D mode: 1 and 2 (B and A) held as the console starts */
@@ -4352,6 +4375,14 @@ void host_set_pads(const PadState pads[SwanStationPS5_MAX_PADS])
     }
 #endif
 #if defined(STATION_PCE)
+    /* a second controller connected while a game runs: the Turbo Tap goes in, so player 2 plays (it stays in after) */
+    if (loaded && core == &GEARGRAFX && !pce_tap && pad_state[1].connected)
+    {
+        emu_sync();
+        pce_tap = true;
+        set_option("geargrafx_turbotap", "Enabled");
+        SwanStationPS5_log("host: the Turbo Tap plugged in (a second controller connected)");
+    }
     /* TurboStation's turbo buttons, with the two-button pad: Square presses II (Cross) and Triangle I (Circle) over and
      * over, pce_turbo_rate times a second, held down half of each beat */
     if (pce_turbo && !pce_six_button)
@@ -4550,11 +4581,12 @@ static void apply_devices_for(bool analog)
 #if defined(SwanStationPS5_CORE_YMIR)
     if (core == &YMIR)
     {
-        /* by controls_saturn_pad's SATURN_*: Control Pad, 3D Control Pad, Virtua Gun (port 1 only), Arcade Racer */
+        /* by controls_saturn_pad's SATURN_*: Control Pad, 3D Control Pad, Virtua Gun (a second one in port 2: player 2's,
+         * aimed by the second controller), Arcade Racer */
         static const unsigned devices[2][5] = {
             {RETRO_DEVICE_JOYPAD, RETRO_DEVICE_ANALOG, RETRO_DEVICE_LIGHTGUN, RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_ANALOG, 1),
              RETRO_DEVICE_JOYPAD},
-            {RETRO_DEVICE_JOYPAD, RETRO_DEVICE_ANALOG, RETRO_DEVICE_JOYPAD, RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_ANALOG, 1),
+            {RETRO_DEVICE_JOYPAD, RETRO_DEVICE_ANALOG, RETRO_DEVICE_LIGHTGUN, RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_ANALOG, 1),
              RETRO_DEVICE_NONE},
         };
         saturn_pad2_plugged = pad_state[1].connected;
@@ -4563,8 +4595,8 @@ static void apply_devices_for(bool analog)
             unsigned device = devices[port][(unsigned)saturn_pads[port] % 5];
             if (port == 1 && saturn_pad2_auto && !saturn_pad2_plugged)
                 device = RETRO_DEVICE_NONE; /* as on a Saturn with one controller: nothing in port 2 */
-            if (port == 0 && device == RETRO_DEVICE_LIGHTGUN && !gun_device)
-                device = RETRO_DEVICE_JOYPAD;
+            if (device == RETRO_DEVICE_LIGHTGUN && !gun_device)
+                device = RETRO_DEVICE_JOYPAD; /* (no gun aimed: the Control Pad) */
             core->set_controller_port_device(port, device);
         }
         return;
@@ -4572,11 +4604,11 @@ static void apply_devices_for(bool analog)
 #elif defined(STATION_PCE)
     if (core == &GEARGRAFX)
     {
-        /* the PC Engine's pad in every port (five with the Turbo Tap): the two-button one, or the Avenue Pad 6
-         * (Geargrafx's joypad subclass 2) */
+        /* the PC Engine's pad in each of the Turbo Tap's five ports (plugged in with a second controller, even while a
+         * game runs: apply_pce_options): the two-button one, or the Avenue Pad 6 (Geargrafx's joypad subclass 2) */
         (void)analog;
         const unsigned device = RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, (pce_six_button ? 2 : 0));
-        for (unsigned port = 0; port < (multitap ? 5u : 2u); ++port)
+        for (unsigned port = 0; port < 5u; ++port)
             core->set_controller_port_device(port, device);
         return;
     }
@@ -4589,12 +4621,14 @@ static void apply_devices_for(bool analog)
         /* port 1: player 1's pad (with a light gun too: the gun games' menus are worked from it, as their manuals say),
          * or the SNES Mouse */
         core->set_controller_port_device(0, special_device == 2 ? RETRO_DEVICE_MOUSE : RETRO_DEVICE_JOYPAD);
-        core->set_controller_port_device(1, gun_device ? RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_LIGHTGUN, (gun_device == 2 ? 1 : 0))
+        /* the Justifier: the pair (bsnes's Justifiers, subclass 2), the second aimed by player 2 */
+        core->set_controller_port_device(1, gun_device ? RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_LIGHTGUN, (gun_device == 2 ? 2 : 0))
                                             : multitap ? RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 0)
                                                        : RETRO_DEVICE_JOYPAD);
         if (gun_device)
-            SwanStationPS5_log("host: the %s in port 2, aimed by player 1's controller",
-                               gun_device == 2 ? "Justifier" : "Super Scope");
+            SwanStationPS5_log("host: the %s in port 2, aimed by player 1's controller%s",
+                               gun_device == 2 ? "Justifiers" : "Super Scope",
+                               gun_device == 2 ? " (the second by player 2's)" : "");
         if (special_device == 2)
             SwanStationPS5_log("host: the SNES Mouse in port 1 (the touchpad)");
         return;
@@ -4607,8 +4641,9 @@ static void apply_devices_for(bool analog)
         for (unsigned port = 0; port < 2u; ++port)
             core->set_controller_port_device(port, RETRO_DEVICE_JOYPAD);
         if (gun_device)
-            SwanStationPS5_log("host: the %s in port 2, aimed by player 1's controller",
-                               gun_device == 2 ? "Justifier" : "Menacer");
+            SwanStationPS5_log("host: the %s in port 2, aimed by player 1's controller%s",
+                               gun_device == 2 ? "Justifiers" : "Menacer",
+                               gun_device == 2 ? " (the second by player 2's)" : "");
         return;
     }
 #elif defined(STATION_STEREO)

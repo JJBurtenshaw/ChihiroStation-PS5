@@ -3792,6 +3792,9 @@ void app_start_game(int index, bool resume)
     app.play_seconds = 0;
     host_set_gun(controls_gun_for(g, &app.settings));
     host_set_special(controls_special_for(g, &app.settings));
+#if defined(STATION_MD)
+    host_set_md_multitap(controls_md_multitap_for(g, &app.settings));
+#endif
 #if defined(STATION_MD) && defined(STATION_VR)
     /* the Sega VR headset in port 2 for a game made for it, with PS VR2 on (Nuclear Rush: the only one known) */
     host_set_segavr(app.global.vr_enabled && strstr(g->title, "Nuclear Rush") != NULL);
@@ -3940,6 +3943,9 @@ void app_start_bios(void)
     app.play_seconds = 0;
     host_set_gun(0);
     host_set_special(0);
+#if defined(STATION_MD)
+    host_set_md_multitap(0);
+#endif
 #if defined(STATION_MD) && defined(STATION_VR)
     host_set_segavr(false);
 #endif
@@ -4477,6 +4483,18 @@ static void game_screen(PadState *pads)
         app_draw_game(255);
         return;
     }
+    /* L3 re-centres the player's light gun: read from the controller's own buttons, before the shortcuts, the button
+     * mapping and the arcade cabinet's Test take theirs */
+    {
+        static uint32_t l3_before[2];
+        for (int i = 0; i < 2 && i < SwanStationPS5_MAX_PADS; ++i)
+        {
+            const uint32_t l3 = pads[i].buttons & BIT(BTN_L3);
+            if (l3 && !l3_before[i])
+                controls_recenter_player(i);
+            l3_before[i] = l3;
+        }
+    }
     for (int i = 0; i < SwanStationPS5_MAX_PADS; ++i)
     {
         if (i == 0 && (fast || back))
@@ -4491,19 +4509,10 @@ static void game_screen(PadState *pads)
          * ChihiroStation's held 2 seconds */
         if (touch_of[i])
             pads[i].buttons &= ~(BIT(BTN_L3) | BIT(BTN_R3));
-        if (i == 0)
-        {
-            /* L3 centres a gun game's sight (controls.c), taken here as the cabinet never sees it */
-            static bool l3_was;
-            const bool l3 = (pads[0].buttons & BIT(BTN_L3)) != 0;
-            if (l3 && !l3_was)
-                controls_recenter();
-            l3_was = l3;
-        }
         pads[i].buttons &= ~BIT(BTN_L3);
 #if defined(STATION_CHIHIRO)
-        /* ChihiroStation: no stick ever reaches Test, Service or a coin. L3 and R3 go to no cabinet button (L3
-         * centres the gun games' sight, just above). Test and Service
+        /* ChihiroStation: no stick ever reaches Test, Service or a coin. L3 and R3 go to no cabinet button (L3 still
+         * centres the gun games' sight, read above before it is taken off: arcade_cabinet_buttons). Test and Service
          * come only from the D-pad itself, read here before the stick can drive it, and only with Enable Test Menu on
          * for the game (the game menu): a press of Up is Test, of Down Service, and the game sees neither. Off, the
          * D-pad is the game's alone. */

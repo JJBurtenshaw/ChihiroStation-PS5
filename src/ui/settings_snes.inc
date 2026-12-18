@@ -128,12 +128,6 @@ static const Row SNES_FIRMWARE_ROW[] = {
      K_ACTION, APPLY_NOW, SP_PAGE, true, NO_FIELD, NULL, 0, 0, NULL},
 };
 
-static const Row SNES_CREDITS[] = {
-    /* About's credits: the emulator (who made the app and the interface: the sidebar; everyone else: Credits and licences) */
-    {NULL, "Emulator", "bsnes, the Super Nintendo emulator, by Near (byuu) and its contributors.", K_INFO, APPLY_NOW, SP_CREDIT, true, NO_FIELD,
-     (const char *const[]){"Near"}, 1, 0, NULL},
-};
-
 static const Row SNES_PEOPLE[] = {
     {"People", "Who's playing", "Profiles: each person keeps their own saves, save states, settings, play time and favourites. Games and covers are shared.",
      K_ACTION, APPLY_NOW, SP_WHO, true, NO_FIELD, NULL, 0, 0, NULL},
@@ -184,7 +178,7 @@ static const StationSwap STATION_SWAPS[] = {
     SWAP(SYSTEM, "Who's playing", SNES_PEOPLE),
     SWAP(ABOUT, "Version", SNES_VERSION),
     DROP(ABOUT, "BIOS"), /* on System, first: SNES_FIRMWARE_ROW */
-    SWAP(ABOUT, "Created by", SNES_CREDITS),
+    DROP(ABOUT, "Created by"),
     DROP(ABOUT, "Check for updates"),
     DROP(ABOUT, "Check when " SwanStationPS5_TITLE " starts"),
 };

@@ -13,6 +13,7 @@
 #include "../art.h"
 #include "../config.h"
 #include "../core/host.h"
+#include "../cheats.h" /* cheats_best_in_index: the player-count lists */
 #include "../covers.h"
 #if defined(STATION_ARCADE_SHELF)
 #include "../arcade.h" /* the game list: the games' controls */
@@ -2187,6 +2188,65 @@ static void draw_header(void)
     }
 }
 
+/* How many players the game takes, from assets/<prefix>-players-index.txt (tools/make-players-index.py: libretro's
+ * lists, "<name>.<players>", matched like the picture lists), or an arcade game's list; 0 when unknown (no list for
+ * the system, or no match).
+ * Worked out once a game, as the shelf first shows it. */
+static int players_of(const Game *g)
+{
+#if defined(STATION_ARCADE_SHELF) || defined(STATION_ARCADE)
+    /* an arcade game: its cabinet's, from the game list (as its controls) */
+    ArcadeGame info;
+    memset(&info, 0, sizeof(info));
+    return arcade_game_info(g->path, &info) ? info.players : 0;
+#else
+#if defined(STATION_PCE)
+    static const char *const LISTS[LIBRARY_MEDIA_COUNT] = {"pce", "pcecd", "sgx"};
+#elif defined(STATION_MD)
+    static const char *const LISTS[LIBRARY_MEDIA_COUNT] = {"md", NULL, "32x", NULL}; /* (none for the Sega CD's) */
+#elif defined(STATION_STEREO)
+    static const char *const LISTS[LIBRARY_MEDIA_COUNT] = {"sms", "nes", "fds", NULL}; /* (none for the arcade's) */
+#elif defined(STATION_ART_PREFIX) && !defined(STATION_ARCADE_SHELF)
+    static const char *const LISTS[LIBRARY_MEDIA_COUNT] = {STATION_ART_PREFIX}; /* CycleStation, RedStation */
+#else
+    static const char *const LISTS[LIBRARY_MEDIA_COUNT] = {NULL}; /* the Saturn's: no list */
+#endif
+    static signed char *known; /* by game: -1 not looked up yet */
+    static const Game *games;
+    static int count;
+    const int i = (int)(g - app.library.games);
+    if (games != app.library.games || count != app.library.count)
+    {
+        free(known);
+        count = app.library.count;
+        games = app.library.games;
+        known = count > 0 ? malloc((size_t)count) : NULL;
+        if (known)
+            memset(known, -1, (size_t)count);
+    }
+    if (!known || i < 0 || i >= count)
+        return 0;
+    if (known[i] < 0)
+    {
+        known[i] = 0;
+        const int media = library_media(g);
+        const char *list = media >= 0 && media < LIBRARY_MEDIA_COUNT ? LISTS[media] : NULL;
+        char asset[64], name[256];
+        if (list)
+        {
+            snprintf(asset, sizeof(asset), "%s-players-index.txt", list);
+            if (cheats_best_in_index(g, asset, name, sizeof(name)))
+            {
+                const char *dot = strrchr(name, '.');
+                const int n = dot ? atoi(dot + 1) : 0;
+                known[i] = (signed char)(n > 0 && n < 100 ? n : 0);
+            }
+        }
+    }
+    return known[i];
+#endif
+}
+
 static void draw_info(const Game *g, float alpha)
 {
     GameStats *st = stats_get(g->id);
@@ -2207,7 +2267,8 @@ static void draw_info(const Game *g, float alpha)
     text_draw_fit(CENTER_X, title_y, 52, FONT_BOLD, argb_alpha(TH_TEXT, alpha), ALIGN_CENTER, 1500,
                   display_title(g));
 
-    /* tags: region, serial, discs, play time, last played */
+    /* tags: region, discs and players; play time and last played on Recently played only (Details has all of them: the serial,
+     * the play time, when it was last played and where it's loaded from) */
     char discs[32], played[48] = "", played_tag[64] = "", when[48] = "";
     snprintf(discs, sizeof(discs), tr(g->discs == 1 ? "%d disc" : "%d discs"), g->discs);
 #if defined(STATION_PCE)
@@ -2239,7 +2300,7 @@ static void draw_info(const Game *g, float alpha)
             str_copy(discs, sizeof(discs), tr("1 version"));
     }
 #endif
-    if (st)
+    if (st && app.global.shelf_category == CAT_RECENT && !S.filter[0])
     {
         stats_format_time(st->seconds, played, sizeof(played));
         if (played[0])
@@ -2248,16 +2309,19 @@ static void draw_info(const Game *g, float alpha)
         stats_format_when(st->last_played, when, sizeof(when));
 #endif
     }
-    char source[64];
-    shelf_folder_tag(g, source, sizeof(source));
-    const char *tags[6] = {shelf_region_name(g), g->serial[0] ? g->serial : STATION_NO_SERIAL_TAG,
-                           discs, played_tag, when, source};
+    char source[64] = "", players[32] = "";
+    const int player_count = players_of(g);
+    if (player_count > 0)
+        snprintf(players, sizeof(players), tr("Players: %d"), player_count);
+    const char *tags[6] = {shelf_region_name(g), discs, players, played_tag, when, source};
 #if defined(STATION_ARCADE_SHELF)
     /* an arcade game: its board, not a region (its sets are its regions: the version menu), and no serial; its
      * cabinet's controls in place of where it's loaded from (Details says that) */
     tags[0] = g->board;
     tags[1] = g->media; /* NaomiStation: Cartridge or GD-ROM; "" for Supermodel's (the board says it) */
-    tags[4] = ""; /* no "last played" pill (Today, Yesterday...) */
+    tags[2] = discs;    /* its versions */
+    tags[3] = players;    /* after its versions */
+    tags[4] = played_tag; /* no "last played" pill (Today, Yesterday...): the play time in its place */
     shelf_controls_tag(g, source, sizeof(source));
 #elif defined(STATION_STEREO)
     if (library_media(g) == LIBRARY_STEREO_ARCADE)
@@ -2988,6 +3052,45 @@ static void picker_draw(void)
 }
 
 #if defined(STATION_ARCADE_SHELF)
+#if !defined(STATION_ARCADE_SYSTEMS)
+#define STATION_ARCADE_SYSTEMS "Sega Model 1, Model 2, Model 3 and System 32" /* (the profile's, under the logo) */
+#endif
+/* The app's wide logo (assets/logo.png) and the line of its systems under it, as the splash shows them: centred on the
+ * screen, or (NaomiStation: its wordmark, the same on the splash and the loading screen) across the top. false when
+ * the app has no logo. rise: the splash's lift as it comes in (0 to 1). */
+static bool draw_app_logo(float alpha, float rise)
+{
+    static PlatTexture *logo;
+    static bool logo_tried;
+    if (!logo_tried)
+    {
+        logo_tried = true;
+        char path[SwanStationPS5_PATH_MAX];
+        plat_asset_path(path, sizeof(path), "logo.png");
+        int lw, lh, ln;
+        uint8_t *rgba = stbi_load(path, &lw, &lh, &ln, 4);
+        if (rgba)
+        {
+            logo = plat_texture_create(rgba, lw, lh, true);
+            stbi_image_free(rgba);
+        }
+    }
+    if (!logo)
+        return false;
+    int lw = 1, lh = 1;
+    plat_texture_size(logo, &lw, &lh);
+#if defined(STATION_NAOMI)
+    const float w = fminf(1100.0f, plat_width() * 0.6f), h = w * lh / lw, top = 120.0f + 12.0f * rise;
+#else
+    const float h = fminf(fminf(plat_height() * 0.6f, 680.0f), plat_width() * 0.7f * lh / lw), w = h * lw / lh;
+    const float top = plat_height() * 0.5f - h * 0.5f - 40.0f + 12.0f * rise;
+#endif
+    plat_draw_texture(logo, CENTER_X - w * 0.5f, top, w, h, argb_alpha(0xffffffffu, alpha), true);
+    text_draw(CENTER_X, top + h + 28, 26, FONT_REGULAR, argb_alpha(TH_TEXT_DIM, alpha), ALIGN_CENTER,
+              tr(STATION_ARCADE_SYSTEMS));
+    return true;
+}
+
 /* The arcade Stations' loading screen, LindberghStation's (its src/lindbergh_ui.c, lbh_ui_loading), the same in every
  * arcade app: what is happening, small, over the game's name; a bar across the middle of the screen; under it how far it
  * is, with a small spinner left of that line that turns as long as the app draws. Over what is on the screen (the
@@ -3002,6 +3105,9 @@ void shelf_draw_loading_screen(const char *heading, float progress, const char *
     const float w = (float)plat_width(), h = (float)plat_height();
     const uint32_t now = SDL_GetTicks();
     draw_rect(0, 0, w, h, argb_alpha(0xff000000u, 0.6f * alpha));
+#if defined(STATION_NAOMI)
+    draw_app_logo(alpha, 0.0f); /* where the splash has it */
+#endif
     const int game = selected_game();
     const float bw = w * 0.5f, bx = (w - bw) * 0.5f, by = h * 0.5f, bh = 14.0f;
     if (heading && heading[0])
@@ -4548,9 +4654,6 @@ void shelf_screen(uint32_t pressed)
         draw_rrect(x + 32, y + 56, fmaxf(12.0f, (w - 64) * fminf(S.quit_hold / QUIT_HOLD, 1.0f)), 12, 6, TH_DANGER);
     }
 #if defined(STATION_ARCADE_SHELF)
-#if !defined(STATION_ARCADE_SYSTEMS)
-#define STATION_ARCADE_SYSTEMS "Sega Model 1, Model 2, Model 3 and System 32" /* (the profile's, under the logo) */
-#endif
     /* once, as the app opens: the name in the theme's colours over its background, fading out onto the shelf */
     {
         static float splash = SPLASH_TIME;
@@ -4578,33 +4681,8 @@ void shelf_screen(uint32_t pressed)
                 plat_draw_texture(backdrop, 0, 0, plat_width(), plat_height(), argb_alpha(0xffffffffu, a), true);
             else
                 draw_rect(0, 0, plat_width(), plat_height(), argb_alpha(TH_BG | 0xff000000u, a));
-            /* the app's wide logo (assets/logo.png, from Supermodel's build; its glow fades into the background), else its name */
-            static PlatTexture *logo;
-            static bool logo_tried;
-            if (!logo_tried)
-            {
-                logo_tried = true;
-                char path[SwanStationPS5_PATH_MAX];
-                plat_asset_path(path, sizeof(path), "logo.png");
-                int lw, lh, ln;
-                uint8_t *rgba = stbi_load(path, &lw, &lh, &ln, 4);
-                if (rgba)
-                {
-                    logo = plat_texture_create(rgba, lw, lh, true);
-                    stbi_image_free(rgba);
-                }
-            }
-            if (logo)
-            {
-                int lw = 1, lh = 1;
-                plat_texture_size(logo, &lw, &lh);
-                const float h = fminf(fminf(plat_height() * 0.6f, 680.0f), plat_width() * 0.7f * lh / lw), w = h * lw / lh;
-                const float top = plat_height() * 0.5f - h * 0.5f - 40.0f + 12.0f * rise;
-                plat_draw_texture(logo, CENTER_X - w * 0.5f, top, w, h, argb_alpha(0xffffffffu, a), true);
-                text_draw(CENTER_X, top + h + 28, 26, FONT_REGULAR, argb_alpha(TH_TEXT_DIM, a), ALIGN_CENTER,
-                          tr(STATION_ARCADE_SYSTEMS));
-            }
-            else
+            /* the app's wide logo (assets/logo.png: Supermodel's build's, NaomiStation's wordmark), else its name */
+            if (!draw_app_logo(a, rise))
             {
                 const float cy = plat_height() * 0.5f - 60.0f + 12.0f * rise;
                 text_draw(CENTER_X, cy, 96, FONT_BOLD, argb_alpha(TH_TEXT, a), ALIGN_CENTER, SwanStationPS5_TITLE);

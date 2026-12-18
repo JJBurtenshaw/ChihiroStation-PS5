@@ -55,12 +55,6 @@ static const Row STEREO_VERSION[] = {
      K_INFO, APPLY_NOW, SP_VERSION, true, NO_FIELD, NULL, 0, 0, NULL},
 };
 
-static const Row STEREO_CREDITS[] = {
-    /* About's credits: the emulator (who made the app and the interface: the sidebar; everyone else: Credits and licences) */
-    {NULL, "Emulators", "Gearsystem, the Master System emulator, by Ignacio Sanchez; Mesen, the NES emulator, by Sour; and MAME, the arcade emulator, by MAMEdev; each as a libretro core.", K_INFO, APPLY_NOW, SP_CREDIT, true, NO_FIELD,
-     (const char *const[]){"Ignacio Sanchez, Sour, MAMEdev"}, 1, 0, NULL},
-};
-
 static const Row STEREO_PEOPLE[] = {
     {"People", "Who's playing", "Profiles: each person keeps their own saves, save states, settings, play time and favourites. Games and covers are shared.",
      K_ACTION, APPLY_NOW, SP_WHO, true, NO_FIELD, NULL, 0, 0, NULL},
@@ -107,7 +101,7 @@ static const StationSwap STATION_SWAPS[] = {
     SWAP(SYSTEM, "Who's playing", STEREO_PEOPLE),
     SWAP(ABOUT, "Version", STEREO_VERSION),
     DROP(ABOUT, "BIOS"),
-    SWAP(ABOUT, "Created by", STEREO_CREDITS),
+    DROP(ABOUT, "Created by"),
     DROP(ABOUT, "Check for updates"),
     DROP(ABOUT, "Check when " SwanStationPS5_TITLE " starts"),
 };
