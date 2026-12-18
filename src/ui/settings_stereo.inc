@@ -22,7 +22,7 @@ static const Row STEREO_PADS[] = {
 
 static const char *const STEREO_GUNS[] = {"Automatic", "Light Phaser", "Off"};
 static const Row STEREO_GUN[] = {
-    {"Accessories", "Light gun", "Sega's Light Phaser in the Master System's port 1, aimed by tilting the controller (its motion sensor; {R3} centres it); {R2} fires; hold {L2} or {Square} to aim off the screen. Automatic: for Missile Defense 3-D, the 3D game made for it. Its crosshair is drawn into the game's picture, so it shows in the headset too.",
+    {"Accessories", "Light gun", "Sega's Light Phaser in the Master System's port 1, aimed by tilting the controller (its motion sensor; {L3} centres it); {R2} fires; hold {L2} or {Square} to aim off the screen. Automatic: for Missile Defense 3-D, the 3D game made for it. Its crosshair is drawn into the game's picture, so it shows in the headset too.",
      K_CHOICE, APPLY_NEXT_GAME, SP_NONE, false, INT_FIELD(md_gun), STEREO_GUNS, 3, 0, NULL},
     {NULL, "Crosshair", "With the Light Phaser: a mark where the controller aims. Off: aim by the game's own sights, as with the real gun.",
      K_CHOICE, APPLY_NOW, SP_NONE, false, INT_FIELD(crosshair), CROSSHAIR_STYLES, 6, 0, NULL},
