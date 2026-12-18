@@ -49,12 +49,6 @@ static const Row PCE_BIOS[] = {
      K_INFO, APPLY_NOW, SP_BIOS, true, NO_FIELD, NULL, 0, 0, NULL},
 };
 
-static const Row PCE_CREDITS[] = {
-    /* About's credits: the emulator (who made the app and the interface: the sidebar; everyone else: Credits and licences) */
-    {NULL, "Emulator", "Geargrafx, the PC Engine emulator, by Ignacio Sanchez (drhelius).", K_INFO, APPLY_NOW, SP_CREDIT, true, NO_FIELD,
-     (const char *const[]){"Ignacio Sanchez"}, 1, 0, NULL},
-};
-
 static const Row PCE_PEOPLE[] = {
     {"People", "Who's playing", "Profiles: each person keeps their own saves, save states, settings, play time and favourites. Games and covers are shared.",
      K_ACTION, APPLY_NOW, SP_WHO, true, NO_FIELD, NULL, 0, 0, NULL},
@@ -115,7 +109,7 @@ static const StationSwap STATION_SWAPS[] = {
     SWAP(SYSTEM, "Who's playing", PCE_PEOPLE),
     SWAP(ABOUT, "Version", PCE_VERSION),
     DROP(ABOUT, "BIOS"),
-    SWAP(ABOUT, "Created by", PCE_CREDITS),
+    DROP(ABOUT, "Created by"),
     DROP(ABOUT, "Check for updates"),
     DROP(ABOUT, "Check when " SwanStationPS5_TITLE " starts"),
 };

@@ -88,12 +88,6 @@ static const Row SATURN_SAVES[] = {
      K_ACTION, APPLY_NOW, SP_MEMCARDS, true, NO_FIELD, NULL, 0, 0, NULL},
 };
 
-static const Row SATURN_CREDITS[] = {
-    /* About's credits: the emulator (who made the app and the interface: the sidebar; everyone else: Credits and licences) */
-    {NULL, "Emulator", "Ymir, the Sega Saturn emulator, by StrikerX3.", K_INFO, APPLY_NOW, SP_CREDIT, true, NO_FIELD,
-     (const char *const[]){"StrikerX3"}, 1, 0, NULL},
-};
-
 static const Row SATURN_PEOPLE[] = {
     {"People", "Who's playing", "Profiles: each person keeps their own Saturn backup memory, save states, settings, play time and favourites. Games and covers are shared.",
      K_ACTION, APPLY_NOW, SP_WHO, true, NO_FIELD, NULL, 0, 0, NULL},
@@ -133,7 +127,7 @@ static const StationSwap STATION_SWAPS[] = {
     DROP(CONTROLS, "Touchpad shortcuts"),
     SWAP(ABOUT, "Version", SATURN_VERSION),
     DROP(ABOUT, "BIOS"),
-    SWAP(ABOUT, "Created by", SATURN_CREDITS),
+    DROP(ABOUT, "Created by"),
     DROP(ABOUT, "Check for updates"), /* SwanStationPS5's releases: YmirStation doesn't update itself */
     DROP(ABOUT, "Check when " SwanStationPS5_TITLE " starts"),
     /* the USB disc drive: copying and playing discs read PS1 discs only */
