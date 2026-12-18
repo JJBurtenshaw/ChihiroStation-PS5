@@ -83,12 +83,6 @@ static const Row MD_BIOS_ROW[] = {
      K_ACTION, APPLY_NOW, SP_PAGE, true, NO_FIELD, NULL, 0, 0, NULL},
 };
 
-static const Row MD_CREDITS[] = {
-    /* About's credits: the emulator (who made the app and the interface: the sidebar; everyone else: Credits and licences) */
-    {NULL, "Emulator", "BlastEm, the Mega Drive emulator, by Michael Pavone.", K_INFO, APPLY_NOW, SP_CREDIT, true, NO_FIELD,
-     (const char *const[]){"Michael Pavone"}, 1, 0, NULL},
-};
-
 static const Row MD_PEOPLE[] = {
     {"People", "Who's playing", "Profiles: each person keeps their own saves, save states, settings, play time and favourites. Games and covers are shared.",
      K_ACTION, APPLY_NOW, SP_WHO, true, NO_FIELD, NULL, 0, 0, NULL},
@@ -135,7 +129,7 @@ static const StationSwap STATION_SWAPS[] = {
     SWAP(SYSTEM, "Who's playing", MD_PEOPLE),
     SWAP(ABOUT, "Version", MD_VERSION),
     DROP(ABOUT, "BIOS"), /* on System, first: MD_BIOS_ROW */
-    SWAP(ABOUT, "Created by", MD_CREDITS),
+    DROP(ABOUT, "Created by"),
     DROP(ABOUT, "Check for updates"),
     DROP(ABOUT, "Check when " SwanStationPS5_TITLE " starts"),
 };
