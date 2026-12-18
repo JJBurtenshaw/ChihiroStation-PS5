@@ -410,7 +410,7 @@ static bool config_apply(Settings *s, const char *path)
         else if (strcmp(key, "saturn_controller1") == 0)
             s->saturn_pad1 = atoi(value) % 5;
         else if (strcmp(key, "saturn_controller2") == 0)
-            s->saturn_pad2 = atoi(value) % 4;
+            s->saturn_pad2 = atoi(value) % 6;
         /* before Automatic (0.2.0): 0 Control Pad (the default, now Automatic), 1.. the others, one place on */
         else if (strcmp(key, "saturn_pad1") == 0)
             s->saturn_pad1 = atoi(value) % 4 ? atoi(value) % 4 + 1 : 0;

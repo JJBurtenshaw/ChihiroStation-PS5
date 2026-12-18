@@ -246,7 +246,8 @@ your head doesn't move the picture. Take a break if it's uncomfortable.
 **Light guns:** the Menacer and the Justifier go in port 2. Point the DualSense at the screen to aim (motion sensor),
 R2 fires, R3 re-centres the aim, hold L2 or Square to aim off the screen (a Justifier reload). The Menacer also has
 Cross and Circle (A and B) and Options (Start). In Lethal Enforcers the menus are worked from the pad in port 1; its
-Gun Adjust screen fits the aim to you. BlastEm has no light guns of its own: MegaStation adds them
+Gun Adjust screen fits the aim to you. The Justifiers come as a pair: player 2 aims the second (the pink one) with the
+second controller, its crosshair in the next colour along. BlastEm has no light guns of its own: MegaStation adds them
 (`cores/blastem/patches`), the way Genesis Plus GX emulates them.
 
 **Four players:** each PS5 controller is a player. Players 3 and 4 play through a multitap in port 1, Sega's Team
