@@ -44,6 +44,56 @@ int arcade_sets_of(const char *name, char *out, size_t size)
     return -1;
 }
 
+/* How many play at once on one cabinet, by the game's main set (its parent's for another): MAME's controls for each
+ * game (naomi.cpp, dc_atomiswave.cpp), one cabinet's for the racing, flight, card and medal games, which link
+ * cabinets for more; a game not here shows no "Players" pill */
+static const struct
+{
+    const char *set;
+    int players;
+} PLAYERS[] = {
+    {"18wheelr", 1}, {"alienfnt", 2}, {"alpilot", 1}, {"anmlbskt", 2}, {"anpanman2", 1}, {"asndynmt", 2},
+    {"ausfache", 2}, {"azumanga", 2}, {"basschal", 1}, {"bdrdown", 2}, {"beachspi", 2}, {"blokpong", 2},
+    {"capsnk", 2}, {"cfield", 2}, {"chocomk", 2}, {"claychal", 2}, {"cleoftp", 2}, {"clubk2k3", 1},
+    {"clubkcyc", 1}, {"clubkprz", 1}, {"clubkpzb", 1}, {"confmiss", 2}, {"crackndj", 2}, {"crakndj2", 2},
+    {"crzytaxi", 1}, {"csmash", 2}, {"cspike", 2}, {"cvs2", 2}, {"cvsgd", 2}, {"deathcox", 2},
+    {"demofist", 2}, {"derbyoc", 1}, {"derbyoc2", 1}, {"dirtypig", 2}, {"doa2m", 2}, {"dolphin", 2},
+    {"dragntr", 1}, {"dragntr2", 1}, {"dragntr3", 1}, {"dybb99", 2}, {"dybbnao", 2}, {"dygolf", 1},
+    {"f355", 1}, {"f355twn2", 1}, {"fotns", 2}, {"ftspeed", 1}, {"ggisuka", 4}, {"ggram2", 2},
+    {"ggx", 2}, {"ggx15", 2}, {"ggxx", 2}, {"ggxxac", 2}, {"ggxxrl", 2}, {"ggxxsla", 2},
+    {"gram2000", 2}, {"gundmct", 2}, {"gundmxgd", 2}, {"gunsur2", 1}, {"gwing2", 2}, {"hmgeo", 2},
+    {"hopper", 1}, {"ikaruga", 2}, {"illvelo", 2}, {"inidv3cy", 1}, {"initd", 1}, {"initdv2j", 1},
+    {"initdv3e", 1}, {"inunoos", 1}, {"jambo", 1}, {"jingystm", 2}, {"karous", 2}, {"keyboard", 1},
+    {"kingrt66", 1}, {"kofnw", 2}, {"kofxi", 2}, {"kov7sprt", 2}, {"kurucham", 2}, {"lupinsho", 2},
+    {"luptype", 2}, {"mamonoro", 2}, {"manicpnc", 2}, {"marstv", 2}, {"maxspeed", 1}, {"mazan", 2},
+    {"mbaa", 2}, {"meltyb", 2}, {"meltybld", 2}, {"moeru", 2}, {"mok", 2}, {"monkeyba", 1},
+    {"mslug6", 2}, {"mushi2k3", 2}, {"mushi2k61", 2}, {"mushi2k62", 2}, {"mushik2e", 2}, {"mushik4e", 2},
+    {"mushike", 2}, {"mvsc2", 2}, {"ngbc", 2}, {"ninjaslt", 2}, {"ntvmys", 1}, {"otrigger", 1},
+    {"pjustic", 2}, {"pstone", 2}, {"pstone2", 2}, {"psyvar2", 2}, {"puyoda", 2}, {"puyofev", 2},
+    {"qmegamis", 2}, {"quizqgd", 2}, {"radirgy", 2}, {"radirgyn", 2}, {"rangrmsn", 1}, {"rhytngk", 1},
+    {"ringout", 4}, {"rumblef", 2}, {"rumblef2", 2}, {"salmankt", 2}, {"samba", 2}, {"samba2k", 2},
+    {"samsptk", 2}, {"senko", 2}, {"senkosp", 2}, {"sfz3ugd", 2}, {"sgdrvsim", 1}, {"sgtetris", 2},
+    {"shaktam", 2}, {"shaktamb", 2}, {"shaktmsp", 2}, {"shikgam2", 2}, {"shootopl", 2}, {"shootpl", 2},
+    {"shootplm", 2}, {"shors2k2", 1}, {"sl2007", 2}, {"slasho", 2}, {"smlg99", 2}, {"soulsurf", 2},
+    {"spawn", 2}, {"spkrbtl", 2}, {"sprtjam", 2}, {"sprtshot", 2}, {"ss2005", 1}, {"sstrkfgt", 1},
+    {"starseek", 2}, {"suchie3", 1}, {"sushibar", 2}, {"takoron", 2}, {"tduno", 1}, {"tduno2", 1},
+    {"tetkiwam", 2}, {"tokyobus", 1}, {"toukon4", 2}, {"toyfight", 2}, {"trgheart", 2}, {"trizeal", 2},
+    {"undefeat", 2}, {"usagiym", 1}, {"vathlete", 2}, {"vf4", 2}, {"vf4cart", 2}, {"vf4evo", 2},
+    {"vf4tuned", 2}, {"vfurlong", 1}, {"virnbao", 2}, {"vonot", 2}, {"vs2_2k", 2}, {"vstrik3", 2},
+    {"vtenis2c", 2}, {"vtennis", 2}, {"waidrive", 2}, {"wccf116", 1}, {"wccf212e", 1}, {"wccf234j", 1},
+    {"wccf310j", 1}, {"wccf322e", 1}, {"wccf341j", 1}, {"wccf400j", 1}, {"wldkicks", 2}, {"wldrider", 1},
+    {"wrungpo", 1}, {"wsbbgd", 2}, {"wwfroyal", 2}, {"xtrmhnt2", 2}, {"xtrmhunt", 2}, {"zerogu2", 2},
+    {"zombrvn", 2}, {"zunou", 1},
+};
+
+static int players_of_set(const char *set)
+{
+    for (size_t i = 0; set && i < sizeof(PLAYERS) / sizeof(PLAYERS[0]); ++i)
+        if (!strcasecmp(PLAYERS[i].set, set))
+            return PLAYERS[i].players;
+    return 0;
+}
+
 bool arcade_game_info(const char *path, ArcadeGame *out)
 {
     if (!path || !out)
@@ -66,6 +116,7 @@ bool arcade_game_info(const char *path, ArcadeGame *out)
             str_copy(out->board, sizeof(out->board), GAMES[i].system);
             str_copy(out->media, sizeof(out->media), GAMES[i].media);
             out->non_game = GAMES[i].non_game != 0;
+            out->players = players_of_set(GAMES[i].parent[0] ? GAMES[i].parent : GAMES[i].name);
             return true;
         }
     return false;

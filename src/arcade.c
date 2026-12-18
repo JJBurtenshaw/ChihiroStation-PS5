@@ -27,6 +27,7 @@ bool arcade_game_info(const char *path, ArcadeGame *out)
     str_copy(out->about, sizeof(out->about), info.about);
     str_copy(out->controls, sizeof(out->controls), info.controls);
     out->buttons = info.buttons;
+    out->players = info.players;
     return true;
 }
 #endif
