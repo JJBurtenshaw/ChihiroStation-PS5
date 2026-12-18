@@ -356,9 +356,17 @@ static void *prof_thread(void *arg)
 
 /* ---------------------------------------------------------------- the core's thread */
 
+static uint64_t g_boot_ns; /* when booting began, until the first picture (say) */
+
 static void *core_thread(void *arg)
 {
     (void)arg;
+    /* The disc at a quarter of the drive's time, not its whole: a Chihiro game reads from the media board's
+     * memory, the disc copied into it before the game starts, not from a drive. The drive's whole time held most
+     * games on a blank screen about 15 seconds as they loaded. A quarter still makes the reading thread wait, so
+     * the game's other threads run meanwhile as on the console (kernel/io.c, device_time). */
+    nc_io_set_device_time(1);
+    g_boot_ns = now_ns();
     say("booting");
     if (!nc_core_boot(&g_core, g_disc_fd))
     {
@@ -690,6 +698,11 @@ static void show_frame(void)
             hle_disp_release(g_frame.slot);
         g_frame = f;
         g_have_frame = true;
+        if (g_boot_ns)
+        {
+            say("the game's first picture, %.1f s after booting", (now_ns() - g_boot_ns) / 1e9);
+            g_boot_ns = 0;
+        }
     }
     hle_disp_use_end();
     if (!g_have_frame || !vk)
