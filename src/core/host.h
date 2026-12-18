@@ -27,6 +27,11 @@ const char *host_emulator_for(const Settings *settings, const char *serial);
 void host_set_pads(const PadState pads[SwanStationPS5_MAX_PADS]);
 /* Port 1's device for the next host_load: 0 a pad, 1 GunCon, 2 Justifier. */
 void host_set_gun(int device);
+#if defined(STATION_MD)
+/* MegaStation: the multitap in port 1 for the next host_load (controls_md_multitap_for): 0 none, 1 the Team Player, 2 the
+ * 4 Way Play */
+void host_set_md_multitap(int tap);
+#endif
 #if defined(STATION_MD) && defined(STATION_VR)
 /* MegaStation and PS VR2: the game's frames to the headset (on: Settings > PS VR2 on); the Sega VR headset in port 2
  * for the next game started (Nuclear Rush, with PS VR2 on), and where the player's head points (degrees turned right of

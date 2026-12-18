@@ -272,6 +272,8 @@ typedef struct
                              * 3 the Justifier */
     int md_gun;             /* MegaStation: a light gun in port 2, aimed the same way: 0 Automatic, 1 the Menacer, 2 none,
                              * 3 the Justifier */
+    int md_multitap;        /* MegaStation: a multitap in port 1 for players 3 and 4: 0 Automatic (the games made for one),
+                             * 1 none, 2 Sega's Team Player, 3 EA's 4 Way Play */
     int vb_view;            /* RedStation: the TV's 3D view (src/core/stereo.h, StereoView): 0 one eye, 1 red/cyan, 2 red/blue,
                              * 3 a 3D TV's side by side, 4 cross-eyed */
     int stereo_shift;       /* StereoStation: the eyes' pictures moved apart (+) or together (-), in pixels: a game's
