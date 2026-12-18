@@ -14,7 +14,8 @@
 #define STATION_MAME_FOLDER 1                           /* a MAME ROMs folder read as it is: the sets on the game list, a
                                                          * GD-ROM's CHD in a folder of its set's name (src/library.c) */
 #define STATION_BIOS_SETS "chihiro"                     /* the board's BIOS sets: beside the games, not games */
-#define STATION_ARCADE_ART 1                            /* title screens and gameplay pictures downloaded (arcade_art_url) */
+/* no STATION_ARCADE_ART: no site has good Chihiro title screens or gameplay pictures (ArcadeDB's came blank), so the
+ * shelf takes them from the NFS shares and the console only */
 #define STATION_ARCADE_PADS 1                           /* a coin on a touchpad press; Test and Service on the D-pad */
 #define STATION_TEST_MENU 1                             /* Enable Test Menu in the game menu: D-pad up Test, down Service */
 #define STATION_MENU_REMAP 1                            /* Buttons in the game menu: Settings' button mapping */
