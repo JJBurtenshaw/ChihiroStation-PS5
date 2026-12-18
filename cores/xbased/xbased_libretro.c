@@ -669,7 +669,11 @@ static const Control DRIVE_DR[] = {{"Accelerate", 7}, {"Brake", 6}, {"Button 1",
                                    {"Drive", 4},      {"Reverse", 5}};
 static const Control DRIVE_H[] = {{"Accelerate", 7}, {"Brake", 6},     {"Button 1", 0},  {"Button 2", 1},
                                   {"View change", 3}, {"Gear up", 4}, {"Gear down", 5}};
-static const Control GUN[] = {{"Trigger", 0}, {"Weapon change", 5}, {"Pedal / action", 4}};
+/* the guns' switches besides the trigger (arcade/jvs.c, k_gun_cal): LB's (white) and RB's (black) */
+static const Control GUN[] = {{"Trigger", 0}, {"Weapon change", 5}, {"Pedal", 4}};          /* Virtua Cop 3 */
+static const Control GUN_GHOST[] = {{"Trigger", 0}, {"Action", 5}, {"Weapon change", 4}}; /* Ghost Squad */
+static const Control GUN_HOTD[] = {{"Trigger", 0}, {"Reload", 5}};                       /* House of the Dead III */
+static char g_set[256]; /* the game's set (buttons_load) */
 static const Control BUTTONS[] = {{"Button 1", 0}, {"Button 2", 1}, {"Button 3", 2},
                                   {"Button 4", 3}, {"Button 5", 4}, {"Button 6", 5}};
 
@@ -681,7 +685,9 @@ static const Control *controls(int *count)
     if (kind == NC_ARC_DRIVE)
         return lever == 2 ? LIST(DRIVE_DR) : lever == 3 ? LIST(DRIVE_H) : LIST(DRIVE_SPRING);
     if (kind == NC_ARC_GUN)
-        return LIST(GUN);
+        return !strncasecmp(g_set, "ghostsq", 7) ? LIST(GUN_GHOST)
+               : !strncasecmp(g_set, "hotd3", 5) ? LIST(GUN_HOTD)
+                                                 : LIST(GUN);
     return LIST(BUTTONS);
 #undef LIST
 }
@@ -708,6 +714,7 @@ static void buttons_load(const char *game_path)
     char *dot = strrchr(set, '.');
     if (dot)
         *dot = 0;
+    snprintf(g_set, sizeof(g_set), "%s", set);
     mkdir("/data/ChihiroStation/buttons", 0755);
     snprintf(g_map_file, sizeof(g_map_file), "/data/ChihiroStation/buttons/%s.ini", set);
     FILE *f = fopen(g_map_file, "r");
