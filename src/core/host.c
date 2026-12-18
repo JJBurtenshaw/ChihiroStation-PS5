@@ -803,6 +803,7 @@ static int vb_ab;         /* with the face buttons as the right D-pad, where A, 
 #if defined(STATION_PCE)
 static bool pce_six_button; /* Settings > Controls > Six-button pad */
 static bool pce_turbo;      /* Turbo buttons (the two-button pad's) */
+static bool pce_tap;        /* the Turbo Tap is plugged in: Settings says so, or a second controller is connected */
 static int pce_turbo_rate = 15; /* their presses a second */
 static unsigned turbo_frame; /* counts the frames run, for the turbo's beat */
 #endif
@@ -1381,7 +1382,10 @@ static void apply_pce_options(const Settings *s)
     (void)cards;
     set_option("geargrafx_cdrom_bios", "System Card 3"); /* the card pce_prepare_bios chose, under that name */
     set_option("geargrafx_no_sprite_limit", s->pce_sprite_limit ? "Enabled" : "Disabled");
-    set_option("geargrafx_turbotap", s->multitap ? "Enabled" : "Disabled");
+    /* the PC Engine has one controller port: a second player needs the Turbo Tap. It goes in with a second controller
+     * (or always, with Settings > Controls > Turbo Tap on); one player reads the tap's first pad as the bare port */
+    pce_tap = s->multitap || plat_pad_name(1) != NULL;
+    set_option("geargrafx_turbotap", pce_tap ? "Enabled" : "Disabled");
     set_option("geargrafx_aspect_ratio", "4:3 DAR"); /* as on a TV, whatever the game's width */
     set_option("geargrafx_backup_ram", "Enabled");
     set_option("geargrafx_cdrom_preload", "Disabled"); /* the disc is read as it plays, NFS shares included */
@@ -4352,6 +4356,14 @@ void host_set_pads(const PadState pads[SwanStationPS5_MAX_PADS])
     }
 #endif
 #if defined(STATION_PCE)
+    /* a second controller connected while a game runs: the Turbo Tap goes in, so player 2 plays (it stays in after) */
+    if (loaded && core == &GEARGRAFX && !pce_tap && pad_state[1].connected)
+    {
+        emu_sync();
+        pce_tap = true;
+        set_option("geargrafx_turbotap", "Enabled");
+        SwanStationPS5_log("host: the Turbo Tap plugged in (a second controller connected)");
+    }
     /* TurboStation's turbo buttons, with the two-button pad: Square presses II (Cross) and Triangle I (Circle) over and
      * over, pce_turbo_rate times a second, held down half of each beat */
     if (pce_turbo && !pce_six_button)
@@ -4572,11 +4584,11 @@ static void apply_devices_for(bool analog)
 #elif defined(STATION_PCE)
     if (core == &GEARGRAFX)
     {
-        /* the PC Engine's pad in every port (five with the Turbo Tap): the two-button one, or the Avenue Pad 6
-         * (Geargrafx's joypad subclass 2) */
+        /* the PC Engine's pad in each of the Turbo Tap's five ports (plugged in with a second controller, even while a
+         * game runs: apply_pce_options): the two-button one, or the Avenue Pad 6 (Geargrafx's joypad subclass 2) */
         (void)analog;
         const unsigned device = RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, (pce_six_button ? 2 : 0));
-        for (unsigned port = 0; port < (multitap ? 5u : 2u); ++port)
+        for (unsigned port = 0; port < 5u; ++port)
             core->set_controller_port_device(port, device);
         return;
     }
