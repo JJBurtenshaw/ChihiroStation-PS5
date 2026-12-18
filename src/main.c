@@ -3921,7 +3921,7 @@ void app_start_game(int index, bool resume)
         play_load_resume();
     plat_prepare_game(&app.settings);
     if (controls_gun_active())
-        app_toast("Light gun: point the controller at the screen, {R2} fires, {R3} re-centres");
+        app_toast("Light gun: point the controller at the screen, {R2} fires, {L3} re-centres");
     app.screen = SCREEN_GAME;
 }
 
@@ -4491,10 +4491,19 @@ static void game_screen(PadState *pads)
          * ChihiroStation's held 2 seconds */
         if (touch_of[i])
             pads[i].buttons &= ~(BIT(BTN_L3) | BIT(BTN_R3));
+        if (i == 0)
+        {
+            /* L3 centres a gun game's sight (controls.c), taken here as the cabinet never sees it */
+            static bool l3_was;
+            const bool l3 = (pads[0].buttons & BIT(BTN_L3)) != 0;
+            if (l3 && !l3_was)
+                controls_recenter();
+            l3_was = l3;
+        }
         pads[i].buttons &= ~BIT(BTN_L3);
 #if defined(STATION_CHIHIRO)
-        /* ChihiroStation: no stick ever reaches Test, Service or a coin. L3 and R3 go to no cabinet button (R3 still
-         * centres the gun games' sight, in controls_apply, then is taken off: arcade_cabinet_buttons). Test and Service
+        /* ChihiroStation: no stick ever reaches Test, Service or a coin. L3 and R3 go to no cabinet button (L3
+         * centres the gun games' sight, just above). Test and Service
          * come only from the D-pad itself, read here before the stick can drive it, and only with Enable Test Menu on
          * for the game (the game menu): a press of Up is Test, of Down Service, and the game sees neither. Off, the
          * D-pad is the game's alone. */

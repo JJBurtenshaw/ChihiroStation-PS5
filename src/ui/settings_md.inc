@@ -22,7 +22,7 @@ static const char *const MD_GUNS[] = {"Automatic", "Menacer", "Justifier", "Off"
 static const unsigned char MD_GUN_ORDER[] = {0, 1, 3, 2}; /* (the setting's values: 2 Off, 3 Justifier) */
 
 static const Row MD_GUN[] = {
-    {"Accessories", "Light gun", "A light gun in port 2 in place of the second pad, aimed by tilting the controller (its motion sensor; {R3} centres it), {R2} fires; hold {L2} or {Square} to aim off the screen. Sega's Menacer also has {Cross} A, {Circle} B and {Options} Start; Konami's Justifier, Lethal Enforcers' (I and II), has {Options} Start, and its menus are worked from the pad in port 1. A game's Gun Adjust screen fits the aim to you. Automatic: each to the games made for it (Menacer 6-Game Cartridge, T2: The Arcade Game, Body Count...; Lethal Enforcers, Snatcher).",
+    {"Accessories", "Light gun", "A light gun in port 2 in place of the second pad, aimed by tilting the controller (its motion sensor; {L3} centres it), {R2} fires; hold {L2} or {Square} to aim off the screen. Sega's Menacer also has {Cross} A, {Circle} B and {Options} Start; Konami's Justifier, Lethal Enforcers' (I and II), has {Options} Start, and its menus are worked from the pad in port 1. A game's Gun Adjust screen fits the aim to you. Automatic: each to the games made for it (Menacer 6-Game Cartridge, T2: The Arcade Game, Body Count...; Lethal Enforcers, Snatcher).",
      K_CHOICE, APPLY_NEXT_GAME, SP_NONE, false, INT_FIELD(md_gun), MD_GUNS, 4, 0, MD_GUN_ORDER},
     STATION_CROSSHAIR_ROWS,
 };

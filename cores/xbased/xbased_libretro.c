@@ -787,9 +787,14 @@ static int16_t stick(unsigned port, unsigned index, unsigned id, bool flip)
     return (int16_t)(v < -32768 ? -32768 : v > 32767 ? 32767 : v);
 }
 
+bool controls_gun_active(void); /* the app's (src/controls.c): Gyro aiming on for this game */
+
 static void read_pads(void)
 {
     input_poll_cb();
+    int kind = NC_ARC_NONE, lever = 0;
+    nc_jvs_layout(&kind, &lever);
+    const bool gun_game = kind == NC_ARC_GUN;
     for (unsigned p = 0; p < 2; p++)
     {
         NcPadState s;
@@ -809,6 +814,26 @@ static void read_pads(void)
         s.ly = stick(p, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_Y, true);
         s.rx = stick(p, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X, false);
         s.ry = stick(p, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_Y, true);
+        if (p == 0 && gun_game)
+        {
+            /* a gun game: where player 1's gun points, in the left stick (y up) with the bit that says it sees the
+             * screen (arcade/jvs.c). Gyro aiming (the host's light gun, controls.c): where the controller points;
+             * else the left stick itself. Off the screen, the trigger is a reload. */
+            if (controls_gun_active())
+            {
+                const bool off = input_state_cb(p, RETRO_DEVICE_LIGHTGUN, 0, RETRO_DEVICE_ID_LIGHTGUN_IS_OFFSCREEN);
+                const int16_t gx = input_state_cb(p, RETRO_DEVICE_LIGHTGUN, 0, RETRO_DEVICE_ID_LIGHTGUN_SCREEN_X);
+                const int16_t gy = input_state_cb(p, RETRO_DEVICE_LIGHTGUN, 0, RETRO_DEVICE_ID_LIGHTGUN_SCREEN_Y);
+                s.lx = off ? 0 : gx;
+                s.ly = off ? 0 : (int16_t)(gy == -32768 ? 32767 : -gy);
+                if (!off)
+                    s.buttons |= NC_PAD_GUN_ONSCREEN;
+            }
+            else
+                s.buttons |= NC_PAD_GUN_ONSCREEN;
+            if ((s.buttons & NC_PAD_GUN_ONSCREEN) && !s.lx && !s.ly)
+                s.lx = 1; /* 0,0 is also a gun's "off the screen" */
+        }
         if (p == 0)
         {
             /* the cabinet's buttons: L3 Test, R3 Service (the host's: never from a stick) */
