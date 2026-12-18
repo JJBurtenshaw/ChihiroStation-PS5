@@ -246,7 +246,7 @@ index 347dbad..2e883ad 100644
  bool hle_vk_ready(void);
  
 diff --git a/native/arcade/chihiro.c b/native/arcade/chihiro.c
-index 9ddd4ba..e74c7a4 100644
+index 9ddd4ba..ee5fdfc 100644
 --- a/native/arcade/chihiro.c
 +++ b/native/arcade/chihiro.c
 @@ -11,11 +11,13 @@
@@ -292,7 +292,7 @@ index 9ddd4ba..e74c7a4 100644
 +    size_t size = 4;
 +    for (int i = 0; i < g_nsys; i++) {
 +        size += 12 + g_sys[i].len;
-     }
++    }
 +    uint8_t *b = malloc(size), *at = b;
 +    if (!b) {
 +        return NULL;
@@ -304,7 +304,7 @@ index 9ddd4ba..e74c7a4 100644
 +        memcpy(at + 8, &g_sys[i].len, 4);
 +        memcpy(at + 12, g_sys[i].data, g_sys[i].len);
 +        at += 12 + g_sys[i].len;
-+    }
+     }
 +    *n = size;
 +    return b;
 +}
@@ -397,7 +397,7 @@ index 9ddd4ba..e74c7a4 100644
      sys_load();
      for (int i = 0; i < g_nsys; i++) {
          const SysPart *p = &g_sys[i];
-@@ -311,9 +402,10 @@ void nc_chihiro_sys_read(uint64_t off, uint8_t *buf, uint32_t len)
+@@ -311,14 +402,25 @@ void nc_chihiro_sys_read(uint64_t off, uint8_t *buf, uint32_t len)
              memcpy(buf + (a - off), p->data + (a - p->off), (size_t)(b - a));
          }
      }
@@ -409,7 +409,22 @@ index 9ddd4ba..e74c7a4 100644
  {
      sys_load();
      if (!len || !g_sys_path[0]) {
-@@ -361,6 +453,13 @@ void nc_chihiro_sys_write(uint64_t off, const uint8_t *buf, uint32_t len)
+         return;
+     }
++    /* a part that holds all of it already: the bytes in place (the games
++     * write their whole save again each time, megabytes at a time) */
++    for (int i = 0; i < g_nsys; i++) {
++        SysPart *p = &g_sys[i];
++        if (p->off <= off && off + len <= p->off + p->len) {
++            memcpy(p->data + (off - p->off), buf, len);
++            sys_save();
++            return;
++        }
++    }
+     /* the parts it touches or meets, one with the new bytes */
+     uint64_t lo = off, hi = off + len, total = 0;
+     for (int i = 0; i < g_nsys; i++) {
+@@ -361,6 +463,13 @@ void nc_chihiro_sys_write(uint64_t off, const uint8_t *buf, uint32_t len)
      sys_save();
  }
  
@@ -1831,6 +1846,31 @@ index c1c5f52..c0596f2 100644
      uint32_t eip;
      uint32_t v;
      if (g_nc_idle_waiting) {
+diff --git a/native/kernel/io.c b/native/kernel/io.c
+index c246f21..7b5ec2b 100644
+--- a/native/kernel/io.c
++++ b/native/kernel/io.c
+@@ -2983,8 +2983,19 @@ static uint64_t NtWriteFile(NcKernel *k, NcFrame *f, const uint32_t *a)
+     if (!nc_kernel_resident(k, a[5], a[6], false)) {
+         return 0;
+     }
++    const uint64_t t0 = nc_ke_now_ns();
+     nc_vm_will_read(a[5], a[6]); /* pwrite from a page without access fails rather than faults */
+-    return write_data(k, a, nc_vm_host(k->vm, a[5]), a[6], a[5], true);
++    const uint64_t t1 = nc_ke_now_ns();
++    const uint64_t r = write_data(k, a, nc_vm_host(k->vm, a[5]), a[6], a[5], true);
++    const uint64_t t2 = nc_ke_now_ns();
++    if (t2 - t0 > 20000000u) {
++        static unsigned logged;
++        if (logged++ < 16) {
++            nc_log("xbased-native-slow", "NtWriteFile of %u bytes at %08x: the buffer's pages ready %.1f ms, the "
++                   "write %.1f ms", a[6], a[5], (t1 - t0) / 1e6, (t2 - t1) / 1e6);
++        }
++    }
++    return r;
+ }
+ 
+ /* NtWriteFileGather(FileHandle, Event, ApcRoutine, ApcContext, IoStatusBlock,
 diff --git a/native/kernel/kernel.c b/native/kernel/kernel.c
 index 17c8ce5..fb4c5ec 100644
 --- a/native/kernel/kernel.c
