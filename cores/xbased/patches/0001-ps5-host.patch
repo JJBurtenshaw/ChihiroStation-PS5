@@ -438,6 +438,40 @@ index 9ddd4ba..ee5fdfc 100644
  static void note_port(uint16_t port, bool out, uint32_t v)
  {
      static struct {
+diff --git a/native/arcade/jvs.c b/native/arcade/jvs.c
+index 13555a9..164d195 100644
+--- a/native/arcade/jvs.c
++++ b/native/arcade/jvs.c
+@@ -55,6 +55,14 @@ void nc_jvs_start(const NcArcGame *game)
+     pthread_mutex_unlock(&g_lock);
+ }
+ 
++void nc_jvs_layout(int *kind, int *lever)
++{
++    pthread_mutex_lock(&g_lock);
++    *kind = g_io.kind;
++    *lever = g_io.lever;
++    pthread_mutex_unlock(&g_lock);
++}
++
+ bool nc_jvs_addressed(void)
+ {
+     pthread_mutex_lock(&g_lock);
+diff --git a/native/arcade/jvs.h b/native/arcade/jvs.h
+index f46945c..1f1e7e5 100644
+--- a/native/arcade/jvs.h
++++ b/native/arcade/jvs.h
+@@ -27,6 +27,10 @@ bool nc_jvs_addressed(void);
+ int nc_jvs_message(uint8_t dest, const uint8_t *body, int n, uint8_t *out, int cap);
+ 
+ /* The cabinet's Test and Service buttons (the game's menu has them). */
++/* The cabinet's controls, for the front end's Buttons page: the game's kind
++ * (NC_ARC_*) and its gear lever (0 none, 1 OutRun's up and down, 2 Crazy
++ * Taxi's drive and reverse, 3 an H gate) */
++void nc_jvs_layout(int *kind, int *lever);
+ void nc_jvs_set_test(bool down);
+ void nc_jvs_set_service(bool down);
+ /* The game's own free play is on (its system settings, baseboard.c): Start
 diff --git a/native/arcade/pic.c b/native/arcade/pic.c
 index deabd3e..9993981 100644
 --- a/native/arcade/pic.c

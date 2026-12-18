@@ -27,6 +27,24 @@ int app_embedded_menu_end(int result); /* main.c: the in-game menu over the host
 bool app_game_screenshot(int where, char *msg, size_t size); /* main.c: the game's picture kept (shot_page) */
 #define embedded_screenshot app_game_screenshot
 #endif
+#if defined(STATION_XBASED) && !defined(STATION_EMBEDDED)
+/* ChihiroStation: the game's cabinet controls on the Buttons page, as Supermodel's (cores/xbased/xbased_libretro.c) */
+#include "../embed.h"
+int xbased_retro_chihiro_buttons_count(void);
+const char *xbased_retro_chihiro_button_name(int index);
+int xbased_retro_chihiro_button_get(int index);
+void xbased_retro_chihiro_button_set(int index, int choice);
+void xbased_retro_chihiro_buttons_reset(void);
+#define embedded_buttons_count xbased_retro_chihiro_buttons_count
+#define embedded_button_name xbased_retro_chihiro_button_name
+#define embedded_button_get xbased_retro_chihiro_button_get
+#define embedded_button_set xbased_retro_chihiro_button_set
+#define embedded_buttons_reset xbased_retro_chihiro_buttons_reset
+#define embedded_button_choices(i) 0
+#define GAME_BUTTONS_PAGE 1
+#elif defined(STATION_EMBEDDED)
+#define GAME_BUTTONS_PAGE 1
+#endif
 
 #include <math.h>
 #include <stdio.h>
@@ -167,7 +185,10 @@ static bool item_shown_now(int i)
     if (i == MI_SAVE || i == MI_LOAD)
         return embedded_host_active() ? embedded_host_can_save() : true;
 #else
-#if defined(STATION_MENU_REMAP)
+#if defined(STATION_XBASED)
+    if (i == MI_BUTTONS) /* the game's cabinet controls (buttons_page) */
+        return app.game != NULL && xbased_retro_chihiro_buttons_count() > 0;
+#elif defined(STATION_MENU_REMAP)
     if (i == MI_BUTTONS) /* Settings' button mapping, from the game */
         return app.game != NULL;
 #endif
@@ -300,7 +321,7 @@ static void draw_slots(float x, float y, float w, bool active)
     plat_set_clip(0, 0, 0, 0);
 }
 
-#if defined(STATION_EMBEDDED)
+#if defined(GAME_BUTTONS_PAGE)
 /* The game's buttons: each one's pad button, changed with {Left} and {Right} at once (kept for the game by the host),
  * and Reset to defaults at the end. {Circle} goes back to the menu. */
 static void buttons_page(uint32_t pressed)
@@ -523,7 +544,7 @@ void menu_screen(uint32_t pressed)
         shot_page(pressed);
         return;
     }
-#if defined(STATION_EMBEDDED)
+#if defined(GAME_BUTTONS_PAGE)
     if (M.buttons)
     {
         buttons_page(pressed);
@@ -715,7 +736,15 @@ void menu_screen(uint32_t pressed)
             M.shot_cursor = 0;
             M.shot_y = 0;
             return;
-#if defined(STATION_MENU_REMAP) && !defined(STATION_EMBEDDED)
+#if defined(STATION_XBASED) && !defined(STATION_EMBEDDED)
+        case MI_BUTTONS: /* the game's cabinet controls (buttons_page) */
+            sfx_play(SFX_SELECT);
+            M.buttons = true;
+            M.button_cursor = 0;
+            M.button_y = 0;
+            M.button_scroll = 0;
+            return;
+#elif defined(STATION_MENU_REMAP) && !defined(STATION_EMBEDDED)
         case MI_BUTTONS:
             sfx_play(SFX_SELECT);
             app_open_remap(SCREEN_MENU);

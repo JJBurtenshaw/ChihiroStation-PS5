@@ -24,6 +24,7 @@
 #include <libretro_vulkan.h>
 
 #include "native/arcade/jvs.h"
+#include "native/arcade/profiles.h"
 #include "native/core/core.h"
 #include "native/dev/usb.h"
 #include "native/kernel/kernel.h"
@@ -356,6 +357,7 @@ static void *prof_thread(void *arg)
 
 /* ---------------------------------------------------------------- the core's thread */
 
+static void buttons_load(const char *game_path);
 static uint64_t g_boot_ns; /* when booting began, until the first picture (say) */
 
 static void *core_thread(void *arg)
@@ -576,6 +578,7 @@ bool retro_load_game(const struct retro_game_info *game)
         return false;
     }
     snprintf(g_nc_arc_key_zip, sizeof(g_nc_arc_key_zip), "%s", game->path);
+    buttons_load(game->path);
     xbased_ps5_name_file(chd);
     g_disc_fd = open(chd, O_RDONLY);
     xbased_ps5_name_fd(g_disc_fd, chd);
@@ -630,11 +633,141 @@ void retro_unload_game(void)
 
 /* ---------------------------------------------------------------- each frame */
 
+/* ---------------------------------------------------------------- the game's buttons (the game menu's Buttons) */
+
+/* The PS5's buttons a game's control can be on, in the game menu's order (src/embed.h, EMBED_PAD_BUTTONS): Cross,
+ * Circle, Square, Triangle, L1, R1, L2, R2, None */
+static const unsigned PAD_IDS[8] = {RETRO_DEVICE_ID_JOYPAD_B,  RETRO_DEVICE_ID_JOYPAD_A,  RETRO_DEVICE_ID_JOYPAD_Y,
+                                    RETRO_DEVICE_ID_JOYPAD_X,  RETRO_DEVICE_ID_JOYPAD_L,  RETRO_DEVICE_ID_JOYPAD_R,
+                                    RETRO_DEVICE_ID_JOYPAD_L2, RETRO_DEVICE_ID_JOYPAD_R2};
+#define PAD_NONE 8
+
+/* the Xbox pad's analog buttons (A, B, X, Y, black, white, LT, RT): which PS5 button each one is, at first and now */
+static const int MAP_DEFAULT[8] = {0, 1, 2, 3, 5, 4, 6, 7};
+static int g_map[8] = {0, 1, 2, 3, 5, 4, 6, 7};
+static char g_map_file[1200]; /* where the game's are kept: <data>/buttons/<set>.ini */
+
+/* A cabinet's controls, as the I/O board takes them from the pad (xbased's arcade/jvs.c): each one's name and the pad
+ * button it comes from */
+typedef struct
+{
+    const char *name;
+    int slot; /* 0 A, 1 B, 2 X, 3 Y, 4 black, 5 white, 6 LT, 7 RT */
+} Control;
+
+static const Control DRIVE_SPRING[] = {{"Accelerate", 7}, {"Brake", 6},        {"Button 1", 0},  {"Button 2", 1},
+                                       {"Button 3", 2},   {"View change", 3},  {"Shift up", 4},  {"Shift down", 5}};
+static const Control DRIVE_DR[] = {{"Accelerate", 7}, {"Brake", 6}, {"Button 1", 0}, {"Button 2", 1}, {"Button 3", 2},
+                                   {"Drive", 4},      {"Reverse", 5}};
+static const Control DRIVE_H[] = {{"Accelerate", 7}, {"Brake", 6},     {"Button 1", 0},  {"Button 2", 1},
+                                  {"View change", 3}, {"Gear up", 4}, {"Gear down", 5}};
+static const Control GUN[] = {{"Trigger", 0}, {"Weapon change", 5}, {"Pedal / action", 4}};
+static const Control BUTTONS[] = {{"Button 1", 0}, {"Button 2", 1}, {"Button 3", 2},
+                                  {"Button 4", 3}, {"Button 5", 4}, {"Button 6", 5}};
+
+static const Control *controls(int *count)
+{
+    int kind = NC_ARC_NONE, lever = 0;
+    nc_jvs_layout(&kind, &lever);
+#define LIST(a) (*count = (int)(sizeof(a) / sizeof(a[0])), a)
+    if (kind == NC_ARC_DRIVE)
+        return lever == 2 ? LIST(DRIVE_DR) : lever == 3 ? LIST(DRIVE_H) : LIST(DRIVE_SPRING);
+    if (kind == NC_ARC_GUN)
+        return LIST(GUN);
+    return LIST(BUTTONS);
+#undef LIST
+}
+
+static void buttons_save(void)
+{
+    if (!g_map_file[0])
+        return;
+    FILE *f = fopen(g_map_file, "w");
+    if (!f)
+        return;
+    for (int k = 0; k < 8; k++)
+        fprintf(f, "%d=%d\n", k, g_map[k]);
+    fclose(f);
+}
+
+static void buttons_load(const char *game_path)
+{
+    memcpy(g_map, MAP_DEFAULT, sizeof(g_map));
+    const char *base = strrchr(game_path, '/');
+    base = base ? base + 1 : game_path;
+    char set[256];
+    snprintf(set, sizeof(set), "%s", base);
+    char *dot = strrchr(set, '.');
+    if (dot)
+        *dot = 0;
+    mkdir("/data/ChihiroStation/buttons", 0755);
+    snprintf(g_map_file, sizeof(g_map_file), "/data/ChihiroStation/buttons/%s.ini", set);
+    FILE *f = fopen(g_map_file, "r");
+    if (!f)
+        return;
+    int k, v;
+    while (fscanf(f, "%d=%d", &k, &v) == 2)
+        if (k >= 0 && k < 8 && v >= 0 && v <= PAD_NONE)
+            g_map[k] = v;
+    fclose(f);
+}
+
+/* The game menu's Buttons page (src/ui/menu_screen.c): the game's controls, each one's PS5 button (EMBED_PAD_BUTTONS'
+ * index), kept for the game */
+/* (named retro_*: the only symbols tools/build-xbased.sh keeps global, as xbased_retro_*) */
+int retro_chihiro_buttons_count(void)
+{
+    int n = 0;
+    controls(&n);
+    return n;
+}
+
+const char *retro_chihiro_button_name(int index)
+{
+    int n = 0;
+    const Control *c = controls(&n);
+    return index >= 0 && index < n ? c[index].name : "";
+}
+
+int retro_chihiro_button_get(int index)
+{
+    int n = 0;
+    const Control *c = controls(&n);
+    return index >= 0 && index < n ? g_map[c[index].slot] : -1;
+}
+
+void retro_chihiro_button_set(int index, int choice)
+{
+    int n = 0;
+    const Control *c = controls(&n);
+    if (index < 0 || index >= n || choice < 0 || choice > PAD_NONE)
+        return;
+    g_map[c[index].slot] = choice;
+    buttons_save();
+}
+
+void retro_chihiro_buttons_reset(void)
+{
+    memcpy(g_map, MAP_DEFAULT, sizeof(g_map));
+    buttons_save();
+}
+
 static uint8_t trigger(unsigned port, unsigned id)
 {
     const int16_t a = input_state_cb(port, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_BUTTON, id);
     if (a > 0)
         return (uint8_t)(a >> 7);
+    return input_state_cb(port, RETRO_DEVICE_JOYPAD, 0, id) ? 0xFF : 0;
+}
+
+/* how far the PS5 button pad (PAD_IDS' index) is down: the triggers' travel, the others all or nothing */
+static uint8_t pad_value(unsigned port, int pad)
+{
+    if (pad < 0 || pad >= PAD_NONE)
+        return 0;
+    const unsigned id = PAD_IDS[pad];
+    if (id == RETRO_DEVICE_ID_JOYPAD_L2 || id == RETRO_DEVICE_ID_JOYPAD_R2)
+        return trigger(port, id);
     return input_state_cb(port, RETRO_DEVICE_JOYPAD, 0, id) ? 0xFF : 0;
 }
 
@@ -660,14 +793,10 @@ static void read_pads(void)
         s.buttons |= B(RIGHT) ? NC_PAD_DPAD_RIGHT : 0;
         s.buttons |= B(START) ? NC_PAD_START : 0;
         s.buttons |= B(SELECT) ? NC_PAD_BACK : 0;
-        s.analog[0] = B(B) ? 0xFF : 0; /* A: the bottom button (Cross) */
-        s.analog[1] = B(A) ? 0xFF : 0; /* B: the right (Circle) */
-        s.analog[2] = B(Y) ? 0xFF : 0; /* X: the left (Square) */
-        s.analog[3] = B(X) ? 0xFF : 0; /* Y: the top (Triangle) */
-        s.analog[4] = B(R) ? 0xFF : 0; /* black */
-        s.analog[5] = B(L) ? 0xFF : 0; /* white */
-        s.analog[6] = trigger(p, RETRO_DEVICE_ID_JOYPAD_L2);
-        s.analog[7] = trigger(p, RETRO_DEVICE_ID_JOYPAD_R2);
+        /* the pad's eight analog buttons (A, B, X, Y, black, white, LT, RT), each from the PS5 button the game's
+         * Buttons page gives it (g_map) */
+        for (int k = 0; k < 8; k++)
+            s.analog[k] = pad_value(p, g_map[k]);
         s.lx = stick(p, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_X, false);
         s.ly = stick(p, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_Y, true);
         s.rx = stick(p, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X, false);
