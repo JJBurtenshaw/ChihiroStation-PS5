@@ -21,7 +21,7 @@ static const Row CHIHIRO_PADS[] = {
 static const char *const CHIHIRO_GYRO[] = {"Automatic", "Off", "On"};
 
 static const Row CHIHIRO_AIM[] = {
-    {NULL, "Gyro aiming", "The light gun games (The House of the Dead III, Virtua Cop 3, Ghost Squad) aimed by tilting the controller (its motion sensor) instead of the left stick; {R3} centres the sight where you point. Automatic and On: the gun games only, as the game list says.",
+    {NULL, "Gyro aiming", "The light gun games (The House of the Dead III, Virtua Cop 3, Ghost Squad) aimed by tilting the controller (its motion sensor) instead of the left stick; {L3} centres the sight where you point. Automatic and On: the gun games only, as the game list says.",
      K_CHOICE, APPLY_NEXT_GAME, SP_NONE, false, INT_FIELD(lightgun), CHIHIRO_GYRO, 3, 0, NULL},
     STATION_CROSSHAIR_ROWS,
 };

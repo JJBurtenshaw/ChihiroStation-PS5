@@ -56,7 +56,7 @@ static const Row SNES_TRIGGERS[] = {
 };
 
 static const Row SNES_MOUSE[] = {
-    {"Accessories", "Light gun", "A light gun in port 2, aimed by tilting the controller (its motion sensor; {R3} centres it), {R2} fires, {Options} Start or Pause; hold {L2} or {Square} to aim off the screen. The Super Scope also has {Cross} Cursor and {Circle} Turbo. Konami's Justifier is Lethal Enforcers' (choose the gun in its mode screen with the D-pad and Start: the menus are worked from the pad in port 1). Automatic: each to the games made for it (Super Scope 6, Battle Clash, Yoshi's Safari, Metal Combat...; Lethal Enforcers).",
+    {"Accessories", "Light gun", "A light gun in port 2, aimed by tilting the controller (its motion sensor; {L3} centres it), {R2} fires, {Options} Start or Pause; hold {L2} or {Square} to aim off the screen. The Super Scope also has {Cross} Cursor and {Circle} Turbo. Konami's Justifier is Lethal Enforcers' (choose the gun in its mode screen with the D-pad and Start: the menus are worked from the pad in port 1). Automatic: each to the games made for it (Super Scope 6, Battle Clash, Yoshi's Safari, Metal Combat...; Lethal Enforcers).",
      K_CHOICE, APPLY_NEXT_GAME, SP_NONE, false, INT_FIELD(snes_scope), SNES_SCOPE, 4, 0, SNES_SCOPE_ORDER},
     STATION_CROSSHAIR_ROWS,
     {NULL, "SNES Mouse", "The Super NES Mouse in port 1, moved with the touchpad (or the right stick); {Cross} or {R2} its left button, {Circle} or {L2} its right one. Mario Paint and Mario & Wario get it without this.",

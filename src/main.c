@@ -3924,7 +3924,7 @@ void app_start_game(int index, bool resume)
         play_load_resume();
     plat_prepare_game(&app.settings);
     if (controls_gun_active())
-        app_toast("Light gun: point the controller at the screen, {R2} fires, {R3} re-centres");
+        app_toast("Light gun: point the controller at the screen, {R2} fires, {L3} re-centres");
     app.screen = SCREEN_GAME;
 }
 
@@ -4433,6 +4433,18 @@ static void game_screen(PadState *pads)
         app_draw_game(255);
         return;
     }
+    /* L3 re-centres the player's light gun: read from the controller's own buttons, before the shortcuts, the button
+     * mapping and the arcade cabinet's Test take theirs */
+    {
+        static uint32_t l3_before[2];
+        for (int i = 0; i < 2 && i < SwanStationPS5_MAX_PADS; ++i)
+        {
+            const uint32_t l3 = pads[i].buttons & BIT(BTN_L3);
+            if (l3 && !l3_before[i])
+                controls_recenter_player(i);
+            l3_before[i] = l3;
+        }
+    }
     for (int i = 0; i < SwanStationPS5_MAX_PADS; ++i)
     {
         if (i == 0 && (fast || back))
@@ -4449,8 +4461,8 @@ static void game_screen(PadState *pads)
             pads[i].buttons &= ~(BIT(BTN_L3) | BIT(BTN_R3));
         pads[i].buttons &= ~BIT(BTN_L3);
 #if defined(STATION_CHIHIRO)
-        /* ChihiroStation: no stick ever reaches Test, Service or a coin. L3 and R3 go to no cabinet button (R3 still
-         * centres the gun games' sight, in controls_apply, then is taken off: arcade_cabinet_buttons). Test and Service
+        /* ChihiroStation: no stick ever reaches Test, Service or a coin. L3 and R3 go to no cabinet button (L3 still
+         * centres the gun games' sight, read above before it is taken off: arcade_cabinet_buttons). Test and Service
          * come only from the D-pad itself, read here before the stick can drive it, and only with Enable Test Menu on
          * for the game (the game menu): a press of Up is Test, of Down Service, and the game sees neither. Off, the
          * D-pad is the game's alone. */

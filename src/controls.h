@@ -59,5 +59,7 @@ void controls_draw_crosshair(const Settings *s, int x, int y, int w, int h);
 /* A setting that picks the controller changed while a game runs. */
 void controls_reconfigure(const Game *g, const Settings *s);
 void controls_recenter(void);
+/* Player `player`'s light gun (0 or 1) aimed again from where the controller points now: L3 */
+void controls_recenter_player(int player);
 
 #endif

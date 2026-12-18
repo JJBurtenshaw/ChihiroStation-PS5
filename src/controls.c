@@ -4,7 +4,7 @@
  *
  * The light gun: the DualSense's orientation (from its motion sensor) is
  * turned into a point on the picture, relative to where the controller was
- * pointing when the game started (R3 re-centres). Without the sensor, the
+ * pointing when the game started (L3 re-centres). Without the sensor, the
  * right stick moves the crosshair.
  */
 #include "controls.h"
@@ -385,7 +385,6 @@ static struct
         float x, y;    /* the aim, -1..1 across the picture */
         bool offscreen;
         bool held;     /* the player's controller is connected (no crosshair for a gun no one holds) */
-        uint32_t prev; /* the player's buttons last frame */
     } aim[2];          /* each gun's, player 1's and player 2's */
 } C;
 
@@ -434,6 +433,14 @@ void controls_reconfigure(const Game *g, const Settings *s)
 bool controls_gun_active(void)
 {
     return C.gun != 0;
+}
+
+void controls_recenter_player(int player)
+{
+    if (player < 0 || player >= 2)
+        return;
+    C.aim[player].centred = false;
+    C.aim[player].x = C.aim[player].y = 0;
 }
 
 void controls_recenter(void)
@@ -504,17 +511,11 @@ static void aim_from_motion(const float centre[4], const float q[4], float *ax, 
     *ay = -pitch / pitch_range;
 }
 
-/* player `player`'s gun (0 or 1), aimed by that player's controller; R3 re-centres it */
+/* player `player`'s gun (0 or 1), aimed by that player's controller; L3 re-centres it (controls_recenter_player, from
+ * the controller's own buttons, before any are remapped or taken off for the game) */
 static void update_gun(PadState *p, float dt, int player)
 {
 #define A C.aim[player]
-    uint32_t newly = p->buttons & ~A.prev;
-    A.prev = p->buttons;
-    if (newly & BIT(BTN_R3))
-    {
-        A.centred = false;
-        A.x = A.y = 0;
-    }
     float tx, ty;
     if (p->motion)
     {
