@@ -28,6 +28,7 @@
 #include "native/core/core.h"
 #include "native/dev/usb.h"
 #include "native/kernel/kernel.h"
+#include "native/state/save.h"
 #include "hw/xbox/hle/vk/back_int.h"
 #include "hw/xbox/hle/vk/display.h"
 #include "hw/xbox/hle/vk/vkdev.h"
@@ -358,7 +359,8 @@ static void *prof_thread(void *arg)
 /* ---------------------------------------------------------------- the core's thread */
 
 static void buttons_load(const char *game_path);
-static uint64_t g_boot_ns; /* when booting began, until the first picture (say) */
+static uint64_t g_boot_ns;
+static char g_boot_state[1100]; /* the state the game boots into (retro_chihiro_state_at_boot) */ /* when booting began, until the first picture (say) */
 
 static void *core_thread(void *arg)
 {
@@ -579,6 +581,12 @@ bool retro_load_game(const struct retro_game_info *game)
     }
     snprintf(g_nc_arc_key_zip, sizeof(g_nc_arc_key_zip), "%s", game->path);
     buttons_load(game->path);
+    if (g_boot_state[0])
+    {
+        say("the game boots into the state %s", g_boot_state);
+        nc_core_set_loadstate(g_boot_state);
+        g_boot_state[0] = '\0';
+    }
     xbased_ps5_name_file(chd);
     g_disc_fd = open(chd, O_RDONLY);
     xbased_ps5_name_fd(g_disc_fd, chd);
@@ -879,6 +887,48 @@ void retro_run(void)
 }
 
 void retro_reset(void) {}
+
+/* ---------------------------------------------------------------- savestates (the game menu's Save and Load)
+ *
+ * xbased writes a state to a file itself, in two steps (state/save.h), its folder holding the blobs that states share:
+ * not through the host's buffer, so the host calls these instead of retro_serialize. A state loads only as the game
+ * boots (nc_core_set_loadstate): the app starts again with the game, and the state's path is given here first. */
+
+
+bool retro_chihiro_state_save(const char *path)
+{
+    if (__atomic_load_n(&g_core_state, __ATOMIC_ACQUIRE) != 1)
+    {
+        say("save state: the game isn't running");
+        return false;
+    }
+    const uint64_t t0 = now_ns();
+    const char *err = nc_state_save_begin(path);
+    if (!err)
+        err = nc_state_save_finish();
+    if (err)
+    {
+        say("save state %s: %s", path, err);
+        return false;
+    }
+    nc_cache_gc(path);
+    say("saved state %s in %.0f ms", path, (now_ns() - t0) / 1e6);
+    return true;
+}
+
+/* NULL when the state at path can load into this game, else why not */
+const char *retro_chihiro_state_compat(const char *path)
+{
+    if (__atomic_load_n(&g_core_state, __ATOMIC_ACQUIRE) != 1)
+        return "the game isn't running";
+    return nc_state_compat(path);
+}
+
+/* before retro_load_game: the state the game boots into */
+void retro_chihiro_state_at_boot(const char *path)
+{
+    snprintf(g_boot_state, sizeof(g_boot_state), "%s", path ? path : "");
+}
 
 size_t retro_serialize_size(void) { return 0; }
 bool retro_serialize(void *data, size_t size)

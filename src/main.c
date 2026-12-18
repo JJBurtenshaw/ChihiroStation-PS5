@@ -3999,6 +3999,56 @@ static void restart_for_clean_memory(void)
 #endif
 }
 
+#if defined(STATION_XBASED)
+/* A Chihiro state loads only as its game boots, and a game boots once in a process: the title starts again, and the
+ * "load-state" file (the game's path, then the state's) has it start that game into the state. */
+void xbased_retro_chihiro_state_at_boot(const char *path);
+
+void app_restart_into_state(const char *state_path)
+{
+#if defined(__PROSPERO__)
+    if (!app.game)
+        return;
+    const char *game_path = app.game->path;
+    char marker[SwanStationPS5_PATH_MAX];
+    path_join(marker, sizeof(marker), app.paths.root, "load-state");
+    FILE *f = fopen(marker, "w");
+    if (!f)
+        return;
+    fprintf(f, "%s\n%s\n", game_path, state_path);
+    fclose(f);
+    SwanStationPS5_log("load state: the title starts again, %s into %s", game_path, state_path);
+    app_toast(tr("Loading the state..."));
+    restart_for_clean_memory();
+    remove(marker); /* (the restart was refused) */
+#else
+    (void)state_path;
+#endif
+}
+
+/* At the start: the game and state app_restart_into_state left, once */
+static void take_load_state(void)
+{
+    char marker[SwanStationPS5_PATH_MAX], game[SwanStationPS5_PATH_MAX], state[SwanStationPS5_PATH_MAX];
+    path_join(marker, sizeof(marker), app.paths.root, "load-state");
+    FILE *f = fopen(marker, "r");
+    if (!f)
+        return;
+    const bool ok = fgets(game, sizeof(game), f) && fgets(state, sizeof(state), f);
+    fclose(f);
+    remove(marker);
+    if (!ok)
+        return;
+    game[strcspn(game, "\r\n")] = '\0';
+    state[strcspn(state, "\r\n")] = '\0';
+    if (!game[0] || !state[0] || launch_rom[0])
+        return;
+    str_copy(launch_rom, sizeof(launch_rom), game);
+    xbased_retro_chihiro_state_at_boot(state);
+    SwanStationPS5_log("load state: %s starts into %s", game, state);
+}
+#endif
+
 static void disc_after_stop(void)
 {
     if (!dg_active)
@@ -5687,6 +5737,9 @@ int main(int argc, char **argv)
     if (!app.storage_error[0])
         app_rescan();
     shelf_select_game(app.global.last_game);
+#if defined(STATION_XBASED)
+    take_load_state();
+#endif
     if (launch_rom[0] && !app.storage_error[0])
     {
         const int index = game_for_launch_path(launch_rom);

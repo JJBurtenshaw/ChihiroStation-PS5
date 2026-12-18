@@ -4727,11 +4727,22 @@ const void *host_frame(int *width, int *height, size_t *pitch, int *format, bool
     return frame_data;
 }
 
+#if defined(STATION_XBASED)
+/* xbased writes its states itself, and loads one only as the game boots (cores/xbased/xbased_libretro.c) */
+bool xbased_retro_chihiro_state_save(const char *path);
+const char *xbased_retro_chihiro_state_compat(const char *path);
+void app_restart_into_state(const char *state_path);
+#endif
+
 bool host_save_state(const char *path)
 {
 #if defined(STATION_EMBEDDED)
     if (embedded_host_active())
         return embedded_host_save_state(path);
+#endif
+#if defined(STATION_XBASED)
+    emu_sync();
+    return loaded && xbased_retro_chihiro_state_save(path);
 #endif
     size_t size = host_state_size();
     if (size == 0)
@@ -4871,6 +4882,22 @@ bool host_load_state(const char *path)
 #if defined(STATION_EMBEDDED)
     if (embedded_host_active())
         return embedded_host_load_state(path);
+#endif
+#if defined(STATION_XBASED)
+    {
+        emu_sync();
+        if (!loaded || !path_exists(path))
+            return false;
+        const char *why = xbased_retro_chihiro_state_compat(path);
+        if (why)
+        {
+            SwanStationPS5_log("host: load state %s: %s", path, why);
+            return false;
+        }
+        /* the game starts again in a new process, booting into the state (it doesn't come back here when it does) */
+        app_restart_into_state(path);
+        return false;
+    }
 #endif
     emu_sync();
     if (!loaded)
