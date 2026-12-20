@@ -18,6 +18,13 @@ static const Row NAOMI_PADS[] = {
      K_TOGGLE, APPLY_NOW, SP_NONE, false, INT_FIELD(stick_dpad), STATION_STICK, 2, 0, STATION_STICK_ORDER},
 };
 
+static const char *const NAOMI_RES_NAMES[] = {"Native (640x480)", "2x (1280x960)", "1440x1080", "3x (1920x1440)"};
+
+static const Row NAOMI_RES[] = {
+    {NULL, "Internal resolution", "How sharply Flycast draws the game. 1440x1080 is the sharpest that fits the screen, but it is not a whole multiple of the original 640x480, so some 2D games (Street Fighter Zero 3 Upper, for one) can show thin lines between their sprites and tiles. Native or 2x keeps them clean.",
+     K_CHOICE, APPLY_NEXT_GAME, SP_NONE, false, INT_FIELD(flycast_res), NAOMI_RES_NAMES, 4, 0, NULL},
+};
+
 static const Row NAOMI_PLAYERS[] = {
     {NULL, "Multitap", "Up to 4 players, each with a PS5 controller: the test core shows every player's buttons.",
      K_TOGGLE, APPLY_NEXT_GAME, SP_NONE, false, BOOL_FIELD(multitap), OFF_ON, 2, 0, NULL},
@@ -68,7 +75,7 @@ static const StationSwap STATION_SWAPS[] = {
     DROP(DISPLAY, "BFI intensity"),
     /* Graphics: SwanStation's renderer and its enhancements; Upscale (CPU) stays */
     DROP(GRAPHICS, "Renderer"),
-    DROP(GRAPHICS, "Internal resolution"),
+    SWAP(GRAPHICS, "Internal resolution", NAOMI_RES),
     DROP(GRAPHICS, "Precise geometry (PGXP)"),
     DROP(GRAPHICS, "True colour"),
     DROP(GRAPHICS, "Supersampling"),

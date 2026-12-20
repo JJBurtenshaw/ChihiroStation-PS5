@@ -2213,9 +2213,9 @@ static void snes_prepare_firmware(void)
  * turned upright is 1080 high too). */
 static void apply_naomi_options(const Settings *s)
 {
-    (void)s;
+    static const char *const res[] = {"640x480", "1280x960", "1440x1080", "1920x1440"};
     set_option("reicast_allow_service_buttons", "enabled");
-    set_option("reicast_internal_resolution", "1440x1080");
+    set_option("reicast_internal_resolution", res[s->flycast_res >= 0 && s->flycast_res < 4 ? s->flycast_res : 2]);
     set_option("reicast_threaded_rendering", "enabled");
     set_option("reicast_boot_to_bios", "disabled");
     /* one vblank each frame the app runs, drawn or not: the app paces the game by its clock, so a game drawing at
