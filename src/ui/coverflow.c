@@ -3055,9 +3055,9 @@ static void picker_draw(void)
 #if !defined(STATION_ARCADE_SYSTEMS)
 #define STATION_ARCADE_SYSTEMS "Sega Model 1, Model 2, Model 3 and System 32" /* (the profile's, under the logo) */
 #endif
-/* The app's wide logo (assets/logo.png) and the line of its systems under it, as the splash shows them: centred on the
- * screen, or (NaomiStation: its wordmark, the same on the splash and the loading screen) across the top. false when
- * the app has no logo. rise: the splash's lift as it comes in (0 to 1). */
+/* The app's wide logo (assets/logo.png) and the line of its systems under it, on the splash: centred on the screen, or
+ * (NaomiStation: its wordmark, as on its launch screen, sce_sys/pic1.dds) across the top. false when the app has no
+ * logo. rise: the splash's lift as it comes in (0 to 1). */
 static bool draw_app_logo(float alpha, float rise)
 {
     static PlatTexture *logo;
@@ -3105,9 +3105,6 @@ void shelf_draw_loading_screen(const char *heading, float progress, const char *
     const float w = (float)plat_width(), h = (float)plat_height();
     const uint32_t now = SDL_GetTicks();
     draw_rect(0, 0, w, h, argb_alpha(0xff000000u, 0.6f * alpha));
-#if defined(STATION_NAOMI)
-    draw_app_logo(alpha, 0.0f); /* where the splash has it */
-#endif
     const int game = selected_game();
     const float bw = w * 0.5f, bx = (w - bw) * 0.5f, by = h * 0.5f, bh = 14.0f;
     if (heading && heading[0])
