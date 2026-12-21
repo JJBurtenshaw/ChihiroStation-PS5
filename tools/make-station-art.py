@@ -31,6 +31,9 @@ from station_icon import make_icon  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 FONT = ROOT / "assets" / "fonts" / "Montserrat-700.ttf"
+BODY_FONT = ROOT / "assets" / "fonts" / "Montserrat-500.ttf"
+if not BODY_FONT.exists():
+    BODY_FONT = Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")
 if not FONT.exists():
     FONT = Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf")
 
@@ -149,9 +152,40 @@ def main():
 
     big = Path(tempfile.mkdtemp()) / "background.png"
     back.save(big)
+    load = big
+    # the app's wide logo (art/<name>-wordmark-source.png), as Supermodel's: assets/logo.png for the opening splash
+    # (src/ui/coverflow.c), over assets/splash_bg.jpg (the background, blurred and darkened); and the PS5's load picture
+    # (pic1.dds) the same, the logo and caption where the splash draws them, so the logo shows for the whole load
+    word_source = base / "art" / (name.lower() + "-wordmark-source.png")
+    if word_source.exists():
+        word = Image.open(word_source).convert("RGBA")
+        l, t, r, b = word.getchannel("A").point(lambda v: 255 if v > 8 else 0).getbbox()
+        word = word.crop((max(0, l - 24), max(0, t - 24), min(word.width, r + 24), min(word.height, b + 24)))
+        if word.width > 1600:
+            word = word.resize((1600, round(word.height * 1600 / word.width)), Image.LANCZOS)
+        word.save(assets / "logo.png", optimize=True)
+        splash = Image.blend(back.resize((1920, 1080), Image.LANCZOS).filter(ImageFilter.GaussianBlur(18)),
+                             Image.new("RGB", (1920, 1080), (6, 8, 12)), 0.6)
+        splash.save(assets / "splash_bg.jpg", quality=90)
+        # coverflow.c's splash at rest, on a 1920 x 1080 screen
+        h = min(1080 * 0.6, 680.0, 1920 * 0.7 * word.height / word.width)
+        w = h * word.width / word.height
+        top = 1080 * 0.5 - h * 0.5 - 40.0
+        shot = splash.convert("RGBA")
+        shot.alpha_composite(word.resize((round(w), round(h)), Image.LANCZOS), (round(960 - w / 2), round(top)))
+        caption = meta.get("systems", "")
+        if caption:
+            d = ImageDraw.Draw(shot)
+            f = ImageFont.truetype(str(BODY_FONT), 26)
+            l, t, r, b = f.getbbox(caption)
+            d.text((960 - (r - l) / 2 - l, top + h + 28 - t), caption, font=f, fill=(168, 176, 190))
+        load = big.with_name("load.png")
+        shot.convert("RGB").resize((3840, 2160), Image.LANCZOS).save(load)
     subprocess.run([sys.executable, str(ROOT / "tools" / "make_dds.py"), str(big), str(sce / "pic0.dds"),
-                    str(big), str(sce / "pic1.dds")], check=True)
+                    str(load), str(sce / "pic1.dds")], check=True)
     big.unlink()
+    if load != big:
+        load.unlink()
     if system == "stub":
         for f in ("icon0.png", "pic0.dds", "pic1.dds"):
             shutil.copyfile(sce / f, ROOT / "sce_sys" / f)

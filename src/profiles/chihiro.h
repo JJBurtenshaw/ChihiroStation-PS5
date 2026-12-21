@@ -18,7 +18,6 @@
  * shelf takes them from the NFS shares and the console only */
 #define STATION_ARCADE_PADS 1                           /* a coin on a touchpad press; Test and Service on the D-pad */
 #define STATION_TEST_MENU 1                             /* Enable Test Menu in the game menu: D-pad up Test, down Service */
-#define STATION_MENU_REMAP 1                            /* Buttons in the game menu: Settings' button mapping */
 #define STATION_GAME_HELP 1                             /* the buttons' help as a game starts (Settings > Controls) */
 #define STATION_NON_GAMES 1                             /* Settings > Library > Hide non-games (firmware and update discs) */
 #define STATION_ARCADE_SYSTEMS "Sega Chihiro"           /* under the logo as it starts */

@@ -245,6 +245,233 @@ index 347dbad..2e883ad 100644
  /* The back end is up (hle_back_start done): other threads may use g_hvk. */
  bool hle_vk_ready(void);
  
+diff --git a/native/arcade/chihiro.c b/native/arcade/chihiro.c
+index 9ddd4ba..ee5fdfc 100644
+--- a/native/arcade/chihiro.c
++++ b/native/arcade/chihiro.c
+@@ -11,11 +11,13 @@
+ 
+ #include "native/kernel/kernel.h"
+ 
++#include <pthread.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
+ #include <sys/stat.h>
+ #include <sys/types.h>
++#include <time.h>
+ 
+ #define MB_IRQ 10           /* the media board's interrupt line */
+ 
+@@ -271,24 +273,54 @@ static void sys_load(void)
+     nc_log("xbased-arcade", "media board: storage from %s (%d parts)", g_sys_path, g_nsys);
+ }
+ 
+-static void sys_save(void)
++/* The storage's file is written on a thread of its own, a moment after the
++ * last write: written on the guest's CPU at every write, the whole file
++ * again (OutRun 2 SP keeps megabytes there), it held the game 200 ms at a
++ * time and its interrupts with it, and the game faulted after one such. */
++static pthread_mutex_t g_sys_mu = PTHREAD_MUTEX_INITIALIZER;
++static pthread_cond_t g_sys_cv = PTHREAD_COND_INITIALIZER;
++static bool g_sys_dirty, g_sys_saver;
++static uint64_t g_sys_written_ns;
++
++static uint64_t sys_now_ns(void)
+ {
+-    if (!g_sys_path[0]) {
+-        return;
++    struct timespec t;
++    clock_gettime(CLOCK_MONOTONIC, &t);
++    return (uint64_t)t.tv_sec * 1000000000u + (uint64_t)t.tv_nsec;
++}
++
++/* the file's bytes as they are now (g_sys_mu held) */
++static uint8_t *sys_image(size_t *n)
++{
++    size_t size = 4;
++    for (int i = 0; i < g_nsys; i++) {
++        size += 12 + g_sys[i].len;
++    }
++    uint8_t *b = malloc(size), *at = b;
++    if (!b) {
++        return NULL;
++    }
++    memcpy(at, "XBMS", 4);
++    at += 4;
++    for (int i = 0; i < g_nsys; i++) {
++        memcpy(at, &g_sys[i].off, 8);
++        memcpy(at + 8, &g_sys[i].len, 4);
++        memcpy(at + 12, g_sys[i].data, g_sys[i].len);
++        at += 12 + g_sys[i].len;
+     }
++    *n = size;
++    return b;
++}
++
++static void sys_write_file(const uint8_t *b, size_t n)
++{
+     char tmp[1040];
+     snprintf(tmp, sizeof(tmp), "%s.new", g_sys_path);
+     FILE *f = fopen(tmp, "wb");
+     if (!f) {
+         return;
+     }
+-    bool ok = fwrite("XBMS", 1, 4, f) == 4;
+-    for (int i = 0; ok && i < g_nsys; i++) {
+-        uint8_t h[12];
+-        memcpy(h, &g_sys[i].off, 8);
+-        memcpy(h + 8, &g_sys[i].len, 4);
+-        ok = fwrite(h, 1, sizeof(h), f) == sizeof(h) && fwrite(g_sys[i].data, 1, g_sys[i].len, f) == g_sys[i].len;
+-    }
++    bool ok = fwrite(b, 1, n, f) == n;
+     ok = fclose(f) == 0 && ok;
+     if (ok) {
+         remove(g_sys_path);
+@@ -299,9 +331,68 @@ static void sys_save(void)
+     }
+ }
+ 
++static void *sys_saver(void *arg)
++{
++    (void)arg;
++    pthread_mutex_lock(&g_sys_mu);
++    for (;;) {
++        while (!g_sys_dirty) {
++            pthread_cond_wait(&g_sys_cv, &g_sys_mu);
++        }
++        /* a quarter of a second with no write: the game's save is whole */
++        const uint64_t quiet = 250000000u, since = sys_now_ns() - g_sys_written_ns;
++        if (since < quiet) {
++            pthread_mutex_unlock(&g_sys_mu);
++            const uint64_t wait = quiet - since;
++            struct timespec t = {(time_t)(wait / 1000000000u), (long)(wait % 1000000000u)};
++            nanosleep(&t, NULL);
++            pthread_mutex_lock(&g_sys_mu);
++            continue;
++        }
++        g_sys_dirty = false;
++        size_t n = 0;
++        uint8_t *b = sys_image(&n);
++        pthread_mutex_unlock(&g_sys_mu);
++        if (b) {
++            sys_write_file(b, n);
++            free(b);
++        }
++        pthread_mutex_lock(&g_sys_mu);
++    }
++    return NULL;
++}
++
++/* (g_sys_mu held) */
++static void sys_save(void)
++{
++    if (!g_sys_path[0]) {
++        return;
++    }
++    g_sys_dirty = true;
++    g_sys_written_ns = sys_now_ns();
++    if (!g_sys_saver) {
++        pthread_t t;
++        if (pthread_create(&t, NULL, sys_saver, NULL) == 0) {
++            pthread_detach(t);
++            g_sys_saver = true;
++        } else {
++            size_t n = 0;           /* no thread: written now, as before */
++            uint8_t *b = sys_image(&n);
++            g_sys_dirty = false;
++            if (b) {
++                sys_write_file(b, n);
++                free(b);
++            }
++            return;
++        }
++    }
++    pthread_cond_signal(&g_sys_cv);
++}
++
+ void nc_chihiro_sys_read(uint64_t off, uint8_t *buf, uint32_t len)
+ {
+     memset(buf, 0, len);                        /* never written: zeros */
++    pthread_mutex_lock(&g_sys_mu);
+     sys_load();
+     for (int i = 0; i < g_nsys; i++) {
+         const SysPart *p = &g_sys[i];
+@@ -311,14 +402,25 @@ void nc_chihiro_sys_read(uint64_t off, uint8_t *buf, uint32_t len)
+             memcpy(buf + (a - off), p->data + (a - p->off), (size_t)(b - a));
+         }
+     }
++    pthread_mutex_unlock(&g_sys_mu);
+ }
+ 
+-void nc_chihiro_sys_write(uint64_t off, const uint8_t *buf, uint32_t len)
++static void sys_write_locked(uint64_t off, const uint8_t *buf, uint32_t len)
+ {
+     sys_load();
+     if (!len || !g_sys_path[0]) {
+         return;
+     }
++    /* a part that holds all of it already: the bytes in place (the games
++     * write their whole save again each time, megabytes at a time) */
++    for (int i = 0; i < g_nsys; i++) {
++        SysPart *p = &g_sys[i];
++        if (p->off <= off && off + len <= p->off + p->len) {
++            memcpy(p->data + (off - p->off), buf, len);
++            sys_save();
++            return;
++        }
++    }
+     /* the parts it touches or meets, one with the new bytes */
+     uint64_t lo = off, hi = off + len, total = 0;
+     for (int i = 0; i < g_nsys; i++) {
+@@ -361,6 +463,13 @@ void nc_chihiro_sys_write(uint64_t off, const uint8_t *buf, uint32_t len)
+     sys_save();
+ }
+ 
++void nc_chihiro_sys_write(uint64_t off, const uint8_t *buf, uint32_t len)
++{
++    pthread_mutex_lock(&g_sys_mu);
++    sys_write_locked(off, buf, len);
++    pthread_mutex_unlock(&g_sys_mu);
++}
++
+ static void note_port(uint16_t port, bool out, uint32_t v)
+ {
+     static struct {
+diff --git a/native/arcade/jvs.c b/native/arcade/jvs.c
+index 13555a9..164d195 100644
+--- a/native/arcade/jvs.c
++++ b/native/arcade/jvs.c
+@@ -55,6 +55,14 @@ void nc_jvs_start(const NcArcGame *game)
+     pthread_mutex_unlock(&g_lock);
+ }
+ 
++void nc_jvs_layout(int *kind, int *lever)
++{
++    pthread_mutex_lock(&g_lock);
++    *kind = g_io.kind;
++    *lever = g_io.lever;
++    pthread_mutex_unlock(&g_lock);
++}
++
+ bool nc_jvs_addressed(void)
+ {
+     pthread_mutex_lock(&g_lock);
+diff --git a/native/arcade/jvs.h b/native/arcade/jvs.h
+index f46945c..1f1e7e5 100644
+--- a/native/arcade/jvs.h
++++ b/native/arcade/jvs.h
+@@ -27,6 +27,10 @@ bool nc_jvs_addressed(void);
+ int nc_jvs_message(uint8_t dest, const uint8_t *body, int n, uint8_t *out, int cap);
+ 
+ /* The cabinet's Test and Service buttons (the game's menu has them). */
++/* The cabinet's controls, for the front end's Buttons page: the game's kind
++ * (NC_ARC_*) and its gear lever (0 none, 1 OutRun's up and down, 2 Crazy
++ * Taxi's drive and reverse, 3 an H gate) */
++void nc_jvs_layout(int *kind, int *lever);
+ void nc_jvs_set_test(bool down);
+ void nc_jvs_set_service(bool down);
+ /* The game's own free play is on (its system settings, baseboard.c): Start
 diff --git a/native/arcade/pic.c b/native/arcade/pic.c
 index deabd3e..9993981 100644
 --- a/native/arcade/pic.c
@@ -1653,6 +1880,31 @@ index c1c5f52..c0596f2 100644
      uint32_t eip;
      uint32_t v;
      if (g_nc_idle_waiting) {
+diff --git a/native/kernel/io.c b/native/kernel/io.c
+index c246f21..7b5ec2b 100644
+--- a/native/kernel/io.c
++++ b/native/kernel/io.c
+@@ -2983,8 +2983,19 @@ static uint64_t NtWriteFile(NcKernel *k, NcFrame *f, const uint32_t *a)
+     if (!nc_kernel_resident(k, a[5], a[6], false)) {
+         return 0;
+     }
++    const uint64_t t0 = nc_ke_now_ns();
+     nc_vm_will_read(a[5], a[6]); /* pwrite from a page without access fails rather than faults */
+-    return write_data(k, a, nc_vm_host(k->vm, a[5]), a[6], a[5], true);
++    const uint64_t t1 = nc_ke_now_ns();
++    const uint64_t r = write_data(k, a, nc_vm_host(k->vm, a[5]), a[6], a[5], true);
++    const uint64_t t2 = nc_ke_now_ns();
++    if (t2 - t0 > 20000000u) {
++        static unsigned logged;
++        if (logged++ < 16) {
++            nc_log("xbased-native-slow", "NtWriteFile of %u bytes at %08x: the buffer's pages ready %.1f ms, the "
++                   "write %.1f ms", a[6], a[5], (t1 - t0) / 1e6, (t2 - t1) / 1e6);
++        }
++    }
++    return r;
+ }
+ 
+ /* NtWriteFileGather(FileHandle, Event, ApcRoutine, ApcContext, IoStatusBlock,
 diff --git a/native/kernel/kernel.c b/native/kernel/kernel.c
 index 17c8ce5..fb4c5ec 100644
 --- a/native/kernel/kernel.c

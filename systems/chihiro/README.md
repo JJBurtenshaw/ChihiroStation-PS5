@@ -1,6 +1,6 @@
 <!-- ChihiroStation's README: the README.md of the ChihiroStation repository (release-station.sh copies it there; its paths
      are from the repository's root). -->
-<p align="center"><img src="systems/chihiro/art/station-logo.png" width="240" alt="ChihiroStation logo"></p>
+<p align="center"><img src="systems/chihiro/assets/logo.png" width="720" alt="ChihiroStation for PlayStation 5"></p>
 
 # ChihiroStation-PS5
 
@@ -12,9 +12,22 @@ screen, its versions in one menu.
 The interface is [SwanStationPS5](https://github.com/darkxex/SwanStationPS5)'s, by AngelXex, as the Station apps
 share it: each app is a profile of the same code, chosen when building (`make SYSTEM=chihiro`, `naomi`, `saturn`...).
 
-> **Work in progress: no game plays yet.** The app, its shelf, game list, settings and help are in; xbased's core is
-> being ported to the PS5 ([`docs/CHIHIRO.md`](docs/CHIHIRO.md) has the plan). Until it is in, starting a game runs the
-> Station apps' built-in test core.
+> **Beta.** xbased runs on the PS5, with its JIT and Vulkan renderer: Crazy Taxi, OutRun 2, OutRun 2 Special Tours and
+> Virtua Cop 3 play, among others. Some games may still crash or misbehave; the logs (below) say why.
+
+### What's in
+
+- **xbased on the PS5**: its x86 JIT, its Vulkan renderer through the app's screen, the media board and JVS I/O, the
+  games' own save data kept in `saves/`.
+- **Quick starts**: the disc is read at the media board's pace, not an Xbox drive's: a game's first picture comes in
+  about 2 to 3 seconds instead of about 15.
+- **Savestates** from the game menu. A state loads as its game boots, so loading one starts the app again with the
+  game, a few seconds of black.
+- **Each game's own Buttons** in the game menu, as Supermodel-PS5's: only its cabinet's controls (Accelerate, Brake,
+  Shift up..., or Trigger, Reload, Pedal...), each on the PS5 button you choose, kept for the game.
+- **Light guns** aimed with the controller's motion sensor (Gyro aiming), or the left stick; L3 centres the sight.
+- **Analog pedals** from L2 and R2, at rest until first pressed.
+- **The test menu** from the game menu's Enable Test Menu: then D-pad up is Test and down is Service.
 
 > **No games are included.** You need your own dumps of games you own.
 
@@ -63,11 +76,13 @@ it (`nfs://nas/games/mame/roms` and `nfs://nas/games/mame/chds`). The shelf show
 |---|---|
 | Touchpad press (alone) | insert coin |
 | Options | start |
-| D-pad up, held 2 seconds | test (the operator menu) |
-| R3 | service |
+| D-pad up, with Enable Test Menu on (game menu) | test (the operator menu) |
+| D-pad down, with Enable Test Menu on | service |
+| Cross, Circle, Square, Triangle, L1, R1, L2, R2 | the game's own buttons: see the game menu's Buttons |
 
 The gun games (The House of the Dead III, Virtua Cop 3, Ghost Squad) are aimed with the controller's motion sensor
-(Settings > Controls > Gyro aiming), as on Supermodel-PS5. As each game starts, its buttons show at the bottom left for
+(Settings > Controls > Gyro aiming), as on Supermodel-PS5, or with the left stick; L3 centres the sight. R2 fires by
+default; a shot off the screen (or with L2 or Square held) reloads. As each game starts, its buttons show at the bottom left for
 a few seconds (Settings > Controls > Help when a game starts). The game menu (save states, settings) opens with the
 buttons chosen in Settings > Controls > Game menu.
 
@@ -88,7 +103,9 @@ buttons chosen in Settings > Controls > Game menu.
 ├── saves/                    each game's saved data
 ├── states/                   save states
 ├── covers/                   your own title screens
-├── logs/                     the session log
+├── buttons/                  each game's Buttons
+├── logs/                     the session log (and a crash's details)
+├── xbased.log                the emulator's own log
 └── ChihiroStation.ini        settings
 ```
 
