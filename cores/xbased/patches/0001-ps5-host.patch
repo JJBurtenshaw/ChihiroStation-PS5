@@ -760,7 +760,7 @@ index 95d6613..eb0e26d 100644
                     "(%02x %02x %02x %02x %02x %02x %02x %02x)", dev->name, (uint32_t)guest, (const void *)pc, pc[0],
                     pc[1], pc[2], pc[3], pc[4], pc[5], pc[6], pc[7]);
 diff --git a/native/core/vm.c b/native/core/vm.c
-index 24bada4..82d2904 100644
+index 24bada4..694fd82 100644
 --- a/native/core/vm.c
 +++ b/native/core/vm.c
 @@ -47,12 +47,121 @@ bool nc_vmos_map(NcVm *vm, uint32_t va, uint32_t pa, uint32_t len);
@@ -1149,7 +1149,7 @@ index 24bada4..82d2904 100644
          memset(vm->page_used + pa / NC_PAGE, 0, pages);
          memset(vm->pin + pa / NC_PAGE, 0, pages);
          if (nc_vm_free_hook) {
-@@ -603,6 +852,69 @@ void nc_vm_free_phys(NcVm *vm, uint32_t pa, uint32_t len)
+@@ -603,6 +852,72 @@ void nc_vm_free_phys(NcVm *vm, uint32_t pa, uint32_t len)
      }
  }
  
@@ -1194,8 +1194,11 @@ index 24bada4..82d2904 100644
 +            }
 +        }
 +    }
++    /* from the top of RAM down: a commit's blocks can't move later (movable), so they keep clear of the low RAM a
++     * contiguous allocation below a limit needs (Ghost Squad's 4 KiB under 16 MiB found it all taken by commits,
++     * which the PC's compaction moves out of the way) */
 +    uint32_t pa0 = UINT32_MAX;
-+    while (n && (pa0 = nc_vm_alloc_phys_ex(vm, n * HPAGE, 0, vm->ram_size, HPAGE, false)) == UINT32_MAX) {
++    while (n && (pa0 = nc_vm_alloc_phys_ex(vm, n * HPAGE, 0, vm->ram_size, HPAGE, true)) == UINT32_MAX) {
 +        n /= 2;
 +    }
 +    if (pa0 == UINT32_MAX) {
@@ -1219,7 +1222,7 @@ index 24bada4..82d2904 100644
  void nc_vm_pin(NcVm *vm, uint32_t pa, bool known, int lock)
  {
      if (pa >= vm->ram_size) {
-@@ -626,6 +938,10 @@ void nc_vm_pin(NcVm *vm, uint32_t pa, bool known, int lock)
+@@ -626,6 +941,10 @@ void nc_vm_pin(NcVm *vm, uint32_t pa, bool known, int lock)
   * pages move too (relocate). */
  static bool movable(const NcVm *vm, uint32_t p)
  {
@@ -1230,7 +1233,7 @@ index 24bada4..82d2904 100644
      const uint32_t va = vm->rmap[p];
      return va && !vm->pin[p] && !(g_na && g_na[p]) && vm->pte[va / NC_PAGE] == ((p * NC_PAGE) | NC_PTE_VALID);
  }
-@@ -694,6 +1010,10 @@ uint32_t nc_vm_settle_low(NcVm *vm, uint32_t pa)
+@@ -694,6 +1013,10 @@ uint32_t nc_vm_settle_low(NcVm *vm, uint32_t pa)
   * resort's (nc_vm_alloc_phys_compact_known) */
  static bool movable_known(const NcVm *vm, uint32_t p)
  {
@@ -1241,7 +1244,7 @@ index 24bada4..82d2904 100644
      const uint32_t va = vm->rmap[p];
      return va && (!vm->pin[p] || vm->pin[p] == NC_PIN_KNOWN) && !(g_na && g_na[p]) &&
             vm->pte[va / NC_PAGE] == ((p * NC_PAGE) | NC_PTE_VALID);
-@@ -993,8 +1313,12 @@ bool nc_vm_shadow_open(NcVm *vm)
+@@ -993,8 +1316,12 @@ bool nc_vm_shadow_open(NcVm *vm)
      /* the host's view of the same 27 bits, only now: a run that never opens
       * the hidden memory keeps its one mapping of the memfd, as before the
       * hidden memory had this second view */
@@ -1254,7 +1257,7 @@ index 24bada4..82d2904 100644
          nc_log("xbased-native", "vm: the hidden memory's host view at %08x failed: %s", mirror, strerror(errno));
          return false;
      }
-@@ -1200,6 +1524,13 @@ bool nc_vm_alloc_at(NcVm *vm, uint32_t va, uint32_t len, uint32_t *pa_out)
+@@ -1200,6 +1527,13 @@ bool nc_vm_alloc_at(NcVm *vm, uint32_t va, uint32_t len, uint32_t *pa_out)
      const uint32_t ram_pages = vm->ram_size / NC_PAGE;
      for (uint32_t done = 0; done < len;) {
          uint32_t piece = len - done, pa = UINT32_MAX;

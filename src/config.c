@@ -68,6 +68,9 @@ void config_defaults(Settings *s)
     s->menu_hold = 1;
     s->menu_reminder = true;
     s->notice_time = 1;
+#if defined(STATION_CHIHIRO)
+    s->hide_unlicensed = true; /* Hide non-games: on (region, firmware and update discs); kept as hide_non_games */
+#endif
     s->flycast_res = 0;
     s->game_help = 2;
     s->video_out = 2; /* Automatic: 120 Hz when the screen has it */
@@ -192,8 +195,13 @@ static bool config_apply(Settings *s, const char *path)
 #endif
         else if (strcmp(key, "menu_combo") == 0)
             s->menu_combo = atoi(value) >= 0 && atoi(value) < 3 ? atoi(value) : 1;
+#if defined(STATION_CHIHIRO)
+        else if (strcmp(key, "hide_non_games") == 0) /* (its own key: hide_unlicensed was saved off before it was on) */
+            s->hide_unlicensed = as_bool(value);
+#else
         else if (strcmp(key, "hide_unlicensed") == 0)
             s->hide_unlicensed = as_bool(value);
+#endif
         else if (strcmp(key, "setup_next_start") == 0)
             s->setup_next_start = as_bool(value);
         else if (strcmp(key, "menu_reminder") == 0)
@@ -803,7 +811,11 @@ bool config_save(const Settings *s, const char *path)
     fprintf(f, "black_frame_intensity=%d\n", s->black_frame_intensity);
     fprintf(f, "flycast_resolution=%d\n", s->flycast_res);
     fprintf(f, "game_help=%d\n", s->game_help);
+#if defined(STATION_CHIHIRO)
+    fprintf(f, "menu_reminder=%d\nnotice_time=%d\nhide_non_games=%d\nsetup_next_start=%d\n", s->menu_reminder, s->notice_time, s->hide_unlicensed, s->setup_next_start);
+#else
     fprintf(f, "menu_reminder=%d\nnotice_time=%d\nhide_unlicensed=%d\nsetup_next_start=%d\n", s->menu_reminder, s->notice_time, s->hide_unlicensed, s->setup_next_start);
+#endif
     fprintf(f, "touch_mouse=%d\nrun_ahead=%d\nfast_effects=%d\nframegen=%d\nvideo_mode=%d\nfsr=%d\nframe_pacing=%d\nnostalgia=%d\n", s->touch_mouse, s->run_ahead,
             s->fast_effects, s->framegen, s->video_out, s->fsr, s->frame_pacing, s->nostalgia);
     for (int i = 0; i < SS_OPT_COUNT; ++i)
