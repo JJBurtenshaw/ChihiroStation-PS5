@@ -703,6 +703,8 @@ static void map_defaults(void)
     memcpy(g_map, MAP_DEFAULT, sizeof(g_map));
     if (gun_set(g_set))
         g_map[0] = 7; /* the trigger (A): R2 */
+    if (!strncasecmp(g_set, "hotd3", 5))
+        g_map[5] = 6; /* its Reload (the grip, LB): L2, as the other gun games reload */
 }
 
 static void buttons_save(void)

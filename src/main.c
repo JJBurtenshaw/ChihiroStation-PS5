@@ -1995,6 +1995,9 @@ static bool opened_by_daemon;  /* the disc daemon started the app (payload/discd
 static char launch_rom[SwanStationPS5_PATH_MAX];
 static bool exit_after_game;
 static bool started_from_argument;
+#if defined(STATION_XBASED)
+static uint64_t launch_pending_until; /* a reset or a state's game not on the shelf yet (its NFS share still read) */
+#endif
 static uint64_t app_started_us;
 
 /* Top right, one message at a time: slides in, holds, fades. */
@@ -5776,6 +5779,10 @@ int main(int argc, char **argv)
             app_start_game(index, false);
             started_from_argument = app.screen == SCREEN_GAME;
         }
+#if defined(STATION_XBASED)
+        else
+            launch_pending_until = plat_ticks_us() + 30000000ull; /* (started once the shelf has it: below) */
+#endif
     }
 #if defined(STATION_SUPERMODEL)
     /* Supermodel's few setup pages (theme, games, free play and the Screenshot how-to): once, then from Settings */
@@ -6002,6 +6009,26 @@ resume:;
                 app_toast_for("THIS IS NOT AN EMULATOR. " SwanStationPS5_TITLE " is a test app: its games test the "
                               "console, the screen and the interface. Settings > About turns this notice off.",
                               8.0f);
+        }
+#endif
+#if defined(STATION_XBASED)
+        /* the game a reset or a state started the title again for, once the library holds it (its NFS share is
+         * read after the shelf opens), for 30 seconds at most */
+        if (launch_pending_until && app.screen == SCREEN_LIBRARY)
+        {
+            const int index = game_for_launch_path(launch_rom);
+            if (index >= 0)
+            {
+                launch_pending_until = 0;
+                SwanStationPS5_log("launch: %s is on the shelf now, starting it", launch_rom);
+                shelf_select_game(index);
+                app_start_game(index, false);
+            }
+            else if (plat_ticks_us() > launch_pending_until)
+            {
+                launch_pending_until = 0;
+                SwanStationPS5_log("launch: %s never came onto the shelf", launch_rom);
+            }
         }
 #endif
         switch (app.screen)
