@@ -692,6 +692,19 @@ static const Control *controls(int *count)
 #undef LIST
 }
 
+/* the defaults: the pad as an Xbox pad's (MAP_DEFAULT); a gun game's trigger on R2, as every Station app's gun */
+static bool gun_set(const char *set)
+{
+    return !strncasecmp(set, "hotd3", 5) || !strncasecmp(set, "vcop3", 5) || !strncasecmp(set, "ghostsq", 7);
+}
+
+static void map_defaults(void)
+{
+    memcpy(g_map, MAP_DEFAULT, sizeof(g_map));
+    if (gun_set(g_set))
+        g_map[0] = 7; /* the trigger (A): R2 */
+}
+
 static void buttons_save(void)
 {
     if (!g_map_file[0])
@@ -706,7 +719,6 @@ static void buttons_save(void)
 
 static void buttons_load(const char *game_path)
 {
-    memcpy(g_map, MAP_DEFAULT, sizeof(g_map));
     const char *base = strrchr(game_path, '/');
     base = base ? base + 1 : game_path;
     char set[256];
@@ -715,6 +727,7 @@ static void buttons_load(const char *game_path)
     if (dot)
         *dot = 0;
     snprintf(g_set, sizeof(g_set), "%s", set);
+    map_defaults();
     mkdir("/data/ChihiroStation/buttons", 0755);
     snprintf(g_map_file, sizeof(g_map_file), "/data/ChihiroStation/buttons/%s.ini", set);
     FILE *f = fopen(g_map_file, "r");
@@ -763,7 +776,7 @@ void retro_chihiro_button_set(int index, int choice)
 
 void retro_chihiro_buttons_reset(void)
 {
-    memcpy(g_map, MAP_DEFAULT, sizeof(g_map));
+    map_defaults();
     buttons_save();
 }
 
