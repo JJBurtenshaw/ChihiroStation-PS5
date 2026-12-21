@@ -399,6 +399,14 @@ void controls_start(const Game *g, const Settings *s)
     int kind = controls_kind(g);
     C.racing = (kind & KIND_RACING) != 0;
     C.pedal = (kind & (KIND_RACING | KIND_PEDAL)) != 0;
+#if defined(STATION_CHIHIRO)
+    {
+        /* ChihiroStation: the driving cabinets' pedals, from the game list (and on L2 and R2 as they are) */
+        const ChihiroGame *game = g ? chihiro_game(g->path) : NULL;
+        C.pedal = game && strstr(game->controls, "pedals");
+        C.racing = C.pedal;
+    }
+#endif
     C.special = controls_special_for(g, s);
     plat_pad_motion(C.gun != 0);
     plat_pad_touch(C.special == 2);
@@ -652,7 +660,11 @@ static void update_triggers(int port, const Settings *s)
         PlatTrigger click = {TRIGGER_WEAPON, {3, 6, 6}}; /* a gun's trigger: resists, then gives */
         l2 = r2 = click;
     }
+#if defined(STATION_CHIHIRO)
+    else if (s->trigger_effects == 1 && C.pedal)
+#else
     else if (s->trigger_effects == 1 && C.pedal && (C.special == 1 || s->racing_triggers))
+#endif
     {
         PlatTrigger pedal = {TRIGGER_FEEDBACK, {1, 5}};  /* firm from early on */
         PlatTrigger brake = {TRIGGER_FEEDBACK, {2, 6}};

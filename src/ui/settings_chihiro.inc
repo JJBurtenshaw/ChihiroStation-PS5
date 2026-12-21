@@ -20,6 +20,11 @@ static const Row CHIHIRO_PADS[] = {
 
 static const char *const CHIHIRO_GYRO[] = {"Automatic", "Off", "On"};
 
+static const Row CHIHIRO_TRIGGERS[] = {
+    {NULL, "Trigger effects", "The adaptive triggers. Automatic: {L2} and {R2} firm up like a brake and a gas pedal in the driving games, and click like a gun's trigger in the light gun games. Off: no effect. The others give {L2} and {R2} that feel in every game.",
+     K_CHOICE, APPLY_NOW, SP_NONE, false, INT_FIELD(trigger_effects), TRIGGER_FEELS, 6, 0, NULL},
+};
+
 static const Row CHIHIRO_AIM[] = {
     {NULL, "Gyro aiming", "The light gun games (The House of the Dead III, Virtua Cop 3, Ghost Squad) aimed by tilting the controller (its motion sensor) instead of the left stick; {L3} centres the sight where you point. Automatic and On: the gun games only, as the game list says.",
      K_CHOICE, APPLY_NEXT_GAME, SP_NONE, false, INT_FIELD(lightgun), CHIHIRO_GYRO, 3, 0, NULL},
@@ -89,7 +94,7 @@ static const StationSwap STATION_SWAPS[] = {
     SWAP(CONTROLS, "Light bar", STATION_LIGHTBAR),
     DROP(CONTROLS, "Players"), /* two players at most on a Chihiro cabinet */
     DROP(CONTROLS, "Rumble feel"),
-    DROP(CONTROLS, "Trigger effects"),
+    SWAP(CONTROLS, "Trigger effects", CHIHIRO_TRIGGERS),
     DROP(CONTROLS, "Swap {R2} / {L2} with {Cross} / {Square}"),
     DROP(CONTROLS, "NeGcon in compatible games"),
     DROP(CONTROLS, "Touchpad as a mouse"),
