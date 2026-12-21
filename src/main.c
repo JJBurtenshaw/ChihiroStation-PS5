@@ -4021,10 +4021,12 @@ void app_restart_into_state(const char *state_path)
     FILE *f = fopen(marker, "w");
     if (!f)
         return;
-    fprintf(f, "%s\n%s\n", game_path, state_path);
+    /* (no state: a reset, the game started again from its beginning) */
+    fprintf(f, "%s\n%s\n", game_path, state_path ? state_path : "");
     fclose(f);
-    SwanStationPS5_log("load state: the title starts again, %s into %s", game_path, state_path);
-    app_toast(tr("Loading the state..."));
+    SwanStationPS5_log("%s: the title starts again, %s%s%s", state_path ? "load state" : "reset", game_path,
+                       state_path ? " into " : "", state_path ? state_path : "");
+    app_toast(state_path ? tr("Loading the state...") : tr("Resetting..."));
     restart_for_clean_memory();
     remove(marker); /* (the restart was refused) */
 #else
@@ -4040,18 +4042,22 @@ static void take_load_state(void)
     FILE *f = fopen(marker, "r");
     if (!f)
         return;
-    const bool ok = fgets(game, sizeof(game), f) && fgets(state, sizeof(state), f);
+    state[0] = '\0';
+    const bool ok = fgets(game, sizeof(game), f) != NULL;
+    if (ok && !fgets(state, sizeof(state), f))
+        state[0] = '\0';
     fclose(f);
     remove(marker);
     if (!ok)
         return;
     game[strcspn(game, "\r\n")] = '\0';
     state[strcspn(state, "\r\n")] = '\0';
-    if (!game[0] || !state[0] || launch_rom[0])
+    if (!game[0] || launch_rom[0])
         return;
     str_copy(launch_rom, sizeof(launch_rom), game);
-    xbased_retro_chihiro_state_at_boot(state);
-    SwanStationPS5_log("load state: %s starts into %s", game, state);
+    if (state[0])
+        xbased_retro_chihiro_state_at_boot(state);
+    SwanStationPS5_log("%s: %s starts%s%s", state[0] ? "load state" : "reset", game, state[0] ? " into " : "", state);
 }
 #endif
 
