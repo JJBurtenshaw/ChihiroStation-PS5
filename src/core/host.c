@@ -4569,6 +4569,10 @@ void host_run_frame(void)
     }
 }
 
+#if defined(STATION_XBASED)
+void app_restart_into_state(const char *state_path);
+#endif
+
 void host_reset(void)
 {
 #if defined(STATION_EMBEDDED)
@@ -4579,6 +4583,12 @@ void host_reset(void)
     }
 #endif
     emu_sync();
+#if defined(STATION_XBASED)
+    /* xbased can't start its game again in this process: the title starts again with it (main.c) */
+    if (loaded)
+        app_restart_into_state(NULL);
+    return;
+#endif
     if (loaded)
         core->reset();
 }
