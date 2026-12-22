@@ -91,21 +91,23 @@ static const Row CHIHIRO_PEOPLE[] = {
 
 static const StationSwap STATION_SWAPS[] = {
     DROP(DISPLAY, "Load HD textures"),
+    /* xbased draws through Vulkan, so the CPU prescalers never see its picture: Internal resolution is the sharpness
+     * control. A value saved for them is left unused (the GPU path ignores it). */
+    DROP(DISPLAY, "Upscale filter"),
     DROP(DISPLAY, "Black frame insertion"), /* no black frame insertion until a fixed 120 Hz is known to work */
     DROP(DISPLAY, "BFI intensity"),
-    /* Graphics: SwanStation's renderer and its enhancements; Upscale (CPU) stays */
+    /* Graphics: SwanStation's renderer and its enhancements, and the CPU Upscale (see Upscale filter above) */
     DROP(GRAPHICS, "Renderer"),
     SWAP(GRAPHICS, "Internal resolution", CHIHIRO_RES),
     DROP(GRAPHICS, "Precise geometry (PGXP)"),
     DROP(GRAPHICS, "True colour"),
     DROP(GRAPHICS, "Supersampling"),
-    /* Controls: a digital pad without rumble (a new system with an analog pad or rumble keeps those rows) */
+    DROP(GRAPHICS, "Upscale"),
+    /* Controls: Vibration and Rumble feel stay (the racers' motor boards and wheels shake the controller) */
     DROP(CONTROLS, "Controller"),
     SWAP(CONTROLS, "Left stick as D-pad", CHIHIRO_PADS),
-    DROP(CONTROLS, "Vibration"),
     SWAP(CONTROLS, "Light bar", STATION_LIGHTBAR),
     DROP(CONTROLS, "Players"), /* two players at most on a Chihiro cabinet */
-    DROP(CONTROLS, "Rumble feel"),
     SWAP(CONTROLS, "Trigger effects", CHIHIRO_TRIGGERS),
     DROP(CONTROLS, "Swap {R2} / {L2} with {Cross} / {Square}"),
     DROP(CONTROLS, "NeGcon in compatible games"),
