@@ -71,6 +71,7 @@ static pthread_t g_core_thread;
 static volatile int g_core_state; /* 0 not started, 1 running, -1 stopped */
 static uint64_t g_last_run_ns; /* when the app last asked for a frame (menu_pause_check) */
 static int g_menu_paused;
+static retro_set_rumble_state_t g_rumble_cb; /* the host's rumble (rumble(): the racers' force feedback) */
 static bool g_started;
 
 /* the frame on screen: a slot of xbased's display ring, released when the next one comes */
@@ -664,6 +665,10 @@ bool retro_load_game(const struct retro_game_info *game)
     }
     say("loading %s", game->path);
     fault_bench();
+    {
+        struct retro_rumble_interface ri = {0};
+        g_rumble_cb = environ_cb(RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE, &ri) ? ri.set_rumble_state : NULL;
+    }
     crash_log_install();
     char chd[1300];
     const size_t n = strlen(game->path);
@@ -1045,6 +1050,25 @@ static void menu_pause_check(void)
         nc_kernel_set_paused(&g_core.kernel, true);
 }
 
+/* The racers' force feedback, as xbased turns it into player 1's controller shaking (arcade/baseboard.c: OutRun 2's
+ * motor board effects, the Maximum Tunes' wheel torque); sent each frame while it lasts, so a game menu over the game
+ * (no frames: the host stops it) gets it back on return. */
+static void rumble(void)
+{
+    static uint16_t was_l, was_r;
+    if (!g_rumble_cb)
+        return;
+    uint16_t l = 0, r = 0;
+    nc_pad_rumble(0, &l, &r);
+    if (l || r || was_l || was_r)
+    {
+        g_rumble_cb(0, RETRO_RUMBLE_STRONG, l);
+        g_rumble_cb(0, RETRO_RUMBLE_WEAK, r);
+    }
+    was_l = l;
+    was_r = r;
+}
+
 void retro_run(void)
 {
     __atomic_store_n(&g_last_run_ns, now_ns(), __ATOMIC_RELAXED);
@@ -1053,6 +1077,7 @@ void retro_run(void)
     read_pads();
     show_frame();
     play_sound();
+    rumble();
 }
 
 void retro_reset(void) {}
