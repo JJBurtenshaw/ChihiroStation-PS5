@@ -156,6 +156,9 @@ common=(-O2 -DNDEBUG -fPIC -ffunction-sections -fdata-sections -fno-delete-null-
     -I"$deps/zydis/include" -I"$deps/zydis/src" -I"$deps/zydis/dependencies/zycore/include" -I"$deps/libchdr/include"
     -I"$deps/libchdr/deps/lzma-26.02/include" -I"$deps/libchdr/deps/miniz-3.1.2" -I"$deps/libchdr/deps/zstd-1.5.7"
     -I"$libretro_include" -I"$root/.deps/native/zlib/root/usr/include" -I"$sdk/target/include")
+# XBASED_DIAG=1: a build to investigate a title (xbased's stutter monitor, statistics and traces in the log); never a
+# release
+common+=(-DXBASED_DIAG="${XBASED_DIAG:-0}")
 version=$(git -C "$xb_src" rev-parse --short HEAD)
 mkdir -p "$out/obj"
 stamp="$version $( (printf '%s ' "${common[@]}"; cat "$compat"/* "$root"/cores/xbased/patches/*.patch 2>/dev/null || true) | sha256sum | cut -c1-16)"
