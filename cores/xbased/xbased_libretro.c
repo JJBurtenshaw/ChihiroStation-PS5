@@ -24,6 +24,7 @@
 #include <libretro_vulkan.h>
 
 #include "native/arcade/jvs.h"
+#include "native/hle/hle_native.h"
 #include "native/arcade/profiles.h"
 #include "native/core/core.h"
 #include "native/dev/usb.h"
@@ -492,8 +493,8 @@ void retro_get_system_av_info(struct retro_system_av_info *info)
     memset(info, 0, sizeof(*info));
     info->geometry.base_width = g_width;
     info->geometry.base_height = g_height;
-    info->geometry.max_width = 3840;
-    info->geometry.max_height = 2160;
+    info->geometry.max_width = 5120; /* (4x of 1280x960, a game's largest) */
+    info->geometry.max_height = 3840;
     info->geometry.aspect_ratio = 4.0f / 3.0f;
     info->timing.fps = 60.0;
     info->timing.sample_rate = 48000.0;
@@ -909,7 +910,7 @@ static void show_frame(void)
     {
         g_width = g_frame.w;
         g_height = g_frame.h;
-        struct retro_game_geometry geometry = {g_width, g_height, 3840, 2160, 4.0f / 3.0f};
+        struct retro_game_geometry geometry = {g_width, g_height, 5120, 3840, 4.0f / 3.0f};
         environ_cb(RETRO_ENVIRONMENT_SET_GEOMETRY, &geometry);
     }
     struct retro_vulkan_image image;
@@ -995,6 +996,14 @@ const char *retro_chihiro_state_compat(const char *path)
     if (__atomic_load_n(&g_core_state, __ATOMIC_ACQUIRE) != 1)
         return "the game isn't running";
     return nc_state_compat(path);
+}
+
+/* Settings > Graphics > Internal resolution (host.c, before the game loads): xbased's render scale, 1-4 (its render
+ * targets at that many times the game's size, read as the GPU device is made at boot) */
+void retro_chihiro_render_scale(int scale)
+{
+    nc_hle_set_render_scale(scale);
+    say("render scale %dx", scale);
 }
 
 /* Settings > Free play (host.c, before the game loads): off, a credit takes a coin (the touchpad) as on a cabinet */
