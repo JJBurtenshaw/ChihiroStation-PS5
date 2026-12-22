@@ -330,6 +330,8 @@ static bool config_apply(Settings *s, const char *path)
             s->stick_deadzone = atoi(value) % 5;
         else if (strcmp(key, "stick_response") == 0)
             s->stick_response = atoi(value) % 3;
+        else if (strcmp(key, "free_play") == 0)
+            s->free_play = atoi(value) != 0;
         else if (strcmp(key, "trigger_effects") == 0)
             {
             int v = atoi(value);
@@ -764,6 +766,7 @@ bool config_save(const Settings *s, const char *path)
     fprintf(f, "manual_crop=%d\nmc_w=%d\nmc_h=%d\nmc_x=%d\nmc_y=%d\n", s->manual_crop, s->mc_w, s->mc_h, s->mc_x, s->mc_y);
     fprintf(f, "ra_popup_style=%d\nlightbar=%d\nshader=%d\nhd_textures=%d\ntheme=%d\n", s->ra_popup_style,
             s->lightbar, s->shader, s->hd_textures, s->theme);
+    fprintf(f, "free_play=%d\n", s->free_play ? 1 : 0);
     fprintf(f, "stick_deadzone=%d\nstick_response=%d\ntrigger_effects=%d\nracing_triggers=%d\nrumble_feel=%d\n",
             s->stick_deadzone, s->stick_response, s->trigger_effects, s->racing_triggers, s->rumble_feel);
     fprintf(f, "lightgun=%d\noverclock=%d\nbrightness=%d\ncolour=%d\nautosave=%d\nbezel=%d\n", s->lightgun,

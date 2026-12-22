@@ -195,7 +195,25 @@ APP_ASSETS_EXCLUDE ?= sbi_files cheats-index.txt chtdb-index.txt chtdb-patches-i
 	fonts/IBMPlexSans-400.ttf fonts/IBMPlexSans-600.ttf fonts/Fraunces-600.ttf fonts/WorkSans-400.ttf
 APP_ASSETS_OVERLAY ?= systems/chihiro/assets
 APP_THIRD_PARTY ?= systems/chihiro/THIRD-PARTY.txt
-APP_CORE_LICENSES ?= build/xbased-ps5/src/LICENSE:LICENSE-xbased.txt
+# xbased's licence, the GPL's text it points to, the licences of the parts it takes from other projects
+# (its licenses/), our patch to it (the source of what differs from its release) and where the source is
+APP_CORE_LICENSES ?= build/xbased-ps5/src/LICENSE:LICENSE-xbased.txt build/xbased-ps5/src/COPYING:COPYING-GPL-3.0.txt \
+	build/xbased-ps5/src/licenses/GPL-2.0.txt:xbased-GPL-2.0.txt \
+	build/xbased-ps5/src/licenses/LGPL-2.1.txt:xbased-LGPL-2.1.txt \
+	build/xbased-ps5/src/licenses/adpcm-xq.license.txt:xbased-adpcm-xq.license.txt \
+	build/xbased-ps5/src/licenses/libchdr.license.txt:xbased-libchdr.license.txt \
+	build/xbased-ps5/src/licenses/zlib.license.txt:xbased-zlib.license.txt \
+	build/xbased-ps5/src/licenses/zstd.license.txt:xbased-zstd.license.txt \
+	build/xbased-ps5/src/licenses/LZMA-SDK.license.txt:xbased-LZMA-SDK.license.txt \
+	build/xbased-ps5/src/licenses/xxHash.license.txt:xbased-xxHash.license.txt \
+	build/xbased-ps5/src/licenses/Zydis.license.txt:xbased-Zydis.license.txt \
+	build/xbased-ps5/src/licenses/Zycore.license.txt:xbased-Zycore.license.txt \
+	build/xbased-ps5/src/licenses/volk.license.txt:xbased-volk.license.txt \
+	build/xbased-ps5/src/licenses/glslang.license.txt:xbased-glslang.license.txt \
+	build/xbased-ps5/src/licenses/SPIRV-Reflect.license.txt:xbased-SPIRV-Reflect.license.txt \
+	build/xbased-ps5/src/licenses/nv2a_vsh_cpu.license.txt:xbased-nv2a_vsh_cpu.license.txt \
+	build/xbased-ps5/src/licenses/amd-fsr1.license.txt:xbased-amd-fsr1.license.txt \
+	cores/xbased/patches/0001-ps5-host.patch:xbased-ps5-host.patch systems/chihiro/SOURCE.txt:SOURCE.txt
 else ifeq ($(APP_CORE),odin)
 # OdinStation: Odin's archive (tools/build-odin.sh) and, as StubStation's, no libchdr; the other systems' data left out.
 # Odin's game list (odin-games.json) is copied into systems/odin/assets by tools/build-odin.sh and goes with the art.

@@ -3908,6 +3908,12 @@ bool host_load(const char *game_path, const char *serial, const Paths *paths, co
 {
     host_unload();
     host_paths = paths;
+#if defined(STATION_XBASED)
+    {
+        void xbased_retro_chihiro_free_play(bool on);
+        xbased_retro_chihiro_free_play(settings && settings->free_play);
+    }
+#endif
 #if defined(STATION_STEREO)
     /* an arcade game's other ROM set, chosen as it started: played as its own game (its saves its own); kept for a
      * restart of the same game, never given to another */

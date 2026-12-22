@@ -39,6 +39,11 @@ static const Row CHIHIRO_LAUNCH[] = {
      K_TOGGLE, APPLY_NOW, SP_NONE, true, BOOL_FIELD(cart_animation), OFF_ON, 2, 0, NULL},
 };
 
+static const Row CHIHIRO_COINS[] = {
+    {NULL, "Free play", "Off: a game asks for coins as on a cabinet, and the {Touchpad} (or Insert coin in the game menu) puts one in before {Options} starts. On: every game plays without coins. Takes effect when a game starts.",
+     K_TOGGLE, APPLY_NEXT_GAME, SP_NONE, true, BOOL_FIELD(free_play), OFF_ON, 2, 0, NULL},
+};
+
 static const char *const CHIHIRO_HELP_TIMES[] = {"Off", "3 seconds", "5 seconds", "10 seconds", "15 seconds"};
 
 static const Row CHIHIRO_HELP[] = {
@@ -135,6 +140,7 @@ static const StationAdd STATION_ADDS[] = {
     ADD(ABOUT, false, CHIHIRO_NOTICE),
     ADD(DISPLAY, true, STATION_PICTURE),
     ADD(CONTROLS, false, STATION_GAME_MENU),
+    ADD(CONTROLS, false, CHIHIRO_COINS),
     ADD(CONTROLS, false, CHIHIRO_HELP),
 #if defined(STATION_CASE_CHOICE)
     ADD(LIBRARY, false, CHIHIRO_CASES),
