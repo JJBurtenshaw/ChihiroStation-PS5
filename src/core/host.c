@@ -3911,7 +3911,9 @@ bool host_load(const char *game_path, const char *serial, const Paths *paths, co
 #if defined(STATION_XBASED)
     {
         void xbased_retro_chihiro_free_play(bool on);
+        void xbased_retro_chihiro_render_scale(int scale);
         xbased_retro_chihiro_free_play(settings && settings->free_play);
+        xbased_retro_chihiro_render_scale(settings && settings->xbased_res >= 0 && settings->xbased_res < 4 ? settings->xbased_res + 1 : 2);
     }
 #endif
 #if defined(STATION_STEREO)
