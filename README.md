@@ -28,6 +28,9 @@ Battle Operating Simulator). Settings > Library > Hide non-games (on at first) l
   Auto (the default) picks 4x on 4K, 3x on 1440p and 2x on 1080p; each game can keep its own.
 - **Coins, as on a cabinet**: the touchpad puts a coin in, Options starts. Settings > Controls > Free play plays every
   game without coins.
+- **Rumble from the racers' force feedback**: OutRun 2 and OutRun 2 SP (hits, rough ground, road changes, spins, on
+  the side they come from) and both Wangan Midnight Maximum Tunes (crashes, scraping a wall). The other games send
+  none. Settings > Controls > Vibration and Rumble feel set it.
 - **The game pauses** under the game menu and the other screens over it.
 - **Savestates** from the game menu. xbased loads a state only as its game boots, so loading one (or Reset) starts
   the app again with the game: a few seconds of black, then the game where it was saved.
