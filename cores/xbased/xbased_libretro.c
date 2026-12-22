@@ -886,8 +886,10 @@ static void show_frame(void)
     if (g_have_frame && g_frame.gen != hle_disp_gen())
         g_have_frame = false; /* the ring was made again: its images are gone */
     HleDispFrame f;
+    bool fresh = false;
     if (hle_disp_acquire(&f) && (!g_have_frame || f.slot != g_frame.slot))
     {
+        fresh = true;
         /* the one shown before goes back: the host's draw of it is submitted, and the render thread's next write
          * of it comes after that on the one queue */
         if (g_have_frame)
@@ -903,6 +905,13 @@ static void show_frame(void)
     hle_disp_use_end();
     if (!g_have_frame || !vk)
     {
+        video_cb(NULL, g_width, g_height, 0);
+        return;
+    }
+    if (!fresh)
+    {
+        /* the game hasn't finished a new picture: say so (a duplicate), so the FPS counter shows the game's own rate,
+         * not the app's 60 Hz; the host keeps showing the last image */
         video_cb(NULL, g_width, g_height, 0);
         return;
     }
