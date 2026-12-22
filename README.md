@@ -37,6 +37,13 @@ Battle Operating Simulator). Settings > Library > Hide non-games (on at first) l
 
 > **No games are included.** You need your own dumps of games you own.
 
+<p align="center">
+  <img src="systems/chihiro/docs/screenshots/shelf.jpg" width="49%" alt="The shelf: each Chihiro game standing as its title screen">
+  <img src="systems/chihiro/docs/screenshots/details.jpg" width="49%" alt="OutRun 2's details: its board, maker, year, versions and a gameplay picture">
+  <img src="systems/chihiro/docs/screenshots/game-menu.jpg" width="49%" alt="The game menu over The House of the Dead III">
+  <img src="systems/chihiro/docs/screenshots/gameplay.jpg" width="49%" alt="Virtua Cop 3 in play">
+</p>
+
 ## What you need
 
 - **A jailbroken PS5** with [etaHEN](https://github.com/etaHEN/etaHEN) and kstuff loaded.
