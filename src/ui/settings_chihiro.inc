@@ -39,11 +39,11 @@ static const Row CHIHIRO_LAUNCH[] = {
      K_TOGGLE, APPLY_NOW, SP_NONE, true, BOOL_FIELD(cart_animation), OFF_ON, 2, 0, NULL},
 };
 
-static const char *const CHIHIRO_RES_NAMES[] = {"Native (640x480)", "2x (1280x960)", "3x (1920x1440)", "4x (2560x1920)"};
+static const char *const CHIHIRO_RES_NAMES[] = {"Auto (by screen)", "Native (640x480)", "2x (1280x960)", "3x (1920x1440)", "4x (2560x1920)"};
 
 static const Row CHIHIRO_RES[] = {
-    {NULL, "Internal resolution", "How sharply xbased draws the game's 3D: its own 640x480, or 2, 3 or 4 times that, for a sharper picture on a 4K screen. Higher takes more of the GPU: if a game slows down, step it down. Takes effect when the game starts; each game keeps its own.",
-     K_CHOICE, APPLY_NEXT_GAME, SP_NONE, false, INT_FIELD(xbased_res), CHIHIRO_RES_NAMES, 4, 0, NULL},
+    {NULL, "Internal resolution", "How sharply xbased draws the game's 3D: its own 640x480, or 2, 3 or 4 times that, for a sharper picture on a 4K screen. Auto picks by the screen: 4x on 4K, 3x on 1440p, 2x on 1080p. Higher takes more of the GPU: if a game slows down, step it down. Takes effect when the game starts; each game keeps its own.",
+     K_CHOICE, APPLY_NEXT_GAME, SP_NONE, false, INT_FIELD(xbased_res), CHIHIRO_RES_NAMES, 5, 0, NULL},
 };
 
 static const Row CHIHIRO_COINS[] = {
