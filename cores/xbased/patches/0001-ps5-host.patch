@@ -1303,6 +1303,162 @@ index f360005..6e65232 100644
  /* Same, with an alignment (power of two, at least a page) and optionally the
   * highest fitting address first. */
  uint32_t nc_vm_alloc_phys_ex(NcVm *vm, uint32_t len, uint32_t lo, uint32_t hi, uint32_t align,
+diff --git a/native/core/xdvdfs.c b/native/core/xdvdfs.c
+index a776c0a..16f73ce 100644
+--- a/native/core/xdvdfs.c
++++ b/native/core/xdvdfs.c
+@@ -50,6 +50,11 @@ static bool pread_all(int fd, void *buf, size_t len, uint64_t off)
+  * the image's end come zeros, as the disc has there: an image tool trimming
+  * an XISO may cut it inside its last file's last sector, or before data a
+  * title reads anyway. */
++#if defined(XBASED_PS5)
++static void dir_cache_fill(const NcDisc *d);
++static void dir_cache_drop(int fd);
++#endif
++
+ static bool image_read(int fd, void *buf, size_t len, uint64_t off)
+ {
+     if (nc_ram_image_read(fd, buf, len, off)) {
+@@ -131,6 +136,9 @@ bool nc_disc_open(NcDisc *d, int fd)
+             d->root_size = nc_rd32(vd + 24);
+             nc_log("xbased-native", "disc: XDVDFS at +0x%llx, root sector %u (%u bytes)",
+                    (unsigned long long)off, d->root_sector, d->root_size);
++#if defined(XBASED_PS5)
++            dir_cache_fill(d);
++#endif
+             return true;
+         }
+     }
+@@ -295,6 +303,9 @@ void nc_disc_load_ram(NcDisc *d)
+ void nc_disc_close(NcDisc *d)
+ {
+     if (d->fd >= 0) {
++#if defined(XBASED_PS5)
++        dir_cache_drop(d->fd);
++#endif
+         nc_ram_image_detach(d->fd);
+         nc_chd_detach(d->fd);
+         nc_cci_detach(d->fd);
+@@ -453,6 +464,110 @@ static bool find_cut(void *ctx, const uint8_t *e)
+ }
+ 
+ /* the disc's own files */
++/* The disc's folders, kept as read (PS5 port): an open on the disc reads every folder on its path, and from a CHD on a
++ * network share each read waited behind the reader thread's file reads for the image's lock, with the game's CPU
++ * held: Virtua Cop 3 opened spr_select.xts in 155 ms, its USB interrupt that late, and crashed. nc_disc_open reads
++ * them all before the game runs (dir_cache_fill), so an open reads nothing. */
++#if defined(XBASED_PS5)
++#include <pthread.h>
++typedef struct DirCached {
++    int fd;
++    uint64_t off;
++    uint32_t size;
++    uint8_t *bytes;
++} DirCached;
++static DirCached g_dirs[1024];
++static unsigned g_ndirs;
++static size_t g_dir_bytes;
++static pthread_mutex_t g_dirs_mu = PTHREAD_MUTEX_INITIALIZER;
++#define DIR_CACHE_MAX (16u << 20)
++
++static bool dir_read(int fd, void *buf, uint32_t size, uint64_t off)
++{
++    pthread_mutex_lock(&g_dirs_mu);
++    for (unsigned i = 0; i < g_ndirs; i++) {
++        if (g_dirs[i].fd == fd && g_dirs[i].off == off && g_dirs[i].size == size) {
++            memcpy(buf, g_dirs[i].bytes, size);
++            pthread_mutex_unlock(&g_dirs_mu);
++            return true;
++        }
++    }
++    pthread_mutex_unlock(&g_dirs_mu);
++    if (!image_read(fd, buf, size, off)) {
++        return false;
++    }
++    pthread_mutex_lock(&g_dirs_mu);
++    uint8_t *copy = g_ndirs < sizeof(g_dirs) / sizeof(g_dirs[0]) && g_dir_bytes + size <= DIR_CACHE_MAX ? malloc(size) : NULL;
++    if (copy) {
++        memcpy(copy, buf, size);
++        g_dirs[g_ndirs++] = (DirCached){fd, off, size, copy};
++        g_dir_bytes += size;
++    }
++    pthread_mutex_unlock(&g_dirs_mu);
++    return true;
++}
++
++static void dir_cache_drop(int fd)
++{
++    pthread_mutex_lock(&g_dirs_mu);
++    for (unsigned i = 0; i < g_ndirs;) {
++        if (g_dirs[i].fd == fd) {
++            g_dir_bytes -= g_dirs[i].size;
++            free(g_dirs[i].bytes);
++            g_dirs[i] = g_dirs[--g_ndirs];
++        } else {
++            i++;
++        }
++    }
++    pthread_mutex_unlock(&g_dirs_mu);
++}
++
++typedef struct DirWalk {
++    const NcDisc *d;
++    unsigned depth, n;
++} DirWalk;
++
++static void dir_cache_walk(DirWalk *w, uint32_t sector, uint32_t size);
++
++static bool dir_walk_entry(void *ctx, const uint8_t *e)
++{
++    DirWalk *w = ctx;
++    if ((e[12] & 0x10) && w->depth < 16 && w->n < 1024) {
++        dir_cache_walk(w, nc_rd32(e + 4), nc_rd32(e + 8));
++    }
++    return false;   /* every entry */
++}
++
++static void dir_cache_walk(DirWalk *w, uint32_t sector, uint32_t size)
++{
++    if (!size || size > NC_DISC_DIR_MAX) {
++        return;
++    }
++    uint8_t *dir = malloc(size);
++    if (!dir) {
++        return;
++    }
++    w->n++;
++    if (dir_read(w->d->fd, dir, size, w->d->part_off + (uint64_t)sector * NC_XDVDFS_SECTOR)) {
++        w->depth++;
++        nc_disc_dir_each(dir, size, dir_walk_entry, w);
++        w->depth--;
++    }
++    free(dir);
++}
++
++static void dir_cache_fill(const NcDisc *d)
++{
++    const uint64_t t0 = (uint64_t)clock();
++    DirWalk w = {d, 0, 0};
++    dir_cache_walk(&w, d->root_sector, d->root_size);
++    nc_log("xbased-native", "disc: %u folders kept in memory (%zu KiB), %.0f ms", w.n, g_dir_bytes >> 10,
++           ((uint64_t)clock() - t0) * 1000.0 / CLOCKS_PER_SEC);
++}
++#else
++#define dir_read(fd, buf, size, off) image_read(fd, buf, size, off)
++#endif
++
+ static bool disc_find(const NcDisc *d, const char *path, NcDiscFile *out)
+ {
+     NcDiscFile cur = {d->root_sector, d->root_size, 0x10};
+@@ -476,7 +591,7 @@ static bool disc_find(const NcDisc *d, const char *path, NcDiscFile *out)
+             return false;
+         }
+         DirFind f = {p, (size_t)(end - p), &cur};
+-        const bool read = image_read(d->fd, dir, cur.size, d->part_off + (uint64_t)cur.sector * NC_XDVDFS_SECTOR);
++        const bool read = dir_read(d->fd, dir, cur.size, d->part_off + (uint64_t)cur.sector * NC_XDVDFS_SECTOR);
+         bool ok = read && nc_disc_dir_each(dir, cur.size, find_entry, &f);
+         if (read && !ok && f.len > FATX_NAME_MAX && nc_disc_dir_each(dir, cur.size, find_cut, &f)) {
+             ok = true;
 diff --git a/native/cpu/cpu_x86.cpp b/native/cpu/cpu_x86.cpp
 index 123685f..36b8433 100644
 --- a/native/cpu/cpu_x86.cpp
