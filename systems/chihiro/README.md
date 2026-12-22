@@ -24,6 +24,8 @@ Battle Operating Simulator). Settings > Library > Hide non-games (on at first) l
   games' own save data kept in `saves/`.
 - **Quick starts**: the disc is read at the media board's pace, not an Xbox drive's, and its folders are kept in memory:
   a game's first picture comes in a few seconds instead of about 15, a loading card at the bottom until then.
+- **Sharp on a 4K TV**: Settings > Display > Internal resolution draws the 3D at 2, 3 or 4 times the games' 640x480.
+  Auto (the default) picks 4x on 4K, 3x on 1440p and 2x on 1080p; each game can keep its own.
 - **Coins, as on a cabinet**: the touchpad puts a coin in, Options starts. Settings > Controls > Free play plays every
   game without coins.
 - **The game pauses** under the game menu and the other screens over it.

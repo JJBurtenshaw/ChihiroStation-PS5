@@ -39,6 +39,13 @@ static const Row CHIHIRO_LAUNCH[] = {
      K_TOGGLE, APPLY_NOW, SP_NONE, true, BOOL_FIELD(cart_animation), OFF_ON, 2, 0, NULL},
 };
 
+static const char *const CHIHIRO_RES_NAMES[] = {"Auto (by screen)", "Native (640x480)", "2x (1280x960)", "3x (1920x1440)", "4x (2560x1920)"};
+
+static const Row CHIHIRO_RES[] = {
+    {NULL, "Internal resolution", "How sharply xbased draws the game's 3D: its own 640x480, or 2, 3 or 4 times that, for a sharper picture on a 4K screen. Auto picks by the screen: 4x on 4K, 3x on 1440p, 2x on 1080p. Higher takes more of the GPU: if a game slows down, step it down. Takes effect when the game starts; each game keeps its own.",
+     K_CHOICE, APPLY_NEXT_GAME, SP_NONE, false, INT_FIELD(xbased_res), CHIHIRO_RES_NAMES, 5, 0, NULL},
+};
+
 static const Row CHIHIRO_COINS[] = {
     {NULL, "Free play", "Off: a game asks for coins as on a cabinet, and the {Touchpad} (or Insert coin in the game menu) puts one in before {Options} starts. On: every game plays without coins. Takes effect when a game starts.",
      K_TOGGLE, APPLY_NEXT_GAME, SP_NONE, true, BOOL_FIELD(free_play), OFF_ON, 2, 0, NULL},
@@ -84,14 +91,18 @@ static const Row CHIHIRO_PEOPLE[] = {
 
 static const StationSwap STATION_SWAPS[] = {
     DROP(DISPLAY, "Load HD textures"),
+    /* xbased draws through Vulkan, so the CPU prescalers never see its picture: Internal resolution is the sharpness
+     * control. A value saved for them is left unused (the GPU path ignores it). */
+    DROP(DISPLAY, "Upscale filter"),
     DROP(DISPLAY, "Black frame insertion"), /* no black frame insertion until a fixed 120 Hz is known to work */
     DROP(DISPLAY, "BFI intensity"),
-    /* Graphics: SwanStation's renderer and its enhancements; Upscale (CPU) stays */
+    /* Graphics: SwanStation's renderer and its enhancements, and the CPU Upscale (see Upscale filter above) */
     DROP(GRAPHICS, "Renderer"),
-    DROP(GRAPHICS, "Internal resolution"),
+    SWAP(GRAPHICS, "Internal resolution", CHIHIRO_RES),
     DROP(GRAPHICS, "Precise geometry (PGXP)"),
     DROP(GRAPHICS, "True colour"),
     DROP(GRAPHICS, "Supersampling"),
+    DROP(GRAPHICS, "Upscale"),
     /* Controls: a digital pad without rumble (a new system with an analog pad or rumble keeps those rows) */
     DROP(CONTROLS, "Controller"),
     SWAP(CONTROLS, "Left stick as D-pad", CHIHIRO_PADS),

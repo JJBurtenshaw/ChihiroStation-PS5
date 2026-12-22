@@ -3911,7 +3911,14 @@ bool host_load(const char *game_path, const char *serial, const Paths *paths, co
 #if defined(STATION_XBASED)
     {
         void xbased_retro_chihiro_free_play(bool on);
+        void xbased_retro_chihiro_render_scale(int scale);
         xbased_retro_chihiro_free_play(settings && settings->free_play);
+    {
+        /* Auto (0): by the TV's mode, 4x on 4K, 3x on 1440p, 2x below; else Native..4x (1..4) */
+        int pick = settings ? settings->xbased_res : 0, sh = plat_screen_height();
+        int scale = pick >= 1 && pick <= 4 ? pick : sh >= 2160 ? 4 : sh >= 1440 ? 3 : 2;
+        xbased_retro_chihiro_render_scale(scale);
+    }
     }
 #endif
 #if defined(STATION_STEREO)

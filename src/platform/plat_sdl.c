@@ -1413,6 +1413,15 @@ void plat_set_fsr(bool on)
 #endif
 }
 
+int plat_screen_height(void)
+{
+#if defined(SS5_CANVAS)
+    return vkp_screen_height();
+#else
+    return 0;
+#endif
+}
+
 double plat_display_hz(void)
 {
 #if defined(SS5_CANVAS)
