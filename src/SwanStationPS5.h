@@ -202,6 +202,7 @@ typedef struct
     int lightbar;         /* 0 left to the system, 1 player colours, 2 the game's cover colour, 3 red in analog mode / off in digital */
     int stick_deadzone;   /* 0 off, 1..4: 5, 10, 15, 20 % of the stick's travel ignored */
     int stick_response;   /* 0 normal, 1 precise (slow near the centre), 2 quick */
+    bool free_play;       /* ChihiroStation: the games on free play (else a credit takes a coin) */
     int trigger_effects;  /* DualSense triggers: 0 off, 1 automatic (pedal / gun click), then one feel for every game: click, light click, firm, buzz */
     bool racing_triggers; /* R2 and Cross swap places, and L2 and Square (off by default) */
     int rumble_feel;      /* 0 classic, 1 soft, 2 punchy, 3 punchy and in the triggers */

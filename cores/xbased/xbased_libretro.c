@@ -67,6 +67,8 @@ static NcCore g_core;
 static int g_disc_fd = -1;
 static pthread_t g_core_thread;
 static volatile int g_core_state; /* 0 not started, 1 running, -1 stopped */
+static uint64_t g_last_run_ns; /* when the app last asked for a frame (menu_pause_check) */
+static int g_menu_paused;
 static bool g_started;
 
 /* the frame on screen: a slot of xbased's display ring, released when the next one comes */
@@ -152,14 +154,18 @@ static void on_crash(int sig, siginfo_t *si, void *ucp)
     raise(sig);
 }
 
+static void menu_pause_check(void);
+
+/* the log to its file every half second; and each 50 ms, whether the app stopped running frames (menu_pause_check) */
 static void *log_flusher(void *arg)
 {
     (void)arg;
-    const struct timespec half = {0, 500000000};
-    for (;;)
+    const struct timespec tick = {0, 50000000};
+    for (unsigned n = 1;; n++)
     {
-        nanosleep(&half, NULL);
-        if (g_log)
+        nanosleep(&tick, NULL);
+        menu_pause_check();
+        if (g_log && n % 10 == 0)
             fflush(g_log);
     }
     return NULL;
@@ -638,6 +644,7 @@ bool retro_load_game_special(unsigned type, const struct retro_game_info *info, 
 
 void retro_unload_game(void)
 {
+    __atomic_store_n(&g_last_run_ns, 0, __ATOMIC_RELAXED); /* (no resume by the watch: the app restarts) */
     /* the guest stopped where it is; the app restarts (the header) */
     if (__atomic_load_n(&g_core_state, __ATOMIC_ACQUIRE) == 1)
         nc_kernel_set_paused(&g_core.kernel, true);
@@ -930,8 +937,23 @@ static void play_sound(void)
         audio_batch_cb(buf, (size_t)frames);
 }
 
+/* The game menu (L3 + R3) and the other screens over the game stop the app's frames, but the game runs on threads of
+ * its own (core_thread): it went on underneath. When no frame has been asked for in 150 ms, the game pauses as at
+ * xbased's own menu (nc_kernel_set_paused: its threads and devices stop, its time stands still), and the next frame
+ * asked for resumes it. */
+static void menu_pause_check(void)
+{
+    const uint64_t last = __atomic_load_n(&g_last_run_ns, __ATOMIC_RELAXED);
+    if (last && __atomic_load_n(&g_core_state, __ATOMIC_ACQUIRE) == 1 && now_ns() - last > 150000000ull &&
+        !__atomic_exchange_n(&g_menu_paused, 1, __ATOMIC_ACQ_REL))
+        nc_kernel_set_paused(&g_core.kernel, true);
+}
+
 void retro_run(void)
 {
+    __atomic_store_n(&g_last_run_ns, now_ns(), __ATOMIC_RELAXED);
+    if (__atomic_exchange_n(&g_menu_paused, 0, __ATOMIC_ACQ_REL))
+        nc_kernel_set_paused(&g_core.kernel, false);
     read_pads();
     show_frame();
     play_sound();
@@ -973,6 +995,12 @@ const char *retro_chihiro_state_compat(const char *path)
     if (__atomic_load_n(&g_core_state, __ATOMIC_ACQUIRE) != 1)
         return "the game isn't running";
     return nc_state_compat(path);
+}
+
+/* Settings > Free play (host.c, before the game loads): off, a credit takes a coin (the touchpad) as on a cabinet */
+void retro_chihiro_free_play(bool on)
+{
+    nc_arcade_want_free_play(on);
 }
 
 /* the app's loading bar (main.c): true from the boot until the game's first picture */

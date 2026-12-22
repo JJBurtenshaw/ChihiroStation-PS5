@@ -245,6 +245,30 @@ index 347dbad..2e883ad 100644
  /* The back end is up (hle_back_start done): other threads may use g_hvk. */
  bool hle_vk_ready(void);
  
+diff --git a/native/arcade/baseboard.c b/native/arcade/baseboard.c
+index 0b0aaa9..0f0ae12 100644
+--- a/native/arcade/baseboard.c
++++ b/native/arcade/baseboard.c
+@@ -107,6 +107,19 @@ static void free_play(Board *b)
+             continue;
+         }
+         uint8_t *k = e + SYS_COINS;
++        if (!nc_arcade_wants_free_play()) {
++            /* PS5 port: the app's Free play off: setting 1, a coin a credit, where xbased had made it free play */
++            if (k[6] == 10) {
++                k[6] = 1;
++                sum = 0;
++                for (int i = 12; i < SYS_BLOCK; i++) {
++                    sum += e[i];
++                }
++                e[10] = (uint8_t)sum, e[11] = (uint8_t)(sum >> 8);
++                nv_wrote(b, NV_EEPROM2 + c * SYS_BLOCK, SYS_BLOCK);
++            }
++            continue;
++        }
+         if (k[6] != 10 || k[7] != 1) {
+             /* setting 10: free play, a coin a credit at every slot */
+             k[6] = 10, k[7] = 1, k[8] = 1, k[9] = 1, k[10] = 0, k[11] = 1;
 diff --git a/native/arcade/chihiro.c b/native/arcade/chihiro.c
 index 9ddd4ba..ee5fdfc 100644
 --- a/native/arcade/chihiro.c
@@ -439,7 +463,7 @@ index 9ddd4ba..ee5fdfc 100644
  {
      static struct {
 diff --git a/native/arcade/jvs.c b/native/arcade/jvs.c
-index 13555a9..164d195 100644
+index 13555a9..95cc0f3 100644
 --- a/native/arcade/jvs.c
 +++ b/native/arcade/jvs.c
 @@ -55,6 +55,14 @@ void nc_jvs_start(const NcArcGame *game)
@@ -457,11 +481,39 @@ index 13555a9..164d195 100644
  bool nc_jvs_addressed(void)
  {
      pthread_mutex_lock(&g_lock);
+@@ -71,6 +79,18 @@ void nc_jvs_set_test(bool down)
+     pthread_mutex_unlock(&g_lock);
+ }
+ 
++static bool g_want_free_play = true;
++
++void nc_arcade_want_free_play(bool on)
++{
++    g_want_free_play = on;
++}
++
++bool nc_arcade_wants_free_play(void)
++{
++    return g_want_free_play;
++}
++
+ void nc_jvs_set_free_play(bool on)
+ {
+     pthread_mutex_lock(&g_lock);
+@@ -386,7 +406,7 @@ static void coins_poll(NcPadState p[2])
+         }
+         g_io.coin_was[i] = down;
+         const bool start = (p[i].buttons & NC_PAD_START) != 0;
+-        if (start && !g_io.free_play && !g_io.start_was[i] && !g_io.start_hold[i] &&
++        if (start && g_want_free_play && !g_io.free_play && !g_io.start_was[i] && !g_io.start_hold[i] &&
+             g_io.polls - g_io.free_at[i] > 60) {
+             g_io.coins[i] = (uint16_t)((g_io.coins[i] + 1) & 0x3FFF);
+             g_io.free_at[i] = g_io.polls;
 diff --git a/native/arcade/jvs.h b/native/arcade/jvs.h
-index f46945c..1f1e7e5 100644
+index f46945c..86d9d81 100644
 --- a/native/arcade/jvs.h
 +++ b/native/arcade/jvs.h
-@@ -27,6 +27,10 @@ bool nc_jvs_addressed(void);
+@@ -27,11 +27,19 @@ bool nc_jvs_addressed(void);
  int nc_jvs_message(uint8_t dest, const uint8_t *body, int n, uint8_t *out, int cap);
  
  /* The cabinet's Test and Service buttons (the game's menu has them). */
@@ -472,6 +524,15 @@ index f46945c..1f1e7e5 100644
  void nc_jvs_set_test(bool down);
  void nc_jvs_set_service(bool down);
  /* The game's own free play is on (its system settings, baseboard.c): Start
+  * needs no coin */
+ void nc_jvs_set_free_play(bool on);
++/* PS5 port: the app's Free play off: no coin for Start, the games' coin settings back from free play
++ * (baseboard.c), so a credit takes a coin as on a cabinet. On (xbased's own): free play. Before the boot. */
++void nc_arcade_want_free_play(bool on);
++bool nc_arcade_wants_free_play(void);
+ /* Test was pressed in this run (the game leaves for the Sega boot program's
+  * test menu then) */
+ bool nc_jvs_test_pressed(void);
 diff --git a/native/arcade/pic.c b/native/arcade/pic.c
 index deabd3e..9993981 100644
 --- a/native/arcade/pic.c
