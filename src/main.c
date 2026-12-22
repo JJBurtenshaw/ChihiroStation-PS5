@@ -2225,6 +2225,40 @@ static bool speed_changed; /* fast forward or rewind: not the game's normal spee
 
 static BlackFramePhase black_frame_phase;
 
+#if defined(STATION_XBASED)
+/* ChihiroStation: from the boot until the game's first picture, a card at the bottom with a moving bar (xbased
+ * says nothing of how far along it is: it reads the disc as the game asks) */
+bool xbased_retro_chihiro_booting(void);
+
+static void draw_core_loading(void)
+{
+    static uint64_t since;
+    if (!xbased_retro_chihiro_booting())
+    {
+        since = 0;
+        return;
+    }
+    const uint64_t now = plat_ticks_us();
+    if (!since)
+        since = now;
+    const float t = (now - since) / 1e6f;
+    if (t < 0.6f)
+        return; /* (a quick start shows none) */
+    const float a = fminf((t - 0.6f) / 0.3f, 1.0f);
+    const float w = 520, h = 96, x = plat_width() * 0.5f - w * 0.5f, y = plat_height() - h - 72;
+    draw_rrect(x, y, w, h, TH_RADIUS, argb_alpha(TH_CARD_A(0xe8), a));
+    char line[64];
+    snprintf(line, sizeof(line), "%s  %d s", tr("Loading the game..."), (int)t);
+    text_draw(x + 28, y + 22, 26, FONT_BOLD, argb_alpha(TH_TEXT, a), ALIGN_LEFT, line);
+    const float bx = x + 28, by = y + h - 30, bw = w - 56, seg = bw * 0.28f;
+    draw_rrect(bx, by, bw, 8, 4, argb_alpha(0x40ffffffu, a));
+    const float phase = fmodf(t * 0.6f, 1.0f), sx = bx - seg + (bw + seg) * phase;
+    const float l = fmaxf(sx, bx), r = fminf(sx + seg, bx + bw);
+    if (r > l)
+        draw_rrect(l, by, r - l, 8, 4, argb_alpha(TH_FOCUS | 0xff000000u, a));
+}
+#endif
+
 void app_draw_game(uint8_t dim)
 {
 #if defined(STATION_EMBEDDED)
@@ -2298,6 +2332,9 @@ void app_draw_game(uint8_t dim)
         controls_draw_crosshair(&app.settings, gx, gy, gw, gh); /* the app draws it: every core, every style */
 #endif
         draw_timer();
+#if defined(STATION_XBASED)
+        draw_core_loading();
+#endif
     }
 }
 

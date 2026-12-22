@@ -62,10 +62,22 @@ bool arcade_game_info(const char *path, ArcadeGame *out)
                                                                    : "Chihiro");
     str_copy(out->media, sizeof(out->media), g->media);
     str_copy(out->controls, sizeof(out->controls), g->controls);
-    out->non_game = g->non_game != 0;
+    /* Hide non-games hides the sets xbased doesn't play yet too: the ones it doesn't know (the Card Builders, Quest
+     * of D: a black screen) and the cabinet games it knows but can't play, which wait at their start-up check for a
+     * touch panel or the shop's network of cabinets (the Golf games, the Mahjong MJs, Gundam Battle Operating
+     * Simulator; not on xbased's README list of the Chihiro games that play) */
+    const char *set = g->parent[0] ? g->parent : g->name;
+    static const char *const cabinet[] = {"scg05nt", "scg06nt", "mj2", "mj3", "mj3evo", "gundamos"};
+    bool waits = false;
+    for (size_t i = 0; i < sizeof(cabinet) / sizeof(cabinet[0]); i++)
+        waits |= strcmp(set, cabinet[i]) == 0;
+    out->non_game = g->non_game != 0 || !g->xbased || waits;
     if (!g->xbased)
         str_copy(out->about, sizeof(out->about),
-                 "xbased doesn't know this set yet: it may not start. xbased plays the GDX discs, Sega's own GD-ROMs.");
+                 "xbased doesn't play this set yet: it starts to a black screen. xbased plays the GDX discs, Sega's own GD-ROMs. Settings > Library > Hide non-games hides it.");
+    else if (waits)
+        str_copy(out->about, sizeof(out->about),
+                 "xbased doesn't play this game yet: it stops at its start-up check, waiting for its cabinet's touch panel or for the shop's network of cabinets. Settings > Library > Hide non-games hides it.");
     else if (g->card)
         str_copy(out->about, sizeof(out->about),
                  "Its cabinet also has a card reader.");
