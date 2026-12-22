@@ -62,10 +62,11 @@ bool arcade_game_info(const char *path, ArcadeGame *out)
                                                                    : "Chihiro");
     str_copy(out->media, sizeof(out->media), g->media);
     str_copy(out->controls, sizeof(out->controls), g->controls);
-    out->non_game = g->non_game != 0;
+    /* Hide non-games hides the sets xbased doesn't play yet too (the Card Builders, Quest of D: a black screen) */
+    out->non_game = g->non_game != 0 || !g->xbased;
     if (!g->xbased)
         str_copy(out->about, sizeof(out->about),
-                 "xbased doesn't know this set yet: it may not start. xbased plays the GDX discs, Sega's own GD-ROMs.");
+                 "xbased doesn't play this set yet: it starts to a black screen. xbased plays the GDX discs, Sega's own GD-ROMs. Settings > Library > Hide non-games hides it.");
     else if (g->card)
         str_copy(out->about, sizeof(out->about),
                  "Its cabinet also has a card reader.");

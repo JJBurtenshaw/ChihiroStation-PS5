@@ -365,11 +365,11 @@ static char g_boot_state[1100]; /* the state the game boots into (retro_chihiro_
 static void *core_thread(void *arg)
 {
     (void)arg;
-    /* The disc at a quarter of the drive's time, not its whole: a Chihiro game reads from the media board's
-     * memory, the disc copied into it before the game starts, not from a drive. The drive's whole time held most
-     * games on a blank screen about 15 seconds as they loaded. A quarter still makes the reading thread wait, so
-     * the game's other threads run meanwhile as on the console (kernel/io.c, device_time). */
-    nc_io_set_device_time(1);
+    /* No drive's time on the disc's reads (kernel/io.c, device_time; xbased's own default): a Chihiro game reads
+     * from the media board's memory, the disc copied into it before the game starts, not from a drive. The drive's
+     * whole time held most games on a blank screen about 15 seconds as they loaded, and a quarter of it still
+     * about 20 for The House of the Dead III. */
+    nc_io_set_device_time(0);
     g_boot_ns = now_ns();
     say("booting");
     if (!nc_core_boot(&g_core, g_disc_fd))
@@ -969,6 +969,12 @@ const char *retro_chihiro_state_compat(const char *path)
     if (__atomic_load_n(&g_core_state, __ATOMIC_ACQUIRE) != 1)
         return "the game isn't running";
     return nc_state_compat(path);
+}
+
+/* the app's loading bar (main.c): true from the boot until the game's first picture */
+bool retro_chihiro_booting(void)
+{
+    return __atomic_load_n(&g_boot_ns, __ATOMIC_RELAXED) != 0 && __atomic_load_n(&g_core_state, __ATOMIC_ACQUIRE) >= 0;
 }
 
 /* before retro_load_game: the state the game boots into */
