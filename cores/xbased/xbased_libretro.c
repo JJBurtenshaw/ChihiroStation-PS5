@@ -40,6 +40,7 @@
 #include <pthread.h>
 #include <sched.h>
 #include <signal.h>
+#include <sys/mman.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -563,6 +564,62 @@ static bool find_chd(const char *zip, char *out, size_t size)
     return is_file(out);
 }
 
+/* ---------------------------------------------------------------- what a write fault costs on this PS5 (diagnostic)
+ * Guest-write tracking takes a fault per write-protected block the guest stores to: its round trip (the fault, the
+ * signal, mprotect to open, the store again) and mprotect's own, timed before xbased's handlers are in. */
+static volatile uint8_t *g_bench_page;
+static volatile unsigned g_bench_faults;
+
+static void bench_fault(int sig, siginfo_t *si, void *uc)
+{
+    (void)sig, (void)uc;
+    uintptr_t page = (uintptr_t)si->si_addr & ~(uintptr_t)16383;
+    if (page == (uintptr_t)g_bench_page && mprotect((void *)page, 16384, PROT_READ | PROT_WRITE) == 0)
+    {
+        g_bench_faults++;
+        return;
+    }
+    _exit(99);
+}
+
+static void fault_bench(void)
+{
+#if XBASED_DIAG
+    void *m = mmap(NULL, 16384, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    if (m == MAP_FAILED)
+        return;
+    g_bench_page = m;
+    g_bench_page[0] = 1;
+    struct sigaction sa, old_segv, old_bus;
+    memset(&sa, 0, sizeof(sa));
+    sa.sa_sigaction = bench_fault;
+    sa.sa_flags = SA_SIGINFO;
+    sigemptyset(&sa.sa_mask);
+    sigaction(SIGSEGV, &sa, &old_segv);
+    sigaction(SIGBUS, &sa, &old_bus);
+    enum { N = 2000 };
+    uint64_t t0 = now_ns();
+    for (int i = 0; i < N; i++)
+    {
+        mprotect(m, 16384, PROT_READ | PROT_WRITE);
+        mprotect(m, 16384, PROT_READ);
+    }
+    mprotect(m, 16384, PROT_READ | PROT_WRITE);
+    uint64_t t1 = now_ns();
+    for (int i = 0; i < N; i++)
+    {
+        mprotect(m, 16384, PROT_READ);
+        g_bench_page[i & 4095] = (uint8_t)i; /* faults, opened by bench_fault, runs again */
+    }
+    uint64_t t2 = now_ns();
+    sigaction(SIGSEGV, &old_segv, NULL);
+    sigaction(SIGBUS, &old_bus, NULL);
+    munmap(m, 16384);
+    say("write fault cost: %.1f us a fault (protect, store, fault, open, store again; %u of %d), mprotect %.1f us",
+        (t2 - t1) / 1e3 / N, g_bench_faults, N, (t1 - t0) / 1e3 / (2 * N));
+#endif
+}
+
 bool retro_load_game(const struct retro_game_info *game)
 {
     if (!game || !game->path)
@@ -578,6 +635,7 @@ bool retro_load_game(const struct retro_game_info *game)
         g_log_fd = fileno(log);
     }
     say("loading %s", game->path);
+    fault_bench();
     crash_log_install();
     char chd[1300];
     const size_t n = strlen(game->path);
