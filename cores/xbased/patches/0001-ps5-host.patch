@@ -2047,10 +2047,87 @@ index 14d3331..d7e00bf 100644
  static void WakeByAddressAll(void *p)
  {
 diff --git a/native/hle/dirty.c b/native/hle/dirty.c
-index 0a60658..cb37a51 100644
+index 0a60658..958f22a 100644
 --- a/native/hle/dirty.c
 +++ b/native/hle/dirty.c
-@@ -428,6 +428,10 @@ unsigned nc_hle_dirty_top(uint32_t *pages, uint32_t *counts, unsigned max)
+@@ -20,6 +20,7 @@
+ #include "native/core/mmio.h"
+ 
+ #include <dlfcn.h>
++#include <x86intrin.h>
+ #include <sys/mman.h>
+ #include <string.h>
+ #include <stdio.h>
+@@ -116,14 +117,67 @@ static uint64_t ram_end(uint32_t pa, uint32_t len)
+     return end < g_vm->phys_end ? end : g_vm->phys_end;
+ }
+ 
++#ifdef XBASED_PS5
++/* The PS5's 16 KiB blocks: a tracked page's protection closes its three neighbours too, and every store to them
++ * faults and is run against RAM (~60 us each with the signal: House of the Dead III's cutscene took 35,000 a second
++ * and ran at 24 fps). A block whose neighbours keep faulting is left open for a while instead: its pages count
++ * written whenever asked (open is dirty: the invariant holds), so what they hold is taken again, not watched. */
++#define HOT_BLOCKS (1u << 15)           /* 512 MiB of RAM in 16 KiB blocks */
++#define HOT_HITS 8                      /* neighbour faults ... */
++#define HOT_WINDOW_TICKS 160000000ull   /* ... within ~100 ms (TSC at 1.6 GHz) */
++#define HOT_HOLD_TICKS 3200000000ull    /* left open ~2 s, then watched again */
++static uint64_t g_hot_until[HOT_BLOCKS], g_hot_since[HOT_BLOCKS];
++static uint16_t g_hot_hits[HOT_BLOCKS];
++uint64_t g_nc_hot_blocks;               /* blocks left open (the stats line) */
++
++static bool block_hot(uint64_t pa)
++{
++    const uint64_t b = pa >> 14;
++    return b < HOT_BLOCKS && __atomic_load_n(&g_hot_until[b], __ATOMIC_RELAXED) > __rdtsc();
++}
++
++/* a neighbour's fault in pa's block: true when the block has just turned hot */
++static bool block_hit(uint32_t pa)
++{
++    const uint64_t b = pa >> 14, now = __rdtsc();
++    if (b >= HOT_BLOCKS) {
++        return false;
++    }
++    if (now - g_hot_since[b] > HOT_WINDOW_TICKS) {
++        g_hot_since[b] = now;
++        g_hot_hits[b] = 0;
++    }
++    if (++g_hot_hits[b] < HOT_HITS) {
++        return false;
++    }
++    g_hot_hits[b] = 0;
++    __atomic_store_n(&g_hot_until[b], now + HOT_HOLD_TICKS, __ATOMIC_RELAXED);
++    __atomic_fetch_add(&g_nc_hot_blocks, 1, __ATOMIC_RELAXED);
++    return true;
++}
++#else
++static bool block_hot(uint64_t pa)
++{
++    (void)pa;
++    return false;
++}
++#endif
++
+ /* Pages of [pa, pa + len) whose protection is not `ro` get it, a run of
+- * them at a time; true if there were any. */
++ * them at a time; true if there were any. (The PS5: a hot block's pages
++ * stay open, and count.) */
+ static bool protect_runs(uint32_t pa, uint32_t len, bool ro)
+ {
+     bool any = false;
+     const uint64_t end = ram_end(pa, len);
+     uint32_t run_pa = 0, run_n = 0;
+     for (uint64_t a = pa & ~(uint64_t)(NC_PAGE - 1); a < end; a += NC_PAGE) {
++        if (ro && g_vm->wp[a / NC_PAGE] != ro && block_hot(a)) {
++            nc_vm_protect_pages(g_vm, run_pa, run_n, ro);
++            run_n = 0;
++            any = true;                 /* open, so written as far as anyone knows */
++            continue;
++        }
+         if (g_vm->wp[a / NC_PAGE] == ro) {
+             nc_vm_protect_pages(g_vm, run_pa, run_n, ro);
+             run_n = 0;
+@@ -428,6 +482,10 @@ unsigned nc_hle_dirty_top(uint32_t *pages, uint32_t *counts, unsigned max)
      return n;
  }
  
@@ -2061,7 +2138,7 @@ index 0a60658..cb37a51 100644
  static void dirty_sample(uint32_t pa)
  {
      if (++g_dfaults & 63) {
-@@ -448,6 +452,48 @@ static void dirty_sample(uint32_t pa)
+@@ -448,6 +506,55 @@ static void dirty_sample(uint32_t pa)
  static __thread uintptr_t t_open_at;
  static __thread unsigned t_open_again;
  
@@ -2071,7 +2148,14 @@ index 0a60658..cb37a51 100644
 + * against RAM (the host's code is execute-only), so the neighbours give their protection up as if each had been
 + * accessed the same way: a tracked page counted written, an image's page brought up to date. The access then runs
 + * again. True once the block lets it through. */
++static bool opens_block(const siginfo_t *info, uint32_t guest, bool write, bool quiet);
++
 +static bool host_code_opens_block(const siginfo_t *info, uint32_t guest, bool write)
++{
++    return opens_block(info, guest, write, false);
++}
++
++static bool opens_block(const siginfo_t *info, uint32_t guest, bool write, bool quiet)
 +{
 +    const uint32_t block = guest & ~(uint32_t)(0x4000u - 1);
 +    uint8_t *const host_block = (uint8_t *)((uintptr_t)info->si_addr & ~(uintptr_t)(0x4000u - 1));
@@ -2099,7 +2183,7 @@ index 0a60658..cb37a51 100644
 +    }
 +    const bool open = nc_vm_host_allows(g_vm, guest, write);
 +    static unsigned s_logged;
-+    if (s_logged++ < 8) {
++    if (!quiet && s_logged++ < 8) {
 +        nc_log("xbased-native-watch", "%s at guest %08x from the host's own code: its 16 KiB block's neighbours "
 +               "opened%s", write ? "store" : "read", guest, open ? "" : ", and it is still closed");
 +    }
@@ -2110,7 +2194,7 @@ index 0a60658..cb37a51 100644
  bool nc_hle_dirty_fault(const siginfo_t *info, void *ucontext)
  {
      if (!g_vm) {
-@@ -478,6 +524,28 @@ bool nc_hle_dirty_fault(const siginfo_t *info, void *ucontext)
+@@ -478,6 +585,32 @@ bool nc_hle_dirty_fault(const siginfo_t *info, void *ucontext)
          hle_mem_stale_access_rw(pa, known ? store : !nc_ram_fault_reads(info, ucontext));
          return true;
      }
@@ -2120,6 +2204,10 @@ index 0a60658..cb37a51 100644
 +         * protection in the same block, runs against RAM instead */
 +        const bool write = !nc_ram_fault_reads(info, ucontext);
 +        if (nc_vm_page_allows(g_vm, (uint32_t)guest, write) && !nc_vm_host_allows(g_vm, (uint32_t)guest, write)) {
++            if (write && block_hit(pa) && opens_block(info, (uint32_t)guest, true, true)) {
++                DPATH(3);                   /* a hot block: opened, its tracked pages counted written */
++                return true;
++            }
 +            if (nc_ram_emulate(g_vm, info, ucontext, guest_stored)) {
 +                DPATH(2);
 +                return true;
@@ -2139,7 +2227,7 @@ index 0a60658..cb37a51 100644
      if (nc_vm_guest_ro_has(g_vm, (uint32_t)guest)) {
          return false; /* a store to a page the title made read-only: its own fault (core.c) */
      }
-@@ -495,7 +563,24 @@ bool nc_hle_dirty_fault(const siginfo_t *info, void *ucontext)
+@@ -495,7 +628,24 @@ bool nc_hle_dirty_fault(const siginfo_t *info, void *ucontext)
              t_open_at = at;
              t_open_again = 0;
          }
@@ -2164,7 +2252,7 @@ index 0a60658..cb37a51 100644
              return true;
          }
          static unsigned s_logged;
-@@ -507,9 +592,11 @@ bool nc_hle_dirty_fault(const siginfo_t *info, void *ucontext)
+@@ -507,9 +657,11 @@ bool nc_hle_dirty_fault(const siginfo_t *info, void *ucontext)
      }
      t_open_at = 0;                      /* a tracked page's fault: the count above starts again */
      if (wp == NC_WP_WRITTEN) {

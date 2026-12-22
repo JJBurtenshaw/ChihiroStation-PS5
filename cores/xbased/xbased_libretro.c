@@ -159,6 +159,32 @@ static void on_crash(int sig, siginfo_t *si, void *ucp)
 static void menu_pause_check(void);
 
 /* the log to its file every half second; and each 50 ms, whether the app stopped running frames (menu_pause_check) */
+/* Every 5 s while there are any: xbased's write-tracking faults (per second), what they were and their handler's
+ * time, and the 16 KiB blocks left open for busy neighbours (native/hle/dirty.c) */
+static void fault_stats(void)
+{
+    extern uint64_t g_nc_faults_dirty, g_nc_faults_dirty_ticks, g_nc_dirty_paths[5], g_nc_hot_blocks;
+    static uint64_t faults0, ticks0, paths0[5], hot0;
+    const uint64_t faults = __atomic_load_n(&g_nc_faults_dirty, __ATOMIC_RELAXED),
+                   ticks = __atomic_load_n(&g_nc_faults_dirty_ticks, __ATOMIC_RELAXED),
+                   hot = __atomic_load_n(&g_nc_hot_blocks, __ATOMIC_RELAXED);
+    uint64_t d[5];
+    for (int i = 0; i < 5; i++)
+    {
+        const uint64_t v = __atomic_load_n(&g_nc_dirty_paths[i], __ATOMIC_RELAXED);
+        d[i] = v - paths0[i];
+        paths0[i] = v;
+    }
+    if (faults != faults0 && !g_menu_paused)
+        say("write faults per s: %.0f (first write %.0f, neighbour run against RAM %.0f, block opened %.0f); "
+            "%.1f ms a second in the handler; %.1f blocks a second left open",
+            (faults - faults0) / 5.0, d[0] / 5.0, d[2] / 5.0, d[3] / 5.0, (ticks - ticks0) / 1596.3e3 / 5.0,
+            (hot - hot0) / 5.0);
+    faults0 = faults;
+    ticks0 = ticks;
+    hot0 = hot;
+}
+
 static void *log_flusher(void *arg)
 {
     (void)arg;
@@ -167,6 +193,8 @@ static void *log_flusher(void *arg)
     {
         nanosleep(&tick, NULL);
         menu_pause_check();
+        if (n % 100 == 0 && g_core_state == 1)
+            fault_stats();
         if (g_log && n % 10 == 0)
             fflush(g_log);
     }
