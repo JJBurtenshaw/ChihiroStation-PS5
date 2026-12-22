@@ -1995,6 +1995,9 @@ static bool opened_by_daemon;  /* the disc daemon started the app (payload/discd
 static char launch_rom[SwanStationPS5_PATH_MAX];
 static bool exit_after_game;
 static bool started_from_argument;
+#if defined(STATION_XBASED)
+static uint64_t launch_pending_until; /* a reset or a state's game not on the shelf yet (its NFS share still read) */
+#endif
 static uint64_t app_started_us;
 
 /* Top right, one message at a time: slides in, holds, fades. */
@@ -2222,6 +2225,40 @@ static bool speed_changed; /* fast forward or rewind: not the game's normal spee
 
 static BlackFramePhase black_frame_phase;
 
+#if defined(STATION_XBASED)
+/* ChihiroStation: from the boot until the game's first picture, a card at the bottom with a moving bar (xbased
+ * says nothing of how far along it is: it reads the disc as the game asks) */
+bool xbased_retro_chihiro_booting(void);
+
+static void draw_core_loading(void)
+{
+    static uint64_t since;
+    if (!xbased_retro_chihiro_booting())
+    {
+        since = 0;
+        return;
+    }
+    const uint64_t now = plat_ticks_us();
+    if (!since)
+        since = now;
+    const float t = (now - since) / 1e6f;
+    if (t < 0.6f)
+        return; /* (a quick start shows none) */
+    const float a = fminf((t - 0.6f) / 0.3f, 1.0f);
+    const float w = 520, h = 96, x = plat_width() * 0.5f - w * 0.5f, y = plat_height() - h - 72;
+    draw_rrect(x, y, w, h, TH_RADIUS, argb_alpha(TH_CARD_A(0xe8), a));
+    char line[64];
+    snprintf(line, sizeof(line), "%s  %d s", tr("Loading the game..."), (int)t);
+    text_draw(x + 28, y + 22, 26, FONT_BOLD, argb_alpha(TH_TEXT, a), ALIGN_LEFT, line);
+    const float bx = x + 28, by = y + h - 30, bw = w - 56, seg = bw * 0.28f;
+    draw_rrect(bx, by, bw, 8, 4, argb_alpha(0x40ffffffu, a));
+    const float phase = fmodf(t * 0.6f, 1.0f), sx = bx - seg + (bw + seg) * phase;
+    const float l = fmaxf(sx, bx), r = fminf(sx + seg, bx + bw);
+    if (r > l)
+        draw_rrect(l, by, r - l, 8, 4, argb_alpha(TH_FOCUS | 0xff000000u, a));
+}
+#endif
+
 void app_draw_game(uint8_t dim)
 {
 #if defined(STATION_EMBEDDED)
@@ -2295,6 +2332,9 @@ void app_draw_game(uint8_t dim)
         controls_draw_crosshair(&app.settings, gx, gy, gw, gh); /* the app draws it: every core, every style */
 #endif
         draw_timer();
+#if defined(STATION_XBASED)
+        draw_core_loading();
+#endif
     }
 }
 
@@ -4021,10 +4061,12 @@ void app_restart_into_state(const char *state_path)
     FILE *f = fopen(marker, "w");
     if (!f)
         return;
-    fprintf(f, "%s\n%s\n", game_path, state_path);
+    /* (no state: a reset, the game started again from its beginning) */
+    fprintf(f, "%s\n%s\n", game_path, state_path ? state_path : "");
     fclose(f);
-    SwanStationPS5_log("load state: the title starts again, %s into %s", game_path, state_path);
-    app_toast(tr("Loading the state..."));
+    SwanStationPS5_log("%s: the title starts again, %s%s%s", state_path ? "load state" : "reset", game_path,
+                       state_path ? " into " : "", state_path ? state_path : "");
+    app_toast(state_path ? tr("Loading the state...") : tr("Resetting..."));
     restart_for_clean_memory();
     remove(marker); /* (the restart was refused) */
 #else
@@ -4040,18 +4082,22 @@ static void take_load_state(void)
     FILE *f = fopen(marker, "r");
     if (!f)
         return;
-    const bool ok = fgets(game, sizeof(game), f) && fgets(state, sizeof(state), f);
+    state[0] = '\0';
+    const bool ok = fgets(game, sizeof(game), f) != NULL;
+    if (ok && !fgets(state, sizeof(state), f))
+        state[0] = '\0';
     fclose(f);
     remove(marker);
     if (!ok)
         return;
     game[strcspn(game, "\r\n")] = '\0';
     state[strcspn(state, "\r\n")] = '\0';
-    if (!game[0] || !state[0] || launch_rom[0])
+    if (!game[0] || launch_rom[0])
         return;
     str_copy(launch_rom, sizeof(launch_rom), game);
-    xbased_retro_chihiro_state_at_boot(state);
-    SwanStationPS5_log("load state: %s starts into %s", game, state);
+    if (state[0])
+        xbased_retro_chihiro_state_at_boot(state);
+    SwanStationPS5_log("%s: %s starts%s%s", state[0] ? "load state" : "reset", game, state[0] ? " into " : "", state);
 }
 #endif
 
@@ -5770,6 +5816,10 @@ int main(int argc, char **argv)
             app_start_game(index, false);
             started_from_argument = app.screen == SCREEN_GAME;
         }
+#if defined(STATION_XBASED)
+        else
+            launch_pending_until = plat_ticks_us() + 30000000ull; /* (started once the shelf has it: below) */
+#endif
     }
 #if defined(STATION_SUPERMODEL)
     /* Supermodel's few setup pages (theme, games, free play and the Screenshot how-to): once, then from Settings */
@@ -5996,6 +6046,26 @@ resume:;
                 app_toast_for("THIS IS NOT AN EMULATOR. " SwanStationPS5_TITLE " is a test app: its games test the "
                               "console, the screen and the interface. Settings > About turns this notice off.",
                               8.0f);
+        }
+#endif
+#if defined(STATION_XBASED)
+        /* the game a reset or a state started the title again for, once the library holds it (its NFS share is
+         * read after the shelf opens), for 30 seconds at most */
+        if (launch_pending_until && app.screen == SCREEN_LIBRARY)
+        {
+            const int index = game_for_launch_path(launch_rom);
+            if (index >= 0)
+            {
+                launch_pending_until = 0;
+                SwanStationPS5_log("launch: %s is on the shelf now, starting it", launch_rom);
+                shelf_select_game(index);
+                app_start_game(index, false);
+            }
+            else if (plat_ticks_us() > launch_pending_until)
+            {
+                launch_pending_until = 0;
+                SwanStationPS5_log("launch: %s never came onto the shelf", launch_rom);
+            }
         }
 #endif
         switch (app.screen)

@@ -2,9 +2,10 @@ ChihiroStation-PS5 by JJBurtenshaw - Sega Chihiro arcade games for PS5
 GNU General Public License v3 or later.
 
 ChihiroStation is the interface of SwanStationPS5 (by AngelXex, https://github.com/darkxex/SwanStationPS5), as YmirStation
-and TurboStation share it, for Sega's Chihiro arcade board. Its emulator is to be xbased's (by crazyriddler,
-https://github.com/crazyriddler/xbased, GPL-3.0); until it is in, the Station apps' test core (src/core/stub_core.c)
-stands in. Its game list (src/core/chihiro_games.inc) is made from MAME's Chihiro driver (src/mame/sega/chihiro.cpp,
+and TurboStation share it, for Sega's Chihiro arcade board. Its emulator is xbased (by crazyriddler,
+https://github.com/crazyriddler/xbased, GPL-3.0-or-later), release 1.3.9 with a patch for the PS5: LICENSE-xbased.txt,
+COPYING-GPL-3.0.txt, the parts xbased takes from other projects in xbased-*.txt, the patch in xbased-ps5-host.patch,
+and where all the source is in SOURCE.txt. Its game list (src/core/chihiro_games.inc) is made from MAME's Chihiro driver (src/mame/sega/chihiro.cpp,
 BSD-3-Clause, https://github.com/mamedev/mame) and xbased's list of the games it knows.
 SwanStationPS5's licence: LICENSE-SwanStationPS5.txt (GPL v3 or later).
 

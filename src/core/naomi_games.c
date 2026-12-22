@@ -44,6 +44,32 @@ int arcade_sets_of(const char *name, char *out, size_t size)
     return -1;
 }
 
+/* The games drawn mostly in 2D, sprites and tiles, by their main set: at 1440x1080 (2.25x) their sprites and tiles show
+ * single-pixel gaps (Street Fighter Zero 3 Upper), so Settings' Automatic resolution gives them a whole 2x */
+static const char *const GAMES_2D[] = {
+    "ausfache", "azumanga", "capsnk", "cfield", "cleoftp", "cvs2", "cvsgd", "fotns", "ggisuka", "ggx", "ggx15",
+    "ggxx", "ggxxac", "ggxxrl", "ggxxsla", "gwing2", "jingystm", "karous", "kofnw", "kofxi", "kov7sprt",
+    "kurucham", "magicpop", "mbaa", "meltyb", "meltybld", "mslug6", "mvsc2", "ngbc", "puyoda", "puyofev",
+    "qmegamis", "rhytngk", "rumblef", "rumblef2", "samsptk", "sfz3ugd", "shikgam2", "sl2007", "ss2005",
+    "starseek", "suchie3", "takoron", "tetgiano", "tetkiwam", "trgheart", "usagiym",
+};
+
+bool arcade_game_2d(const char *set)
+{
+    const char *main_set = set;
+    for (size_t i = 0; i < sizeof(GAMES) / sizeof(GAMES[0]); ++i)
+        if (!strcasecmp(GAMES[i].name, set))
+        {
+            if (GAMES[i].parent[0])
+                main_set = GAMES[i].parent;
+            break;
+        }
+    for (size_t i = 0; i < sizeof(GAMES_2D) / sizeof(GAMES_2D[0]); ++i)
+        if (!strcasecmp(GAMES_2D[i], main_set))
+            return true;
+    return false;
+}
+
 /* How many play at once on one cabinet, by the game's main set (its parent's for another): MAME's controls for each
  * game (naomi.cpp, dc_atomiswave.cpp), one cabinet's for the racing, flight, card and medal games, which link
  * cabinets for more; a game not here shows no "Players" pill */

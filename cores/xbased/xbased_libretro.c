@@ -67,6 +67,8 @@ static NcCore g_core;
 static int g_disc_fd = -1;
 static pthread_t g_core_thread;
 static volatile int g_core_state; /* 0 not started, 1 running, -1 stopped */
+static uint64_t g_last_run_ns; /* when the app last asked for a frame (menu_pause_check) */
+static int g_menu_paused;
 static bool g_started;
 
 /* the frame on screen: a slot of xbased's display ring, released when the next one comes */
@@ -152,14 +154,18 @@ static void on_crash(int sig, siginfo_t *si, void *ucp)
     raise(sig);
 }
 
+static void menu_pause_check(void);
+
+/* the log to its file every half second; and each 50 ms, whether the app stopped running frames (menu_pause_check) */
 static void *log_flusher(void *arg)
 {
     (void)arg;
-    const struct timespec half = {0, 500000000};
-    for (;;)
+    const struct timespec tick = {0, 50000000};
+    for (unsigned n = 1;; n++)
     {
-        nanosleep(&half, NULL);
-        if (g_log)
+        nanosleep(&tick, NULL);
+        menu_pause_check();
+        if (g_log && n % 10 == 0)
             fflush(g_log);
     }
     return NULL;
@@ -365,10 +371,14 @@ static char g_boot_state[1100]; /* the state the game boots into (retro_chihiro_
 static void *core_thread(void *arg)
 {
     (void)arg;
-    /* The disc at a quarter of the drive's time, not its whole: a Chihiro game reads from the media board's
-     * memory, the disc copied into it before the game starts, not from a drive. The drive's whole time held most
-     * games on a blank screen about 15 seconds as they loaded. A quarter still makes the reading thread wait, so
-     * the game's other threads run meanwhile as on the console (kernel/io.c, device_time). */
+    /* Console timing on, but the drive's time next to none (NC_DEVTIME: no request time, 4 GB/s): a Chihiro game
+     * reads from the media board's memory, the disc copied into it before the game starts, and even a quarter of
+     * the DVD drive's time held The House of the Dead III about 20 s before its first picture. Timing stays on for
+     * what it does besides: each read the cache doesn't hold goes to xbased's reader thread, its caller waiting
+     * (kernel/io.c, NtReadFile), so the game's other threads and its interrupts run meanwhile. With timing off a
+     * read ran on the game's own CPU, and a CHD read over NFS held it 100 ms and more: OutRun 2 SP's interrupt
+     * then walked a list another thread was midway through (guest 7ffffff8, eip 001eac6c) and crashed. */
+    setenv("NC_DEVTIME", "0,4000000,0,4000000", 1);
     nc_io_set_device_time(1);
     g_boot_ns = now_ns();
     say("booting");
@@ -634,6 +644,7 @@ bool retro_load_game_special(unsigned type, const struct retro_game_info *info, 
 
 void retro_unload_game(void)
 {
+    __atomic_store_n(&g_last_run_ns, 0, __ATOMIC_RELAXED); /* (no resume by the watch: the app restarts) */
     /* the guest stopped where it is; the app restarts (the header) */
     if (__atomic_load_n(&g_core_state, __ATOMIC_ACQUIRE) == 1)
         nc_kernel_set_paused(&g_core.kernel, true);
@@ -692,6 +703,21 @@ static const Control *controls(int *count)
 #undef LIST
 }
 
+/* the defaults: the pad as an Xbox pad's (MAP_DEFAULT); a gun game's trigger on R2, as every Station app's gun */
+static bool gun_set(const char *set)
+{
+    return !strncasecmp(set, "hotd3", 5) || !strncasecmp(set, "vcop3", 5) || !strncasecmp(set, "ghostsq", 7);
+}
+
+static void map_defaults(void)
+{
+    memcpy(g_map, MAP_DEFAULT, sizeof(g_map));
+    if (gun_set(g_set))
+        g_map[0] = 7; /* the trigger (A): R2 */
+    if (!strncasecmp(g_set, "hotd3", 5))
+        g_map[5] = 6; /* its Reload (the grip, LB): L2, as the other gun games reload */
+}
+
 static void buttons_save(void)
 {
     if (!g_map_file[0])
@@ -706,7 +732,6 @@ static void buttons_save(void)
 
 static void buttons_load(const char *game_path)
 {
-    memcpy(g_map, MAP_DEFAULT, sizeof(g_map));
     const char *base = strrchr(game_path, '/');
     base = base ? base + 1 : game_path;
     char set[256];
@@ -715,6 +740,7 @@ static void buttons_load(const char *game_path)
     if (dot)
         *dot = 0;
     snprintf(g_set, sizeof(g_set), "%s", set);
+    map_defaults();
     mkdir("/data/ChihiroStation/buttons", 0755);
     snprintf(g_map_file, sizeof(g_map_file), "/data/ChihiroStation/buttons/%s.ini", set);
     FILE *f = fopen(g_map_file, "r");
@@ -763,7 +789,7 @@ void retro_chihiro_button_set(int index, int choice)
 
 void retro_chihiro_buttons_reset(void)
 {
-    memcpy(g_map, MAP_DEFAULT, sizeof(g_map));
+    map_defaults();
     buttons_save();
 }
 
@@ -911,8 +937,23 @@ static void play_sound(void)
         audio_batch_cb(buf, (size_t)frames);
 }
 
+/* The game menu (L3 + R3) and the other screens over the game stop the app's frames, but the game runs on threads of
+ * its own (core_thread): it went on underneath. When no frame has been asked for in 150 ms, the game pauses as at
+ * xbased's own menu (nc_kernel_set_paused: its threads and devices stop, its time stands still), and the next frame
+ * asked for resumes it. */
+static void menu_pause_check(void)
+{
+    const uint64_t last = __atomic_load_n(&g_last_run_ns, __ATOMIC_RELAXED);
+    if (last && __atomic_load_n(&g_core_state, __ATOMIC_ACQUIRE) == 1 && now_ns() - last > 150000000ull &&
+        !__atomic_exchange_n(&g_menu_paused, 1, __ATOMIC_ACQ_REL))
+        nc_kernel_set_paused(&g_core.kernel, true);
+}
+
 void retro_run(void)
 {
+    __atomic_store_n(&g_last_run_ns, now_ns(), __ATOMIC_RELAXED);
+    if (__atomic_exchange_n(&g_menu_paused, 0, __ATOMIC_ACQ_REL))
+        nc_kernel_set_paused(&g_core.kernel, false);
     read_pads();
     show_frame();
     play_sound();
@@ -954,6 +995,18 @@ const char *retro_chihiro_state_compat(const char *path)
     if (__atomic_load_n(&g_core_state, __ATOMIC_ACQUIRE) != 1)
         return "the game isn't running";
     return nc_state_compat(path);
+}
+
+/* Settings > Free play (host.c, before the game loads): off, a credit takes a coin (the touchpad) as on a cabinet */
+void retro_chihiro_free_play(bool on)
+{
+    nc_arcade_want_free_play(on);
+}
+
+/* the app's loading bar (main.c): true from the boot until the game's first picture */
+bool retro_chihiro_booting(void)
+{
+    return __atomic_load_n(&g_boot_ns, __ATOMIC_RELAXED) != 0 && __atomic_load_n(&g_core_state, __ATOMIC_ACQUIRE) >= 0;
 }
 
 /* before retro_load_game: the state the game boots into */

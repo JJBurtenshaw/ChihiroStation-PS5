@@ -1,6 +1,8 @@
 <!-- NaomiStation's README: the README.md of the NaomiStation repository (release-station.sh copies it there; its paths
      are from the repository's root). tools/new-station.py starts a new system's README from it. -->
-<p align="center"><img src="systems/naomi/art/station-logo.png" width="240" alt="NaomiStation logo"></p>
+<p align="center">
+  <img src="systems/naomi/assets/logo.png" width="60%" alt="NaomiStation for PlayStation 5" />
+</p>
 
 # NaomiStation-PS5
 
@@ -12,8 +14,21 @@
 The interface is [SwanStationPS5](https://github.com/darkxex/SwanStationPS5)'s, by AngelXex, as the Station apps
 share it: each app is a profile of the same code, chosen when building (`make SYSTEM=naomi`, `saturn`, `pce`...).
 
-**Early version.** The first milestone is a game booting from the shelf. Flycast runs without its JIT memory tricks
-(fastmem) for now, so some heavier games may be slow. Vertical games (Ikaruga, for one) are turned upright by the app.
+**Beta.** Flycast runs without its JIT memory tricks (fastmem) for now, so some heavier games may be slow. Vertical
+games (Ikaruga, for one) are turned upright by the app.
+
+### What it does
+
+- **An arcade shelf** of each game's title screen, one game for all its sets (regions and revisions), with pills for
+  its system, what it came on and how many play at once. A tab filters by system (Naomi, Naomi 2, Atomiswave).
+- **Pictures found for you**: libretro-thumbnails first, then ArcadeDB, then an art pack on the console or a USB drive.
+  Blank frames and BIOS error screens are skipped.
+- **A loading screen** while a game's ROMs load, with a progress bar (a GD-ROM game's bar fills as its disc is read).
+- **A clean start for each game**: leaving a game starts the app again, so the next game always has all the memory
+  Flycast needs.
+- **Its own themes**: Naomi Orange (the default, over a galaxy), Naomi 2, Atomiswave, GD-ROM, Midnight and Cabinet.
+- **A help panel** as a game starts, with its cabinet's controls (Settings > Controls).
+- **Crackin' DJ's turntables** on the sticks and its fader on the triggers.
 
 ## What you need
 
@@ -62,7 +77,26 @@ downloaded from libretro-thumbnails (its Sega - Naomi, Sega - Naomi 2 and Atomis
 gameplay picture from there too (or ArcadeDB's, through its scraper service, for a game libretro-thumbnails lacks:
 scraping using Arcade Database by motoschifo, https://adb.arcadeitalia.net), while Settings > Library > Download
 missing covers is on. The sets' pictures are listed in `src/core/naomi_art.inc`, made by
-`tools/make-naomi-art.py`. A game with no picture anywhere gets a poster with its name, maker and year.
+`tools/make-naomi-art.py`. ArcadeDB's picture of a game MAME doesn't run is often a black frame or the BIOS's error
+screen: a picture that is nearly one colour isn't used.
+
+**Art packs.** For games neither source has (many medal, card and network games), put an art pack in MAME's layout,
+such as progettoSNAPS's, in `/data/NaomiStation/artwork/`, in `NaomiStation/artwork/` on a USB drive, or in
+`artwork/` at the top of a drive:
+
+```text
+artwork/
+├── titles/<set>.png     title screens (also Named_Titles/)
+└── snap/<set>.png       gameplay pictures (also snaps/, Named_Snaps/)
+```
+
+They are used after the downloads, and even with downloads off. A game with no picture anywhere gets a poster with its
+name, maker and year.
+
+**Choosing and clearing pictures.** In Details, Square opens the picture menu: the game's pictures beside it, its title
+screen and gameplay picture kept on the console, and the screenshots you saved. Triangle, pressed twice, deletes a
+picture kept on the console (never one on a share or a drive); on Automatic, it clears the game's downloaded pictures,
+so they are fetched again.
 
 ### A whole MAME ROMs folder
 
@@ -88,7 +122,8 @@ sets (and finds the BIOS sets among them), and a GD-ROM game's disc is looked fo
 ├── bios/                     naomi.zip, naomi2.zip, awbios.zip
 ├── saves/                    each game's settings and high scores (Flycast's NVRAM and EEPROM)
 ├── states/                   save states
-├── covers/                   your own cover images
+├── covers/                   your own cover images, and the downloaded title screens
+├── artwork/                  an art pack (titles/, snap/), if you have one
 ├── logs/                     the session log
 └── NaomiStation.ini          settings
 ```

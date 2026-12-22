@@ -165,6 +165,7 @@ typedef struct
     bool hide_unlicensed; /* the shelf leaves out games tagged (Unl) */
     bool setup_next_start; /* the setup before the shelf at the next start (then off) */
     bool menu_reminder; /* the "Hold L3 + R3 to open the game menu" notice when a game starts */
+    int flycast_res;  /* NaomiStation: Flycast's internal resolution, per game: 0 Automatic (2x for a 2D game, else 1440x1080), 1 640x480, 2 1280x960, 3 1440x1080, 4 1920x1440 */
     int game_help;    /* the buttons' help as a game starts: 0 off, 1..4 = 3, 5, 10, 15 s (OdinStation, as Supermodel-PS5's) */
     int notice_time;  /* how long notices stay up: 0 short (half), 1 normal, 2 long (1.5x), 3 longer (double) */
     int language;     /* enum Lang in i18n.h */
@@ -201,6 +202,7 @@ typedef struct
     int lightbar;         /* 0 left to the system, 1 player colours, 2 the game's cover colour, 3 red in analog mode / off in digital */
     int stick_deadzone;   /* 0 off, 1..4: 5, 10, 15, 20 % of the stick's travel ignored */
     int stick_response;   /* 0 normal, 1 precise (slow near the centre), 2 quick */
+    bool free_play;       /* ChihiroStation: the games on free play (else a credit takes a coin) */
     int trigger_effects;  /* DualSense triggers: 0 off, 1 automatic (pedal / gun click), then one feel for every game: click, light click, firm, buzz */
     bool racing_triggers; /* R2 and Cross swap places, and L2 and Square (off by default) */
     int rumble_feel;      /* 0 classic, 1 soft, 2 punchy, 3 punchy and in the triggers */

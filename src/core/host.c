@@ -15,6 +15,9 @@
 #include "../i18n.h"
 #include "../ra/achievements.h"
 #include "../ui/sfx.h"
+#if defined(STATION_NAOMI)
+#include "../arcade.h"
+#endif
 
 #include "libretro.h"
 #include "../platform/platform.h"
@@ -2211,11 +2214,16 @@ static void snes_prepare_firmware(void)
  * rest stay its defaults. The cabinet's Test and Service buttons on L3 and R3 (Flycast's own places for them), a coin
  * on a tap of the touchpad (Select), Start on Options. Drawn at 1440x1080, a 1080p screen's height (a vertical game
  * turned upright is 1080 high too). */
+static char naomi_set[64]; /* the game's set (its zip's name), for apply_naomi_options */
+
 static void apply_naomi_options(const Settings *s)
 {
-    (void)s;
+    /* Automatic: a whole 2x for a 2D game, whose sprites and tiles show gaps at 1440x1080's 2.25x */
+    static const char *const res[] = {"640x480", "1280x960", "1440x1080", "1920x1440"};
+    const int choice = s->flycast_res > 0 && s->flycast_res < 5 ? s->flycast_res - 1 : arcade_game_2d(naomi_set) ? 1 : 2;
+    SwanStationPS5_log("host: Flycast at %s (%s)", res[choice], s->flycast_res > 0 ? "chosen" : "automatic");
     set_option("reicast_allow_service_buttons", "enabled");
-    set_option("reicast_internal_resolution", "1440x1080");
+    set_option("reicast_internal_resolution", res[choice]);
     set_option("reicast_threaded_rendering", "enabled");
     set_option("reicast_boot_to_bios", "disabled");
     /* one vblank each frame the app runs, drawn or not: the app paces the game by its clock, so a game drawing at
@@ -3900,6 +3908,12 @@ bool host_load(const char *game_path, const char *serial, const Paths *paths, co
 {
     host_unload();
     host_paths = paths;
+#if defined(STATION_XBASED)
+    {
+        void xbased_retro_chihiro_free_play(bool on);
+        xbased_retro_chihiro_free_play(settings && settings->free_play);
+    }
+#endif
 #if defined(STATION_STEREO)
     /* an arcade game's other ROM set, chosen as it started: played as its own game (its saves its own); kept for a
      * restart of the same game, never given to another */
@@ -3975,6 +3989,15 @@ bool host_load(const char *game_path, const char *serial, const Paths *paths, co
     memset(rumble_strong, 0, sizeof(rumble_strong));
     memset(rumble_weak, 0, sizeof(rumble_weak));
     session_renderer = settings->renderer;
+#if defined(STATION_NAOMI)
+    {
+        const char *path = game_path ? game_path : "", *base = strrchr(path, '/');
+        snprintf(naomi_set, sizeof(naomi_set), "%s", base ? base + 1 : path);
+        char *dot = strrchr(naomi_set, '.');
+        if (dot)
+            *dot = '\0';
+    }
+#endif
     apply_settings_to_options(settings);
 #if defined(STATION_EMU_THREAD)
     emu_mode = settings->emu_thread % 3;
@@ -4552,6 +4575,10 @@ void host_run_frame(void)
     }
 }
 
+#if defined(STATION_XBASED)
+void app_restart_into_state(const char *state_path);
+#endif
+
 void host_reset(void)
 {
 #if defined(STATION_EMBEDDED)
@@ -4562,6 +4589,12 @@ void host_reset(void)
     }
 #endif
     emu_sync();
+#if defined(STATION_XBASED)
+    /* xbased can't start its game again in this process: the title starts again with it (main.c) */
+    if (loaded)
+        app_restart_into_state(NULL);
+    return;
+#endif
     if (loaded)
         core->reset();
 }

@@ -43,6 +43,8 @@ bool arcade_art_resolve(char *url, size_t size);
 /* true when the picture at `path` is nearly one colour, or mostly a mid grey: ArcadeDB's "title screen" of a game MAME
  * doesn't run (a black frame, the BIOS's "naomi multi system." screen or its NAOMI logo), not the game's (src/art.c) */
 bool arcade_art_plain(const char *path);
+/* a game drawn mostly in 2D (sprites and tiles), by its set or its parent's: Flycast's Automatic resolution gives it 2x */
+bool arcade_game_2d(const char *set);
 /* A set's picture from an art pack on the console or a drive (MAME's layout, as progettoSNAPS's packs: titles/<set>.png
  * and snap/<set>.png), not nearly plain: its path in `out`. Looked for in <data folder>/artwork, and on each drive in
  * <drive>/<the app's folder>/artwork and <drive>/artwork (src/art.c). */

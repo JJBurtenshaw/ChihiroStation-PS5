@@ -12,17 +12,23 @@ screen, its versions in one menu.
 The interface is [SwanStationPS5](https://github.com/darkxex/SwanStationPS5)'s, by AngelXex, as the Station apps
 share it: each app is a profile of the same code, chosen when building (`make SYSTEM=chihiro`, `naomi`, `saturn`...).
 
-> **Beta.** xbased runs on the PS5, with its JIT and Vulkan renderer: Crazy Taxi, OutRun 2, OutRun 2 Special Tours and
-> Virtua Cop 3 play, among others. Some games may still crash or misbehave; the logs (below) say why.
+**The games that play**, the nine xbased plays: The House of the Dead III, Crazy Taxi High Roller, Virtua Cop 3,
+OutRun 2, OutRun 2 Special Tours, Ollie King, Wangan Midnight Maximum Tune, Maximum Tune 2 and Ghost Squad. The other
+Chihiro sets don't play yet: the Gundam Card Builders and Quest of D (DVD-ROM games xbased doesn't run), and the cabinet
+games that wait for a touch panel or the shop's network of cabinets (the Sega Golf Clubs, the Mahjong MJs, Gundam
+Battle Operating Simulator). Settings > Library > Hide non-games (on at first) leaves them off the shelf.
 
 ### What's in
 
 - **xbased on the PS5**: its x86 JIT, its Vulkan renderer through the app's screen, the media board and JVS I/O, the
   games' own save data kept in `saves/`.
-- **Quick starts**: the disc is read at the media board's pace, not an Xbox drive's: a game's first picture comes in
-  about 2 to 3 seconds instead of about 15.
-- **Savestates** from the game menu. A state loads as its game boots, so loading one starts the app again with the
-  game, a few seconds of black.
+- **Quick starts**: the disc is read at the media board's pace, not an Xbox drive's, and its folders are kept in memory:
+  a game's first picture comes in a few seconds instead of about 15, a loading card at the bottom until then.
+- **Coins, as on a cabinet**: the touchpad puts a coin in, Options starts. Settings > Controls > Free play plays every
+  game without coins.
+- **The game pauses** under the game menu and the other screens over it.
+- **Savestates** from the game menu. xbased loads a state only as its game boots, so loading one (or Reset) starts
+  the app again with the game: a few seconds of black, then the game where it was saved.
 - **Each game's own Buttons** in the game menu, as Supermodel-PS5's: only its cabinet's controls (Accelerate, Brake,
   Shift up..., or Trigger, Reload, Pedal...), each on the PS5 button you choose, kept for the game.
 - **Light guns** aimed with the controller's motion sensor (Gyro aiming), or the left stick; L3 centres the sight.
@@ -58,7 +64,8 @@ The shelf names each game from its set (`outr2.zip` is *OutRun 2*, Sega, 2003), 
 or Type 3), what it came on and its cabinet's controls (steering wheel, light guns, twin levers...). A game's other sets
 (its revisions and regions: `outr2stj.zip` beside `outr2st.zip`) are one game on the shelf, offered as it starts. The
 list is `src/core/chihiro_games.inc`, made by `tools/make-chihiro-games.py` from MAME's `chihiro.cpp` (41 sets) and
-xbased's list of the games it knows. Settings > Library > Hide non-games hides the firmware, update and region discs.
+xbased's list of the games it knows. Settings > Library > Hide non-games hides the firmware, update and region discs,
+and the games that don't play yet.
 
 Each game stands as its title screen, as on Supermodel's shelf: Skraper's `media/screenshottitle/<set>.png` beside the
 games (or `media/screenshot/`), or a picture picked in Details with Square. With none, it gets a poster with its name,
@@ -74,7 +81,7 @@ it (`nfs://nas/games/mame/roms` and `nfs://nas/games/mame/chds`). The shelf show
 
 | DualSense | Arcade |
 |---|---|
-| Touchpad press (alone) | insert coin |
+| Touchpad press (alone), or Insert coin in the game menu | insert coin (none needed with Settings > Controls > Free play) |
 | Options | start |
 | D-pad up, with Enable Test Menu on (game menu) | test (the operator menu) |
 | D-pad down, with Enable Test Menu on | service |
@@ -121,9 +128,18 @@ git submodule update --init third_party/swanstation      # its libretro headers
 SYSTEM=chihiro bash tools/station/build-one.sh            # -> dist/PPSA98662/ and ChihiroStation-PS5-v<version>.zip
 ```
 
+The build fetches xbased 1.3.9 (`XBASED_SOURCE`, default `~/xbased`) and its third-party sources, and applies
+`cores/xbased/patches/0001-ps5-host.patch`, the PS5 port.
+
 ## Credits
 
 - **ChihiroStation-PS5**: JJBurtenshaw.
 - **[xbased](https://github.com/crazyriddler/xbased)**, the emulator (GPL-3.0): crazyriddler.
 - **[SwanStationPS5](https://github.com/darkxex/SwanStationPS5)**, the interface: AngelXex.
 - Everything else, with its licence: [`systems/chihiro/THIRD-PARTY.txt`](systems/chihiro/THIRD-PARTY.txt).
+
+## Licence
+
+ChihiroStation is free software under the GNU General Public License, version 3 or later, as SwanStationPS5 and xbased
+are. The release zip carries the licences (`licenses/` in the app folder), xbased's PS5 patch and `SOURCE.txt`, which
+says where the source of the build is.

@@ -20,6 +20,11 @@ static const Row CHIHIRO_PADS[] = {
 
 static const char *const CHIHIRO_GYRO[] = {"Automatic", "Off", "On"};
 
+static const Row CHIHIRO_TRIGGERS[] = {
+    {NULL, "Trigger effects", "The adaptive triggers. Automatic: {L2} and {R2} firm up like a brake and a gas pedal in the driving games, and click like a gun's trigger in the light gun games. Off: no effect. The others give {L2} and {R2} that feel in every game.",
+     K_CHOICE, APPLY_NOW, SP_NONE, false, INT_FIELD(trigger_effects), TRIGGER_FEELS, 6, 0, NULL},
+};
+
 static const Row CHIHIRO_AIM[] = {
     {NULL, "Gyro aiming", "The light gun games (The House of the Dead III, Virtua Cop 3, Ghost Squad) aimed by tilting the controller (its motion sensor) instead of the left stick; {L3} centres the sight where you point. Automatic and On: the gun games only, as the game list says.",
      K_CHOICE, APPLY_NEXT_GAME, SP_NONE, false, INT_FIELD(lightgun), CHIHIRO_GYRO, 3, 0, NULL},
@@ -32,6 +37,11 @@ static const Row CHIHIRO_LAUNCH[] = {
      K_TOGGLE, APPLY_NOW, SP_NONE, true, BOOL_FIELD(disc_animation), OFF_ON, 2, 0, NULL},
     {NULL, "Cartridge animation", "When a cartridge test game starts (a snap case or a box), its cartridge comes out towards you.",
      K_TOGGLE, APPLY_NOW, SP_NONE, true, BOOL_FIELD(cart_animation), OFF_ON, 2, 0, NULL},
+};
+
+static const Row CHIHIRO_COINS[] = {
+    {NULL, "Free play", "Off: a game asks for coins as on a cabinet, and the {Touchpad} (or Insert coin in the game menu) puts one in before {Options} starts. On: every game plays without coins. Takes effect when a game starts.",
+     K_TOGGLE, APPLY_NEXT_GAME, SP_NONE, true, BOOL_FIELD(free_play), OFF_ON, 2, 0, NULL},
 };
 
 static const char *const CHIHIRO_HELP_TIMES[] = {"Off", "3 seconds", "5 seconds", "10 seconds", "15 seconds"};
@@ -89,7 +99,7 @@ static const StationSwap STATION_SWAPS[] = {
     SWAP(CONTROLS, "Light bar", STATION_LIGHTBAR),
     DROP(CONTROLS, "Players"), /* two players at most on a Chihiro cabinet */
     DROP(CONTROLS, "Rumble feel"),
-    DROP(CONTROLS, "Trigger effects"),
+    SWAP(CONTROLS, "Trigger effects", CHIHIRO_TRIGGERS),
     DROP(CONTROLS, "Swap {R2} / {L2} with {Cross} / {Square}"),
     DROP(CONTROLS, "NeGcon in compatible games"),
     DROP(CONTROLS, "Touchpad as a mouse"),
@@ -130,6 +140,7 @@ static const StationAdd STATION_ADDS[] = {
     ADD(ABOUT, false, CHIHIRO_NOTICE),
     ADD(DISPLAY, true, STATION_PICTURE),
     ADD(CONTROLS, false, STATION_GAME_MENU),
+    ADD(CONTROLS, false, CHIHIRO_COINS),
     ADD(CONTROLS, false, CHIHIRO_HELP),
 #if defined(STATION_CASE_CHOICE)
     ADD(LIBRARY, false, CHIHIRO_CASES),
