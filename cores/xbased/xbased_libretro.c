@@ -365,11 +365,15 @@ static char g_boot_state[1100]; /* the state the game boots into (retro_chihiro_
 static void *core_thread(void *arg)
 {
     (void)arg;
-    /* No drive's time on the disc's reads (kernel/io.c, device_time; xbased's own default): a Chihiro game reads
-     * from the media board's memory, the disc copied into it before the game starts, not from a drive. The drive's
-     * whole time held most games on a blank screen about 15 seconds as they loaded, and a quarter of it still
-     * about 20 for The House of the Dead III. */
-    nc_io_set_device_time(0);
+    /* Console timing on, but the drive's time next to none (NC_DEVTIME: no request time, 4 GB/s): a Chihiro game
+     * reads from the media board's memory, the disc copied into it before the game starts, and even a quarter of
+     * the DVD drive's time held The House of the Dead III about 20 s before its first picture. Timing stays on for
+     * what it does besides: each read the cache doesn't hold goes to xbased's reader thread, its caller waiting
+     * (kernel/io.c, NtReadFile), so the game's other threads and its interrupts run meanwhile. With timing off a
+     * read ran on the game's own CPU, and a CHD read over NFS held it 100 ms and more: OutRun 2 SP's interrupt
+     * then walked a list another thread was midway through (guest 7ffffff8, eip 001eac6c) and crashed. */
+    setenv("NC_DEVTIME", "0,4000000,0,4000000", 1);
+    nc_io_set_device_time(1);
     g_boot_ns = now_ns();
     say("booting");
     if (!nc_core_boot(&g_core, g_disc_fd))
