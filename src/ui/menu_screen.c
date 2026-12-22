@@ -125,6 +125,8 @@ static bool open_logged;
 
 void menu_open(void)
 {
+    for (int i = 0; i < SwanStationPS5_MAX_PADS; ++i)
+        plat_rumble(i, 0, 0); /* the game stops under the menu: so does its rumble */
     opened_us = plat_ticks_us();
     open_logged = false;
     M.cursor = MI_RESUME;

@@ -103,13 +103,11 @@ static const StationSwap STATION_SWAPS[] = {
     DROP(GRAPHICS, "True colour"),
     DROP(GRAPHICS, "Supersampling"),
     DROP(GRAPHICS, "Upscale"),
-    /* Controls: a digital pad without rumble (a new system with an analog pad or rumble keeps those rows) */
+    /* Controls: Vibration and Rumble feel stay (the racers' motor boards and wheels shake the controller) */
     DROP(CONTROLS, "Controller"),
     SWAP(CONTROLS, "Left stick as D-pad", CHIHIRO_PADS),
-    DROP(CONTROLS, "Vibration"),
     SWAP(CONTROLS, "Light bar", STATION_LIGHTBAR),
     DROP(CONTROLS, "Players"), /* two players at most on a Chihiro cabinet */
-    DROP(CONTROLS, "Rumble feel"),
     SWAP(CONTROLS, "Trigger effects", CHIHIRO_TRIGGERS),
     DROP(CONTROLS, "Swap {R2} / {L2} with {Cross} / {Square}"),
     DROP(CONTROLS, "NeGcon in compatible games"),

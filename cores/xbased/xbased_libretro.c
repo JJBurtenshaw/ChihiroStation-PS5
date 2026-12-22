@@ -40,6 +40,7 @@
 #include <pthread.h>
 #include <sched.h>
 #include <signal.h>
+#include <sys/mman.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -70,6 +71,7 @@ static pthread_t g_core_thread;
 static volatile int g_core_state; /* 0 not started, 1 running, -1 stopped */
 static uint64_t g_last_run_ns; /* when the app last asked for a frame (menu_pause_check) */
 static int g_menu_paused;
+static retro_set_rumble_state_t g_rumble_cb; /* the host's rumble (rumble(): the racers' force feedback) */
 static bool g_started;
 
 /* the frame on screen: a slot of xbased's display ring, released when the next one comes */
@@ -158,6 +160,32 @@ static void on_crash(int sig, siginfo_t *si, void *ucp)
 static void menu_pause_check(void);
 
 /* the log to its file every half second; and each 50 ms, whether the app stopped running frames (menu_pause_check) */
+/* Every 5 s while there are any: xbased's write-tracking faults (per second), what they were and their handler's
+ * time, and the 16 KiB blocks left open for busy neighbours (native/hle/dirty.c) */
+static void fault_stats(void)
+{
+    extern uint64_t g_nc_faults_dirty, g_nc_faults_dirty_ticks, g_nc_dirty_paths[5], g_nc_hot_blocks;
+    static uint64_t faults0, ticks0, paths0[5], hot0;
+    const uint64_t faults = __atomic_load_n(&g_nc_faults_dirty, __ATOMIC_RELAXED),
+                   ticks = __atomic_load_n(&g_nc_faults_dirty_ticks, __ATOMIC_RELAXED),
+                   hot = __atomic_load_n(&g_nc_hot_blocks, __ATOMIC_RELAXED);
+    uint64_t d[5];
+    for (int i = 0; i < 5; i++)
+    {
+        const uint64_t v = __atomic_load_n(&g_nc_dirty_paths[i], __ATOMIC_RELAXED);
+        d[i] = v - paths0[i];
+        paths0[i] = v;
+    }
+    if (faults != faults0 && !g_menu_paused)
+        say("write faults per s: %.0f (first write %.0f, neighbour run against RAM %.0f, block opened %.0f); "
+            "%.1f ms a second in the handler; %.1f blocks a second left open",
+            (faults - faults0) / 5.0, d[0] / 5.0, d[2] / 5.0, d[3] / 5.0, (ticks - ticks0) / 1596.3e3 / 5.0,
+            (hot - hot0) / 5.0);
+    faults0 = faults;
+    ticks0 = ticks;
+    hot0 = hot;
+}
+
 static void *log_flusher(void *arg)
 {
     (void)arg;
@@ -166,6 +194,8 @@ static void *log_flusher(void *arg)
     {
         nanosleep(&tick, NULL);
         menu_pause_check();
+        if (n % 100 == 0 && g_core_state == 1)
+            fault_stats();
         if (g_log && n % 10 == 0)
             fflush(g_log);
     }
@@ -563,6 +593,62 @@ static bool find_chd(const char *zip, char *out, size_t size)
     return is_file(out);
 }
 
+/* ---------------------------------------------------------------- what a write fault costs on this PS5 (diagnostic)
+ * Guest-write tracking takes a fault per write-protected block the guest stores to: its round trip (the fault, the
+ * signal, mprotect to open, the store again) and mprotect's own, timed before xbased's handlers are in. */
+static volatile uint8_t *g_bench_page;
+static volatile unsigned g_bench_faults;
+
+static void bench_fault(int sig, siginfo_t *si, void *uc)
+{
+    (void)sig, (void)uc;
+    uintptr_t page = (uintptr_t)si->si_addr & ~(uintptr_t)16383;
+    if (page == (uintptr_t)g_bench_page && mprotect((void *)page, 16384, PROT_READ | PROT_WRITE) == 0)
+    {
+        g_bench_faults++;
+        return;
+    }
+    _exit(99);
+}
+
+static void fault_bench(void)
+{
+#if XBASED_DIAG
+    void *m = mmap(NULL, 16384, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    if (m == MAP_FAILED)
+        return;
+    g_bench_page = m;
+    g_bench_page[0] = 1;
+    struct sigaction sa, old_segv, old_bus;
+    memset(&sa, 0, sizeof(sa));
+    sa.sa_sigaction = bench_fault;
+    sa.sa_flags = SA_SIGINFO;
+    sigemptyset(&sa.sa_mask);
+    sigaction(SIGSEGV, &sa, &old_segv);
+    sigaction(SIGBUS, &sa, &old_bus);
+    enum { N = 2000 };
+    uint64_t t0 = now_ns();
+    for (int i = 0; i < N; i++)
+    {
+        mprotect(m, 16384, PROT_READ | PROT_WRITE);
+        mprotect(m, 16384, PROT_READ);
+    }
+    mprotect(m, 16384, PROT_READ | PROT_WRITE);
+    uint64_t t1 = now_ns();
+    for (int i = 0; i < N; i++)
+    {
+        mprotect(m, 16384, PROT_READ);
+        g_bench_page[i & 4095] = (uint8_t)i; /* faults, opened by bench_fault, runs again */
+    }
+    uint64_t t2 = now_ns();
+    sigaction(SIGSEGV, &old_segv, NULL);
+    sigaction(SIGBUS, &old_bus, NULL);
+    munmap(m, 16384);
+    say("write fault cost: %.1f us a fault (protect, store, fault, open, store again; %u of %d), mprotect %.1f us",
+        (t2 - t1) / 1e3 / N, g_bench_faults, N, (t1 - t0) / 1e3 / (2 * N));
+#endif
+}
+
 bool retro_load_game(const struct retro_game_info *game)
 {
     if (!game || !game->path)
@@ -578,6 +664,11 @@ bool retro_load_game(const struct retro_game_info *game)
         g_log_fd = fileno(log);
     }
     say("loading %s", game->path);
+    fault_bench();
+    {
+        struct retro_rumble_interface ri = {0};
+        g_rumble_cb = environ_cb(RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE, &ri) ? ri.set_rumble_state : NULL;
+    }
     crash_log_install();
     char chd[1300];
     const size_t n = strlen(game->path);
@@ -886,8 +977,10 @@ static void show_frame(void)
     if (g_have_frame && g_frame.gen != hle_disp_gen())
         g_have_frame = false; /* the ring was made again: its images are gone */
     HleDispFrame f;
+    bool fresh = false;
     if (hle_disp_acquire(&f) && (!g_have_frame || f.slot != g_frame.slot))
     {
+        fresh = true;
         /* the one shown before goes back: the host's draw of it is submitted, and the render thread's next write
          * of it comes after that on the one queue */
         if (g_have_frame)
@@ -903,6 +996,13 @@ static void show_frame(void)
     hle_disp_use_end();
     if (!g_have_frame || !vk)
     {
+        video_cb(NULL, g_width, g_height, 0);
+        return;
+    }
+    if (!fresh)
+    {
+        /* the game hasn't finished a new picture: say so (a duplicate), so the FPS counter shows the game's own rate,
+         * not the app's 60 Hz; the host keeps showing the last image */
         video_cb(NULL, g_width, g_height, 0);
         return;
     }
@@ -950,6 +1050,25 @@ static void menu_pause_check(void)
         nc_kernel_set_paused(&g_core.kernel, true);
 }
 
+/* The racers' force feedback, as xbased turns it into player 1's controller shaking (arcade/baseboard.c: OutRun 2's
+ * motor board effects, the Maximum Tunes' wheel torque); sent each frame while it lasts, so a game menu over the game
+ * (no frames: the host stops it) gets it back on return. */
+static void rumble(void)
+{
+    static uint16_t was_l, was_r;
+    if (!g_rumble_cb)
+        return;
+    uint16_t l = 0, r = 0;
+    nc_pad_rumble(0, &l, &r);
+    if (l || r || was_l || was_r)
+    {
+        g_rumble_cb(0, RETRO_RUMBLE_STRONG, l);
+        g_rumble_cb(0, RETRO_RUMBLE_WEAK, r);
+    }
+    was_l = l;
+    was_r = r;
+}
+
 void retro_run(void)
 {
     __atomic_store_n(&g_last_run_ns, now_ns(), __ATOMIC_RELAXED);
@@ -958,6 +1077,7 @@ void retro_run(void)
     read_pads();
     show_frame();
     play_sound();
+    rumble();
 }
 
 void retro_reset(void) {}
