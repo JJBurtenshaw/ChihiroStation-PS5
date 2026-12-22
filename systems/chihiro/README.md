@@ -6,11 +6,11 @@
 
 **Sega Chihiro arcade games on a jailbroken PS5**, by JJBurtenshaw, with
 [xbased](https://github.com/crazyriddler/xbased)'s Chihiro emulation as the emulator and the arcade shelf of
-[Supermodel-PS5](https://github.com/JJBurtenshaw/Supermodel-PS5) and NaomiStation: each game standing as its title
+[Supermodel-PS5](https://github.com/JJBurtenshaw/Supermodel-PS5): each game standing as its title
 screen, its versions in one menu.
 
 The interface is [SwanStationPS5](https://github.com/darkxex/SwanStationPS5)'s, by AngelXex, as the Station apps
-share it: each app is a profile of the same code, chosen when building (`make SYSTEM=chihiro`, `naomi`, `saturn`...).
+share it: each app is a profile of the same code, chosen when building (`make SYSTEM=chihiro`).
 
 **The games that play**, the nine xbased plays: The House of the Dead III, Crazy Taxi High Roller, Virtua Cop 3,
 OutRun 2, OutRun 2 Special Tours, Ollie King, Wangan Midnight Maximum Tune, Maximum Tune 2 and Ghost Squad. The other
