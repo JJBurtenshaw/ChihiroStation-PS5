@@ -154,8 +154,11 @@ void naomi_maracas_pad(PadState *out, const PadState *left, const PadState *righ
         pad.buttons |= BIT(BTN_CIRCLE);
     /* a stick pushed up is a maraca held high; short of the ends, which the cabinet's sensors never gave */
     const float up = reverse ? 0.8f : -0.8f;
+    /* the middle is a little below the stick's: the game's Height Select moves its edges, and there it is the middle for
+     * all three (0.06 to 0.16 in Samba de Amigo Rev B) */
+    const float ly = l->height ? up * (float)l->height : 0.11f, ry = r->height ? up * (float)r->height : 0.11f;
     /* across is further than its own side: Flycast leans each maraca towards its own (jvs_837_13844_samba) */
-    stick(&pad.lx, &pad.ly, l->crossed ? 0.9f : -0.4f, up * (float)l->height, deadzone);
-    stick(&pad.rx, &pad.ry, r->crossed ? -0.9f : 0.4f, up * (float)r->height, deadzone);
+    stick(&pad.lx, &pad.ly, l->crossed ? 0.9f : -0.4f, ly, deadzone);
+    stick(&pad.rx, &pad.ry, r->crossed ? -0.9f : 0.4f, ry, deadzone);
     *out = pad;
 }

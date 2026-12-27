@@ -163,7 +163,7 @@ int main(void)
     naomi_maracas_pad(&out, &pads[0], &pads[1], &mid, &r, true, NAOMI_DEADZONE);
     cabinet(out.lx, out.ly, left, 0);
     cabinet(out.rx, out.ry, right, 1);
-    CHECK(left[1] >= 0x7f00 && left[1] <= 0x8000 && right[1] < 0x2000 && left[0] < 0x4000);
+    CHECK(left[1] >= 0x8800 && left[1] <= 0x9400 && right[1] < 0x2000 && left[0] < 0x4000);
 
     /* across: each lands where the other hand's own side is */
     const Maraca over = {.height = MARACA_HIGH, .since = 1.0f, .crossed = true};
