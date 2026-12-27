@@ -3052,7 +3052,7 @@ static void picker_draw(void)
 }
 
 #if defined(STATION_ARCADE_SHELF) || defined(STATION_SPLASH)
-/* the splash as the app opens: every arcade app's, and any other whose profile defines STATION_SPLASH (RedStation, CycleStation) */
+/* the splash as the app opens: every arcade app's, and any other whose profile defines STATION_SPLASH (RedStation, CycleStation, MegaStation) */
 #if !defined(STATION_ARCADE_SYSTEMS)
 #define STATION_ARCADE_SYSTEMS "Sega Model 1, Model 2, Model 3 and System 32" /* (the profile's, under the logo) */
 #endif
@@ -4685,7 +4685,7 @@ void shelf_screen(uint32_t pressed)
                 plat_draw_texture(backdrop, 0, 0, plat_width(), plat_height(), argb_alpha(0xffffffffu, a), true);
             else
                 draw_rect(0, 0, plat_width(), plat_height(), argb_alpha(TH_BG | 0xff000000u, a));
-            /* the app's wide logo (assets/logo.png: Supermodel's build's, NaomiStation's, RedStation's and CycleStation's wordmarks), else its name */
+            /* the app's wide logo (assets/logo.png: Supermodel's build's, NaomiStation's, RedStation's, CycleStation's and MegaStation's wordmarks), else its name */
             if (!draw_app_logo(a, rise))
             {
                 const float cy = plat_height() * 0.5f - 60.0f + 12.0f * rise;

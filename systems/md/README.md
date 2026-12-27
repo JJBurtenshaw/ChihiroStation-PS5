@@ -1,4 +1,6 @@
-<p align="center"><img src="systems/md/art/megastation-logo.png" width="240" alt="MegaStation logo"></p>
+<p align="center">
+  <img src="systems/md/assets/logo.png" width="60%" alt="MegaStation for PlayStation 5" />
+</p>
 
 # MegaStation-PS5
 
