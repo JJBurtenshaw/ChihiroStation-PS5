@@ -79,8 +79,9 @@ The arcade game was only released in Japanese. A fan translation, made for Naomi
 phrases and boss quizzes, the menus, missions, item cards and results, and a US keyboard layout. Most of the English
 comes from the US Dreamcast version, and the arcade-only screens are newly translated.
 
-The patcher, `totde-patcher.zip`, makes the English game, `totde.zip`, from your own files. It has no game files in it
-and leaves your originals as they are. You need:
+The patcher, `totde-patcher.zip`, is with the app on the
+[Releases page](https://github.com/JJBurtenshaw/NaomiStation-PS5/releases). It makes the English game, `totde.zip`, from
+your own files. It has no game files in it and leaves your originals as they are. You need:
 
 - **`totd.zip`**: the Japanese arcade game, Rev A (the set with `epr-23021a.ic22`), not `totdo.zip`.
 - **The US Dreamcast disc** of The Typing of the Dead (MK-51144), as a `.chd`, or as a `.gdi` with its track files.
