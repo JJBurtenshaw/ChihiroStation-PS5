@@ -9,6 +9,10 @@ own comes (TurboStation's own: tools/make-turbostation-art.py):
   systems/<system>/assets/nocover.png     the picture of a game whose cover hasn't come (500x500)
 
   python3 tools/make-station-art.py <system>        (e.g. stub)
+  python3 tools/make-station-art.py <system> --splash
+                                          only what comes from the app's wide logo (art/<name>-wordmark-source.png):
+                                          assets/logo.png, assets/splash_bg.jpg and sce_sys/pic1.dds; for an app whose
+                                          icon and no-cover picture are made elsewhere (NaomiStation)
 
 An app's own logo: put it in systems/<system>/art/<name>-logo-source.png (lower case, e.g. cyclestation-logo-source.png;
 a square picture, transparent around the logo) and run again: it is used for the logo, the icon (the logo alone, large)
@@ -107,10 +111,24 @@ def background(accent, name):
     return img.resize((3840, 2160), Image.LANCZOS)
 
 
+def app_splash(word_source, back, assets, meta):
+    """make_splash with the app's own settings from station.txt; the load picture (3840x2160)"""
+    # splash_font: the app's default theme's own font (its assets/fonts, else the shared one)
+    font = None
+    if meta.get("splash_font"):
+        font = assets / "fonts" / meta["splash_font"].strip()
+        if not font.exists():
+            font = ROOT / "assets" / "fonts" / meta["splash_font"].strip()
+    return make_splash(word_source, back, assets, meta.get("systems", ""), font,
+                       hex_rgb(meta.get("splash_colour", "#a8b0be")), BODY_FONT,
+                       centred=meta.get("splash_centred", "").strip() == "1")
+
+
 def main():
-    if len(sys.argv) != 2:
+    args = [a for a in sys.argv[1:] if a != "--splash"]
+    if len(args) != 1:
         sys.exit(__doc__)
-    system = sys.argv[1]
+    system, splash_only = args[0], "--splash" in sys.argv
     meta = read_meta(system)
     accent = hex_rgb(meta.get("accent", "#4fa3ff"))
     name = meta["name"]
@@ -121,6 +139,21 @@ def main():
     assets = ROOT / "assets" if system == "stub" else base / "assets"
     for d in (base / "art", sce, assets):
         d.mkdir(parents=True, exist_ok=True)
+
+    if splash_only:
+        back_source = base / "art" / (name.lower() + "-background-source.png")
+        word_source = base / "art" / (name.lower() + "-wordmark-source.png")
+        for f in (back_source, word_source):
+            if not f.exists():
+                sys.exit(f"--splash: no {f}")
+        back = Image.open(back_source).convert("RGB").resize((3840, 2160), Image.LANCZOS)
+        with tempfile.TemporaryDirectory() as tmp:
+            load = Path(tmp) / "load.png"
+            app_splash(word_source, back, assets, meta).save(load)
+            subprocess.run([sys.executable, str(ROOT / "tools" / "make_dds.py"), str(load), str(sce / "pic1.dds")],
+                           check=True)
+        print("wrote", assets / "logo.png", assets / "splash_bg.jpg", sce / "pic1.dds")
+        return
 
     source = base / "art" / (name.lower() + "-logo-source.png")
     own = source.exists()
@@ -159,11 +192,8 @@ def main():
     # (pic1.dds) the same (tools/station_splash.py)
     word_source = base / "art" / (name.lower() + "-wordmark-source.png")
     if word_source.exists():
-        # splash_font: the app's default theme's own font (assets/fonts)
-        font = assets / "fonts" / meta["splash_font"].strip() if meta.get("splash_font") else None
-        colour = hex_rgb(meta.get("splash_colour", "#a8b0be"))
         load = big.with_name("load.png")
-        make_splash(word_source, back, assets, meta.get("systems", ""), font, colour, BODY_FONT).save(load)
+        app_splash(word_source, back, assets, meta).save(load)
     subprocess.run([sys.executable, str(ROOT / "tools" / "make_dds.py"), str(big), str(sce / "pic0.dds"),
                     str(load), str(sce / "pic1.dds")], check=True)
     big.unlink()
