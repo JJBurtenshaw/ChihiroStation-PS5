@@ -1,9 +1,8 @@
 /*
  * A USB keyboard for the games that are typed (NaomiStation: The Typing of the Dead, Lupin the Typing, La Keyboard),
- * STATION_KEYBOARD. On the PS5 through libSceKeyboard, loaded only as one of those games starts: an app that imports it
- * doesn't launch at all (src/platform/ps5_shims.c, tools/check-imports.py). Until that library gives a key the keyboard
- * is read over USB too (ps5_keyboard_usb.c). Elsewhere it is SDL's keyboard. Keys are USB
- * HID usages (keyboard page), as both give them.
+ * STATION_KEYBOARD. On the PS5 through libSceKeyboard, loaded as the app runs: one that imports it doesn't launch at all
+ * (src/platform/ps5_shims.c, tools/check-imports.py). Until that library gives a key the keyboard is read over USB too
+ * (ps5_keyboard_usb.c). Elsewhere it is SDL's keyboard. Keys are USB HID usages (keyboard page), as all of them give.
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 #include "../SwanStationPS5.h"
@@ -22,6 +21,7 @@ static bool wanted; /* plat_keyboard_open to plat_keyboard_close */
 
 #include <stdint.h>
 #include <stdio.h>
+#include <unistd.h>
 
 const char *sceKernelGetFsSandboxRandomWord(void);
 int sceKernelLoadStartModule(const char *path, size_t argc, const void *argv, uint32_t flags, void *opt, int *res);
@@ -56,17 +56,43 @@ static int handle = -1;
 static int last_open_rc = 1, last_read_rc = 1, last_connected = -1; /* logged when they change */
 static uint64_t next_open_us;
 
+/* The library is only loaded from the sandbox's folder (from the console's own: 0x80020063, on the console), and that
+ * is out of reach once the storage is unlocked: so it is loaded before, at every start, and used only by a typing game.
+ * A start that ended in it (the marker left behind) isn't tried again. */
+#define PRELOAD_MARKER "/download0/keyboard-loading"
+static int preloaded = -1, preload_res;
+static bool preload_tried, preload_skipped;
+
+void plat_keyboard_preload(void)
+{
+    if (access(PRELOAD_MARKER, F_OK) == 0)
+    {
+        preload_skipped = true;
+        return;
+    }
+    FILE *f = fopen(PRELOAD_MARKER, "w");
+    if (!f)
+        return; /* nothing would tell the next start of a crash */
+    fclose(f);
+    char path[160];
+    snprintf(path, sizeof(path), "/%s/common/lib/libSceKeyboard.sprx", sceKernelGetFsSandboxRandomWord());
+    preload_tried = true;
+    preloaded = sceKernelLoadStartModule(path, 0, NULL, 0, NULL, &preload_res);
+    remove(PRELOAD_MARKER);
+}
+
 static bool load_module(void)
 {
     if (load_tried)
         return module_ready;
     load_tried = true;
-    /* The console's own folders: the app has its root once it has left its sandbox (docs/boilerplate/CURL.md, section
-     * 6), where the sandbox's (the last one, under a random name) isn't found: 0x80020002, on the console */
+    SwanStationPS5_log("keyboard: load before the unlock: %s 0x%08x (res 0x%08x)",
+                       preload_skipped ? "skipped, a start ended in it" : preload_tried ? "tried" : "not tried",
+                       (unsigned)preloaded, (unsigned)preload_res);
     static const char *const PATHS[] = {"/system/common/lib/libSceKeyboard.sprx", "/system/priv/lib/libSceKeyboard.sprx",
                                         "/system_ex/common_ex/lib/libSceKeyboard.sprx",
                                         "/%s/common/lib/libSceKeyboard.sprx"};
-    int module = -1;
+    int module = preloaded;
     for (size_t i = 0; i < sizeof(PATHS) / sizeof(PATHS[0]) && module < 0; ++i)
     {
         char path[160];
@@ -198,6 +224,10 @@ bool plat_keyboard_read(uint8_t held[256])
 }
 
 #else
+
+void plat_keyboard_preload(void)
+{
+}
 
 bool plat_keyboard_open(void)
 {
