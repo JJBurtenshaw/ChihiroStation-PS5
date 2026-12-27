@@ -16,8 +16,8 @@ GUNS = {"confmiss", "mok", "deathcox", "hotd2", "lupinsho", "ninjaslt", "mazan",
 # a touchscreen, read as a light gun
 TOUCH = {"manicpnc", "zunou", "tduno", "tduno2", "ntvmys", "isshoni"}
 # sets whose cabinet has a panel of its own
-PANELS = {"keyboard": "Keyboard", "luptype": "Keyboard", "totd": "Keyboard", "suchie3": "Mahjong panel",
-          "usagiym": "Mahjong panel", "shangril": "Mahjong panel"}
+PANELS = {"keyboard": "Keyboard", "luptype": "Keyboard", "totd": "Keyboard", "totde": "Keyboard",
+          "suchie3": "Mahjong panel", "usagiym": "Mahjong panel", "shangril": "Mahjong panel"}
 # each input descriptor with analog controls: what the cabinet has
 ANALOG = {
     "_18wheelr_inputs": "Steering wheel", "alienfnt_inputs": "Steering wheel", "crzytaxi_inputs": "Steering wheel",

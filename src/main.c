@@ -58,6 +58,7 @@
 #include <stdio.h>
 #include <errno.h>
 #include <sys/stat.h>
+#include <fcntl.h>
 #include <unistd.h>
 #include <stdlib.h>
 #include <ctype.h>
@@ -3668,7 +3669,8 @@ static void game_help_draw(void)
  * sets it takes files from (cores/odin/odin_libretro.cpp, retro_odinstation_sets_of): Odin reads its files whole as it
  * builds the board, and the shelf shows how far the copy is instead of a frozen picture (NaomiStation's too: a
  * cartridge game's sets, src/core/naomi_games.c, arcade_sets_of). The copies go in
- * <cache>/nfs-game, which keeps the last game's only: starting it again copies nothing. */
+ * <cache>/nfs-game, which keeps the last game's only: starting it again copies nothing, unless
+ * the file on the share changed (copy_file). */
 static bool copy_file(const char *from, const char *to, EmbedProgressFn progress, void *user, char *error, size_t size);
 #if defined(STATION_ODIN)
 int odin_retro_odinstation_sets_of(const char *list_path, const char *name, char *out, size_t size);
@@ -3823,7 +3825,10 @@ static bool nfs_copy_begin(int index, bool resume, const Game *g, char *path, si
                 continue;
             bool keep = false;
             for (int i = 0; i < nc.count; ++i)
-                keep |= strcmp(e->d_name, nc.sets[i]) == 0;
+            {
+                const size_t n = strlen(nc.sets[i]);
+                keep |= strncmp(e->d_name, nc.sets[i], n) == 0 && (!e->d_name[n] || !strcmp(e->d_name + n, ".src"));
+            }
             if (!keep)
             {
                 char old[SwanStationPS5_PATH_MAX];
@@ -5538,18 +5543,50 @@ bool station_embedded_unlock(char *error, size_t size)
 #endif
 
 #if defined(STATION_EMBEDDED) || defined(STATION_ARCADE_SETS)
-/* A file copied whole (from an NFS share), to a .part renamed when it is all there; one already there, of its size,
- * is kept. progress returning false stops it. */
+/* <the copy>.src: the size and date of the file it was copied from, then its path. The size alone isn't enough: a
+ * rebuilt zip can have the size of the one before. */
+static void copy_stamp(const char *from, const struct stat *st, char *out, size_t size)
+{
+    snprintf(out, size, "%lld %lld\n%s", (long long)st->st_size, (long long)st->st_mtime, from);
+}
+
+static bool copy_stamp_same(const char *file, const char *stamp)
+{
+    char have[SwanStationPS5_PATH_MAX + 64];
+    FILE *f = fopen(file, "rb");
+    if (!f)
+        return false;
+    const size_t got = fread(have, 1, sizeof(have) - 1, f);
+    fclose(f);
+    have[got] = '\0';
+    return strcmp(have, stamp) == 0;
+}
+
+/* A file copied whole (from an NFS share), to a .part renamed when it is all there; one already there, of the same
+ * file (copy_stamp), is kept. progress returning false stops it. */
 static bool copy_file(const char *from, const char *to, EmbedProgressFn progress, void *user, char *error, size_t size)
 {
     struct stat src, dst;
-    if (stat(from, &src) != 0)
+    /* opened: a share's stat may be the one of a listing up to 10 minutes old (src/nfs/nfs.cpp, kAttrTtl) */
+    nfs_copy_through(true);
+    const int fd = open(from, O_RDONLY);
+    const bool found = fd >= 0 && fstat(fd, &src) == 0;
+    if (fd >= 0)
+        close(fd);
+    nfs_copy_through(false);
+    if (!found)
     {
         snprintf(error, size, "not found: %s", from);
         return false;
     }
-    if (stat(to, &dst) == 0 && dst.st_size == src.st_size)
-        return true; /* copied before */
+    char stamp[SwanStationPS5_PATH_MAX + 64], stamp_file[SwanStationPS5_PATH_MAX];
+    copy_stamp(from, &src, stamp, sizeof(stamp));
+    snprintf(stamp_file, sizeof(stamp_file), "%s.src", to);
+    if (stat(to, &dst) == 0 && dst.st_size == src.st_size && copy_stamp_same(stamp_file, stamp))
+    {
+        SwanStationPS5_log("copy %s: copied before, unchanged since", from);
+        return true;
+    }
     if (progress)
         progress(0, (uint64_t)src.st_size, user); /* its size shows at once */
     SwanStationPS5_log("copy %s (%lld bytes): opening", from, (long long)src.st_size);
@@ -5618,6 +5655,8 @@ static bool copy_file(const char *from, const char *to, EmbedProgressFn progress
         snprintf(error, size, "%s: %llu of %llu bytes read", from, (unsigned long long)done, (unsigned long long)total);
         ok = false;
     }
+    if (ok)
+        remove(stamp_file); /* never beside a copy of another file */
     if (ok && rename(part, to) != 0)
     {
         snprintf(error, size, "can't rename %s (%s)", part, strerror(errno));
@@ -5625,6 +5664,12 @@ static bool copy_file(const char *from, const char *to, EmbedProgressFn progress
     }
     if (!ok)
         remove(part);
+    FILE *mark = ok ? fopen(stamp_file, "wb") : NULL;
+    if (mark)
+    {
+        fputs(stamp, mark); /* one that isn't written whole only means another copy next time */
+        fclose(mark);
+    }
     SwanStationPS5_log("copy %s to %s: %s", from, to, ok ? "done" : error);
     return ok;
 }
@@ -5934,6 +5979,13 @@ int main(int argc, char **argv)
     plat_want_high_refresh(high_refresh);
     plat_want_output(2); /* always 4K (1080p when the TV lacks the mode) */
 
+#if defined(STATION_NAOMI) && defined(__PROSPERO__)
+    /* RADV leaves out triangles in the vertex shader too, by their area. One that reaches behind the camera has a corner
+     * millions of screens away, and next to it the area rounds to zero: strips of ceilings, floors and walls went
+     * missing, different ones each frame (The Typing of the Dead's training corridor). The GPU itself still leaves out
+     * the ones that can't be seen. Read as the driver starts, so before anything draws. */
+    setenv("RADV_DEBUG", "nonggc", 0);
+#endif
     if (!plat_init())
     {
         char msg[300];

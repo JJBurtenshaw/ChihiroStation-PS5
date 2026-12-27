@@ -289,6 +289,7 @@
     {"tetkiwam", "", "Tetris Kiwamemichi", "Japan, GDL-0020", "Success", 2004, "Naomi", "GD-ROM", 0, "", "naomi"},
     {"tokyobus", "", "Tokyo Bus Guide", "Japan, Rev A", "Fortyfive", 1999, "Naomi", "Cartridge", 0, "", "naomi"},
     {"totd", "", "The Typing of the Dead", "Rev A", "Sega", 2000, "Naomi", "Cartridge", 0, "", "naomi"},
+    {"totde", "totd", "The Typing of the Dead", "English translation", "Sega", 2000, "Naomi", "Cartridge", 0, "", "naomi"},
     {"totdo", "totd", "The Typing of the Dead", "", "Sega", 2000, "Naomi", "Cartridge", 0, "totd", "naomi"},
     {"toukon4", "", "Shin Nihon Pro Wrestling Toukon Retsuden 4 Arcade Edition", "Japan, TRF1 Ver.A", "Namco", 2000, "Naomi", "Cartridge", 0, "", "naomi"},
     {"toyfight", "", "Toy Fighter", "", "Sega / Anchor Inc.", 1999, "Naomi", "Cartridge", 0, "", "naomi"},

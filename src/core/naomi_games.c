@@ -258,7 +258,8 @@ bool arcade_game_info(const char *path, ArcadeGame *out)
             str_copy(out->version, sizeof(out->version), GAMES[i].version);
             str_copy(out->maker, sizeof(out->maker), GAMES[i].maker);
             out->year = GAMES[i].year;
-            out->rank = GAMES[i].parent[0] ? 1 : 0;
+            /* the English translation of The Typing of the Dead goes before the Japanese game it is made from */
+            out->rank = !strcmp(GAMES[i].name, "totde") ? -1 : GAMES[i].parent[0] ? 1 : 0;
             str_copy(out->board, sizeof(out->board), GAMES[i].system);
             str_copy(out->media, sizeof(out->media), GAMES[i].media);
             out->non_game = GAMES[i].non_game != 0;

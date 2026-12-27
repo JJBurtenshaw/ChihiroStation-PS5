@@ -17,7 +17,7 @@ typedef struct
     char version[96];  /* this set's ("Japan, Revision A"), "" for none */
     char maker[48];
     int year;          /* 0 unknown */
-    int rank;          /* the order of the game's sets: 0 its main (parent) set */
+    int rank;          /* the order of the game's sets: 0 its main (parent) set, less for one that goes before it */
     char board[32];    /* its arcade board or system ("Model 3 Step 2.1", "Naomi 2", "Atomiswave") */
     char media[16];    /* what the game came on ("Cartridge", "GD-ROM"), "" when the board says it */
     char about[240];   /* a line about the game, for Details ("" for none) */

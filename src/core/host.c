@@ -2315,6 +2315,10 @@ static void apply_naomi_options(const Settings *s)
     static const char *const res[] = {"640x480", "1280x960", "1440x1080", "1920x1440"};
     const int choice = s->flycast_res > 0 && s->flycast_res < 5 ? s->flycast_res - 1 : arcade_game_2d(naomi_set) ? 1 : 2;
     SwanStationPS5_log("host: Flycast at %s (%s)", res[choice], s->flycast_res > 0 ? "chosen" : "automatic");
+    /* AMD's GPUs, the PS5's among them, lose precision between the corners of a polygon that reaches close to the camera
+     * when the shaders divide by its depth themselves: flat water and stripes over the ground in The Typing of the
+     * Dead's intro. With this on, the GPU divides (Flycast's own option for AMD; Naomi 2 games don't use it) */
+    set_option("reicast_native_depth_interpolation", "enabled");
     set_option("reicast_allow_service_buttons", "enabled");
     set_option("reicast_internal_resolution", res[choice]);
     set_option("reicast_threaded_rendering", "enabled");
