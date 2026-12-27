@@ -1,3 +1,7 @@
+## 1.3.1
+
+- Adding an NFS share starts from a plain example address, the one the help text shows.
+
 ## 1.3.0
 
 - A simpler shelf: All games shows only each game's region and discs. Play time and last played are on Recently played,
