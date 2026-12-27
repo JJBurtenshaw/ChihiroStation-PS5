@@ -5901,6 +5901,9 @@ int main(int argc, char **argv)
      * (HLA-PSVR2's finding; the headset view then can't start) */
     vr_preload();
 #endif
+#if defined(STATION_KEYBOARD) && !defined(STATION_EMBEDDED)
+    plat_keyboard_preload(); /* NaomiStation: as RedStation's modules */
+#endif
     /* Unlock before SDL starts any thread: the HEN changes this process's
      * credentials, which Porpoise did not survive with threads running. */
 #if defined(STATION_EMBEDDED)

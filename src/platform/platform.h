@@ -40,6 +40,7 @@ void plat_player_order(int order[SwanStationPS5_MAX_PADS]);
 /* A USB keyboard, for a game that is typed (src/platform/ps5_keyboard.c): opened as the game starts (false when the
  * console doesn't let it), read each frame (held[usage] 1 for each key down, by its USB HID usage; false with none
  * plugged in), closed as the game ends. */
+void plat_keyboard_preload(void); /* before the storage is unlocked: the console's library loaded */
 bool plat_keyboard_open(void);
 bool plat_keyboard_read(uint8_t held[256]);
 void plat_keyboard_close(void);

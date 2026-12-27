@@ -1,3 +1,12 @@
+## 0.3.0
+
+- 50 more ROM sets are on the shelf, among them The House of the Dead 2, Virtua NBA, Wave Runner GP, Sega Marine Fishing and
+  Tetris Giant
+- The Typing of the Dead, Lupin the Typing and La Keyboard are played with a USB keyboard
+- Separate releases of a game are versions of one: Virtua Fighter 4 and its Version C, Melty Blood Act Cadenza,
+  Initial D Ver. 3, Club Kart, Club Kart Prize, Shootout Pool Prize, Shakatto Tambourine and Mushiking 2003 Second
+- Soreike! Anpanman Popcorn Koujou 2 is hidden with the games that can't be played here: it runs a popcorn vending machine
+
 ## 0.2.0
 
 - The shared shelf, menus and settings of StubStation 1.3.0
