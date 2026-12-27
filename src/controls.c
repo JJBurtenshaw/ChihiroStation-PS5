@@ -11,6 +11,7 @@
 
 #include "cheats.h"
 #include "core/host.h"
+#include "libretro.h"
 #if defined(STATION_CHIHIRO)
 #include "core/chihiro_games.h"
 #endif
@@ -397,6 +398,9 @@ static struct
     bool maracas;      /* a maraca game, played with a controller in each hand when there are two */
     int maraca_hands;  /* the controllers that are maracas now: 0, 2 or 4 */
     Maraca maraca[SwanStationPS5_MAX_PADS];
+    bool maraca_heights;    /* the game's player heights each have their own middle, read from its memory */
+    float maraca_middle[2]; /* players 1 and 2's */
+    float maraca_look;      /* seconds until they are read again */
 #endif
     int guns;          /* the players holding a gun: 1 (player 1), or 2 (players 1 and 2, controls_gun2_for) */
     struct
@@ -465,6 +469,7 @@ void controls_start(const Game *g, const Settings *s)
 #endif
 #if defined(STATION_NAOMI)
     C.maracas = s->maracas && !C.gun && g && naomi_game_maracas(g->path);
+    C.maraca_heights = C.maracas && naomi_game_maracas_2000(g->path);
     plat_pad_motion((C.gun != 0 && !C.touchpad_aim) || C.maracas);
 #else
     plat_pad_motion(C.gun != 0 && !C.touchpad_aim);
@@ -783,9 +788,24 @@ static bool apply_maracas(PadState pads[SwanStationPS5_MAX_PADS], const Settings
         if (naomi_maraca_update(m, &in[i], s, i & 1, dt) && s->maraca_sound)
             plat_pad_rattle(i, 0.4f + 0.6f * m->strength);
     }
-    naomi_maracas_pad(&pads[0], &in[0], &in[1], &C.maraca[0], &C.maraca[1], s->maraca_reverse, NAOMI_DEADZONE);
+    if ((C.maraca_look -= dt) <= 0) /* not each frame: looking waits for the core's */
+    {
+        C.maraca_look = 0.5f;
+        const void *ram = C.maraca_heights ? host_memory_data(RETRO_MEMORY_SYSTEM_RAM) : NULL;
+        const size_t size = ram ? host_memory_size(RETRO_MEMORY_SYSTEM_RAM) : 0;
+        for (int i = 0; i < 2; ++i)
+        {
+            const float middle = naomi_maraca_middle(ram, size, i);
+            if (middle != C.maraca_middle[i])
+                SwanStationPS5_log("controls: maracas: player %d's middle %.2f", i + 1, middle);
+            C.maraca_middle[i] = middle;
+        }
+    }
+    naomi_maracas_pad(&pads[0], &in[0], &in[1], &C.maraca[0], &C.maraca[1], s->maraca_reverse, C.maraca_middle[0],
+                      NAOMI_DEADZONE);
     if (hands == 4)
-        naomi_maracas_pad(&pads[1], &in[2], &in[3], &C.maraca[2], &C.maraca[3], s->maraca_reverse, NAOMI_DEADZONE);
+        naomi_maracas_pad(&pads[1], &in[2], &in[3], &C.maraca[2], &C.maraca[3], s->maraca_reverse, C.maraca_middle[1],
+                          NAOMI_DEADZONE);
     else
         pads[1] = in[2]; /* player 2 with one controller: a plain pad */
     memset(&pads[2], 0, 2 * sizeof(pads[0]));

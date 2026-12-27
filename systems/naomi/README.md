@@ -209,6 +209,10 @@ angles, Reach the other side (off, a hand always plays its own), the shake sensi
 while you set them. With one controller, or with it off, the sticks place the maracas (left and right) and Cross
 shakes the left one, Circle the right. It hasn't been tried on a console yet.
 
+It plays Samba de Amigo and Ver. 2000, with its Hustle mode. Any height will do at Height Select (in Ver. 2000 the
+maracas reach 190, 150 and 110 cm). Player 2 joins with Options. If a hand held level doesn't light its circle, raise it
+once: the games wait for each hand to move.
+
 **Players.** Each controller is a player, two on most cabinets and up to four on those made for four (Guilty Gear Isuka,
 Power Stone 2, Ring Out 4x4, Dirty Pigskin Football). Each player's touchpad puts in their own coin. Settings >
 Controls > Player order says which controller is which player.

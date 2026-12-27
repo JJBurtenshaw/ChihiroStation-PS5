@@ -37,8 +37,12 @@ bool naomi_maraca_update(Maraca *m, const PadState *p, const Settings *s, bool r
  * True as it is set. */
 bool naomi_maraca_centre(Maraca *m, bool held, float dt);
 /* A player's two maracas as the pad Flycast reads: positions on the sticks, shakes on Cross (left) and Circle (right).
- * deadzone: Flycast's for the sticks, %, which it takes off again. */
+ * middle: where the stick is for a maraca held level (naomi_maraca_middle). deadzone: Flycast's for the sticks, %,
+ * which it takes off again. */
 void naomi_maracas_pad(PadState *out, const PadState *left, const PadState *right, const Maraca *l, const Maraca *r,
-                       bool reverse, int deadzone);
+                       bool reverse, float middle, int deadzone);
+/* The stick's middle for player 0 or 1 at the height picked in the game. ram: the running ver. 2000's main memory, of
+ * size bytes; NULL for the other sets, whose one middle does for every height. */
+float naomi_maraca_middle(const void *ram, size_t size, int player);
 
 #endif

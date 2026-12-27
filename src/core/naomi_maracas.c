@@ -137,8 +137,26 @@ static void stick(int16_t *x, int16_t *y, float fx, float fy, int deadzone)
     *y = (int16_t)(fy * k * 32767.0f);
 }
 
+float naomi_maraca_middle(const void *ram, size_t size, int player)
+{
+    /* the middle is a little below the stick's: the game's Height Select moves its edges, and there it is the middle for
+     * all three heights (0.06 to 0.16 in Samba de Amigo Rev B) */
+    const float any = 0.11f;
+    /* ver. 2000 has five, too far apart for one middle. Measured in its songs and, coming from high and from low, in
+     * Music Select, which holds on to a row: 190 cm to -0.16, 170 -0.08 to 0, 150 (its choice until one is made) 0.08 to
+     * 0.16, 130 0.24 to 0.28, 110 0.28 to 0.36 */
+    static const float MIDDLE[5] = {-0.20f, -0.04f, 0.12f, 0.26f, 0.32f};
+    /* where it keeps each player's, 0 the tallest */
+    static const size_t HEIGHT[2] = {0x252884, 0x25289c};
+    uint32_t height;
+    if (!ram || player < 0 || player > 1 || size < HEIGHT[player] + sizeof(height))
+        return any;
+    memcpy(&height, (const uint8_t *)ram + HEIGHT[player], sizeof(height));
+    return height < 5 ? MIDDLE[height] : any;
+}
+
 void naomi_maracas_pad(PadState *out, const PadState *left, const PadState *right, const Maraca *l, const Maraca *r,
-                       bool reverse, int deadzone)
+                       bool reverse, float middle, int deadzone)
 {
     /* in the grip the fingers rest on the face: only the coin, Start and Test and Service (Enable Test Menu, put on L3
      * and R3 by src/main.c) go to the game, from either hand */
@@ -154,9 +172,7 @@ void naomi_maracas_pad(PadState *out, const PadState *left, const PadState *righ
         pad.buttons |= BIT(BTN_CIRCLE);
     /* a stick pushed up is a maraca held high; short of the ends, which the cabinet's sensors never gave */
     const float up = reverse ? 0.8f : -0.8f;
-    /* the middle is a little below the stick's: the game's Height Select moves its edges, and there it is the middle for
-     * all three (0.06 to 0.16 in Samba de Amigo Rev B) */
-    const float ly = l->height ? up * (float)l->height : 0.11f, ry = r->height ? up * (float)r->height : 0.11f;
+    const float ly = l->height ? up * (float)l->height : middle, ry = r->height ? up * (float)r->height : middle;
     /* across is further than its own side: Flycast leans each maraca towards its own (jvs_837_13844_samba) */
     stick(&pad.lx, &pad.ly, l->crossed ? 0.9f : -0.4f, ly, deadzone);
     stick(&pad.rx, &pad.ry, r->crossed ? -0.9f : 0.4f, ry, deadzone);

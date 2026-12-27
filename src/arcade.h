@@ -41,6 +41,8 @@ bool naomi_game_keyboard(const char *path);
 bool naomi_game_wheel(const char *path);
 /* Samba de Amigo: played with maracas */
 bool naomi_game_maracas(const char *path);
+/* its ver. 2000, whose five player heights each have their own middle (naomi_maraca_middle) */
+bool naomi_game_maracas_2000(const char *path);
 #define NAOMI_DEADZONE 15 /* Flycast's dead zone for the sticks, % (its default) */
 void naomi_game_paddles(const char *path, int *left, int *right);
 /* The force feedback of the cabinet's drive board (src/core/naomi_wheel.c): each effect as Flycast asks for it, from any

@@ -65,6 +65,24 @@ static void cabinet(int16_t x, int16_t y, int out[2], int axis)
 int main(void)
 {
     CHECK(naomi_game_maracas("/games/samba.zip") && naomi_game_maracas("samba2k.zip"));
+    CHECK(naomi_game_maracas_2000("samba2k.zip") && !naomi_game_maracas_2000("samba.zip"));
+    {
+        /* ver. 2000's height for each player, 0 the tallest: the level stick is lower the shorter they are */
+        static uint8_t ram[0x2528a0];
+        float last = -1;
+        for (uint32_t h = 0; h < 5; ++h)
+        {
+            memcpy(ram + 0x252884, &h, 4);
+            const float middle = naomi_maraca_middle(ram, sizeof(ram), 0);
+            CHECK(middle > last && middle < 0.5f);
+            last = middle;
+        }
+        CHECK(naomi_maraca_middle(ram, sizeof(ram), 1) < 0 && naomi_maraca_middle(ram, sizeof(ram), 0) > 0.3f);
+        const uint32_t other = 0x8c010000; /* not a height: the middle the other sets have */
+        memcpy(ram + 0x25289c, &other, 4);
+        CHECK(naomi_maraca_middle(ram, sizeof(ram), 1) == naomi_maraca_middle(NULL, 0, 0));
+        CHECK(naomi_maraca_middle(ram, 0x1000, 0) == naomi_maraca_middle(NULL, 0, 0));
+    }
     CHECK(naomi_game_maracas("sambaa.zip") && naomi_game_maracas("sambap.zip"));
     CHECK(!naomi_game_maracas("ikaruga.zip"));
 
@@ -149,25 +167,25 @@ int main(void)
     pads[0].buttons = BIT(BTN_START) | BIT(BTN_SQUARE) | BIT(BTN_UP) | BIT(BTN_CROSS);
     pads[1].buttons = BIT(BTN_SELECT) | BIT(BTN_CIRCLE);
     const Maraca l = {.height = MARACA_HIGH, .since = 0.0f}, r = {.height = MARACA_LOW, .since = 1.0f};
-    naomi_maracas_pad(&out, &pads[0], &pads[1], &l, &r, false, NAOMI_DEADZONE);
+    naomi_maracas_pad(&out, &pads[0], &pads[1], &l, &r, false, 0.11f, NAOMI_DEADZONE);
     CHECK(out.connected && out.buttons == (BIT(BTN_START) | BIT(BTN_SELECT) | BIT(BTN_CROSS)));
     const Maraca still = {.since = 1.0f}, shaken = {.since = 0.0f};
-    naomi_maracas_pad(&out, &pads[0], &pads[1], &still, &shaken, false, NAOMI_DEADZONE);
+    naomi_maracas_pad(&out, &pads[0], &pads[1], &still, &shaken, false, 0.11f, NAOMI_DEADZONE);
     CHECK(out.buttons == (BIT(BTN_START) | BIT(BTN_SELECT) | BIT(BTN_CIRCLE)));
-    naomi_maracas_pad(&out, &pads[0], &pads[1], &l, &r, false, NAOMI_DEADZONE);
+    naomi_maracas_pad(&out, &pads[0], &pads[1], &l, &r, false, 0.11f, NAOMI_DEADZONE);
     int left[2], right[2];
     cabinet(out.lx, out.ly, left, 0);
     cabinet(out.rx, out.ry, right, 1);
     CHECK(left[1] < 0x2000 && right[1] > 0xe000 && left[0] < 0x4000 && right[0] > 0xc000);
     const Maraca mid = {.height = MARACA_MIDDLE, .since = 1.0f};
-    naomi_maracas_pad(&out, &pads[0], &pads[1], &mid, &r, true, NAOMI_DEADZONE);
+    naomi_maracas_pad(&out, &pads[0], &pads[1], &mid, &r, true, 0.11f, NAOMI_DEADZONE);
     cabinet(out.lx, out.ly, left, 0);
     cabinet(out.rx, out.ry, right, 1);
     CHECK(left[1] >= 0x8800 && left[1] <= 0x9400 && right[1] < 0x2000 && left[0] < 0x4000);
 
     /* across: each lands where the other hand's own side is */
     const Maraca over = {.height = MARACA_HIGH, .since = 1.0f, .crossed = true};
-    naomi_maracas_pad(&out, &pads[0], &pads[1], &over, &over, false, NAOMI_DEADZONE);
+    naomi_maracas_pad(&out, &pads[0], &pads[1], &over, &over, false, 0.11f, NAOMI_DEADZONE);
     cabinet(out.lx, out.ly, left, 0);
     cabinet(out.rx, out.ry, right, 1);
     CHECK(left[0] > 0xb000 && right[0] < 0x4000 && left[1] < 0x2000 && right[1] < 0x2000);

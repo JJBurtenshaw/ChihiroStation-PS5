@@ -58,7 +58,7 @@ version=$(git -C "$fc" describe --tags --always 2>/dev/null || echo unknown)
 
 # A copy of the source with NaomiStation's changes (tools/flycast-ps5.patch: the recompilers' code in direct memory,
 # the console's own memory and fault handling), made again when the checkout's commit or the patch changes. The PC
-# build compiles the same copy, so the patch is tried there too (its changes are all for __PROSPERO__).
+# build compiles the same copy, so the patch is tried there too (most of its changes are for __PROSPERO__).
 patch_file="$root/tools/flycast-ps5.patch"
 src="$root/build/flycast-src"
 src_stamp="$version $(git -C "$fc" status --porcelain 2>/dev/null | sha256sum | cut -c1-8) $(sha256sum <"$patch_file" | cut -c1-16)"
