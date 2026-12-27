@@ -2480,6 +2480,9 @@ void app_draw_game(uint8_t dim)
 #if !defined(STATION_STEREO) /* (StereoStation's: Gearsystem draws it into each eye's picture) */
         controls_draw_crosshair(&app.settings, gx, gy, gw, gh); /* the app draws it: every core, every style */
 #endif
+#if defined(STATION_NAOMI)
+        controls_draw_maracas(&app.settings);
+#endif
         draw_timer();
 #if defined(STATION_XBASED)
         draw_core_loading();
@@ -3608,12 +3611,18 @@ static void game_help_draw(void)
         snprintf(menu, sizeof(menu), "%s %s", combo, tr("(hold)"));
     else
         str_copy(menu, sizeof(menu), combo);
-    const char *lines[6][2] = {{menu, tr("Game menu")}, {"{Touchpad}", tr("Insert coin")}, {"{Options}", tr("Start")}};
+    const char *lines[7][2] = {{menu, tr("Game menu")}, {"{Touchpad}", tr("Insert coin")}, {"{Options}", tr("Start")}};
     int n = 3;
 #if defined(STATION_WHEEL)
     int steer, gas, brake;
     if (plat_wheel_read(&steer, &gas, &brake))
         lines[n][0] = tr("Wheel's red dial"), lines[n++][1] = tr("Press: coin, turn: force");
+#endif
+#if defined(STATION_NAOMI)
+    static char centre[48];
+    snprintf(centre, sizeof(centre), "{L3} %s", tr("(hold)"));
+    if (controls_maracas_active())
+        lines[n][0] = centre, lines[n++][1] = tr("Set the maraca's middle");
 #endif
 #if defined(STATION_TEST_MENU)
     /* Enable Test Menu on for the game (the game menu): the D-pad's up is Test, its down Service */
@@ -4823,6 +4832,11 @@ static void game_screen(PadState *pads)
                 controls_recenter_player(i);
             l3_before[i] = l3;
         }
+#if defined(STATION_NAOMI)
+        for (int i = 0; i < SwanStationPS5_MAX_PADS; ++i)
+            if (controls_maraca_centre(i, (pads[i].buttons & BIT(BTN_L3)) && !(pads[i].buttons & BIT(BTN_R3)), app.dt))
+                app_toast("Maraca's middle height set");
+#endif
     }
     for (int i = 0; i < SwanStationPS5_MAX_PADS; ++i)
     {

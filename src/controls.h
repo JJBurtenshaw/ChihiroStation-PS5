@@ -61,6 +61,14 @@ bool controls_gun_active(void);
 /* Station: the light gun's crosshair (Settings > Controls > Crosshair), over the game's picture at x, y, w, h on the
  * screen, where the controller aims */
 void controls_draw_crosshair(const Settings *s, int x, int y, int w, int h);
+#if defined(STATION_NAOMI)
+/* Samba de Amigo with a controller in each hand: L3 held on controller `pad` (without R3) for a second makes how it is
+ * held the middle height (true as it does); whether it is played so now; and each maraca's height and angle on the
+ * screen (Settings > Controls > Show maraca heights) */
+bool controls_maraca_centre(int pad, bool held, float dt);
+bool controls_maracas_active(void);
+void controls_draw_maracas(const Settings *s);
+#endif
 /* A setting that picks the controller changed while a game runs. */
 void controls_reconfigure(const Game *g, const Settings *s);
 void controls_recenter(void);

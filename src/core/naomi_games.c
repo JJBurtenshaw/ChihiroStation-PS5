@@ -172,6 +172,13 @@ bool naomi_game_wheel(const char *path)
            (!strcmp(info.controls, "Steering wheel") || !strcmp(info.controls, "Handlebars"));
 }
 
+/* NaomiStation: Samba de Amigo's sets (a controller can be each maraca) */
+bool naomi_game_maracas(const char *path)
+{
+    ArcadeGame info;
+    return arcade_game_info(path, &info) && !strcmp(info.controls, "Maracas");
+}
+
 /* A steering wheel's paddles, left and right, by the game's main set: the cabinet's gear lever, down and up, on the
  * buttons Flycast reads it from (naomi_roms_input.h, by libretro.cpp's nao_joymap and aw_joymap) */
 void naomi_game_paddles(const char *path, int *left, int *right)
