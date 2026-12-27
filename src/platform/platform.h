@@ -40,6 +40,7 @@ void plat_player_order(int order[SwanStationPS5_MAX_PADS]);
 /* A USB keyboard, for a game that is typed (src/platform/ps5_keyboard.c): opened as the game starts (false when the
  * console doesn't let it), read each frame (held[usage] 1 for each key down, by its USB HID usage; false with none
  * plugged in), closed as the game ends. */
+void plat_keyboard_preload(void); /* before the storage is unlocked: the console's library loaded */
 bool plat_keyboard_open(void);
 bool plat_keyboard_read(uint8_t held[256]);
 void plat_keyboard_close(void);
@@ -69,7 +70,14 @@ void plat_wheel_force_most(int spring, int damper);
 #endif
 const char *plat_pad_name(int port); /* the PS5 user holding it, or the controller's name */
 /* DualSense extras; nothing happens where they aren't supported */
-void plat_pad_motion(bool on); /* PadState.quat while on */
+int plat_pad_user(int port); /* the PS5 user signed in on it, -1 none */
+void plat_pad_motion(bool on); /* PadState.quat and gyro while on */
+#if defined(STATION_NAOMI)
+/* The controllers' speakers (ps5_pad_speaker.c), asked for each frame they are wanted, and a maraca's rattle from
+ * one, strength 0..1 */
+void plat_pad_speakers(bool on);
+void plat_pad_rattle(int port, float strength);
+#endif
 void plat_pad_touch(bool on);  /* PadState.touching / touch_x / touch_y while on */
 typedef struct
 {

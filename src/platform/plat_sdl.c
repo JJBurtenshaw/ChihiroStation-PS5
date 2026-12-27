@@ -795,6 +795,7 @@ void plat_poll(PadState pads[SwanStationPS5_MAX_PADS], bool *quit)
             if (scePadReadState(h, &b) == 0)
             {
                 memcpy(p->quat, b.d.quat, sizeof(p->quat));
+                memcpy(p->gyro, b.d.vel, sizeof(p->gyro));
                 p->motion = motion_on && (b.d.quat[0] || b.d.quat[1] || b.d.quat[2] || b.d.quat[3]);
                 /* touch: a finger count, then points of x, y (16 bits each), finger id */
                 p->touching = touch_on && b.d.touch[0] > 0;
@@ -840,6 +841,12 @@ const char *plat_pad_name(int port)
 {
     int i = physical(port);
     return i >= 0 && joys[i] ? SDL_JoystickName(joys[i]) : NULL;
+}
+
+int plat_pad_user(int port)
+{
+    const int i = physical(port);
+    return i >= 0 && joys[i] ? pad_uid[i] : -1;
 }
 
 void plat_pad_motion(bool on)
@@ -1116,6 +1123,12 @@ const char *plat_pad_name(int port)
 {
     int i = physical(port);
     return i >= 0 && controllers[i] ? SDL_GameControllerName(controllers[i]) : NULL;
+}
+
+int plat_pad_user(int port)
+{
+    (void)port;
+    return -1;
 }
 
 void plat_pad_motion(bool on)

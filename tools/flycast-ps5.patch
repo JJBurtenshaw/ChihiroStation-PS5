@@ -38,6 +38,38 @@ index 6ea535504..bea7f192b 100755
  
  // TARGET PLATFORM
  #define GD_CLOCK 33868800						//GDROM XTAL -- 768fs
+diff --git a/core/hw/maple/maple_jvs.cpp b/core/hw/maple/maple_jvs.cpp
+index d01240f..d7dd678 100644
+--- a/core/hw/maple/maple_jvs.cpp
++++ b/core/hw/maple/maple_jvs.cpp
+@@ -1594,7 +1594,8 @@ MIEImpl::MIEImpl()
+ 		{
+ 			io_boards.push_back(std::make_unique<jvs_837_13844>(1, this));
+ 		}
+-		else if (gameId == "SAMBA DE AMIGO")
++		else if (gameId == "SAMBA DE AMIGO"
++				|| gameId == "SAMBA DE AMIGO Ver.2000")	// NaomiStation: its maracas lean the same way
+ 		{
+ 			io_boards.push_back(std::make_unique<jvs_837_13844_samba>(1, this));
+ 		}
+diff --git a/core/hw/naomi/naomi_flashrom.cpp b/core/hw/naomi/naomi_flashrom.cpp
+index e41336b..13da762 100644
+--- a/core/hw/naomi/naomi_flashrom.cpp
++++ b/core/hw/naomi/naomi_flashrom.cpp
+@@ -238,6 +238,13 @@ void configure_naomi_eeprom(const RomBootID *bootId)
+ 			}
+ 		}
+ 	}
++	// NaomiStation: Samba de Amigo names no cabinet, and as a 1-player one it ignores player 2's Start
++	else if (bootId->cabinet == 0 && !strncmp(bootId->gameTitle[0], "SAMBA DE AMIGO", 14)
++			&& read_naomi_eeprom(8) >> 4 == 0)
++	{
++		NOTICE_LOG(NAOMI, "EEPROM: 2-player cabinet");
++		write_naomi_eeprom(8, 0x10 | (read_naomi_eeprom(8) & 1));
++	}
+ 	// Region
+ 	if (bootId->country != 0 && (bootId->country & (1 << config::Region)) == 0)
+ 	{
 diff --git a/core/hw/naomi/gdcartridge.cpp b/core/hw/naomi/gdcartridge.cpp
 index f895ad6ec..25363905f 100644
 --- a/core/hw/naomi/gdcartridge.cpp
@@ -944,6 +976,88 @@ index a5fc72cb4..559fcf08a 100644
  #elif defined(__ANDROID__)
  #define DECLARE_CODE_CACHE(Name, Size) alignas(4096) static u8 Name[Size];
  #elif defined(__OpenBSD__)
+diff --git a/core/hw/pvr/ta_util.cpp b/core/hw/pvr/ta_util.cpp
+index d9ed2b4e5..27fabacff 100644
+--- a/core/hw/pvr/ta_util.cpp
++++ b/core/hw/pvr/ta_util.cpp
+@@ -19,6 +19,7 @@
+ #include "ta_ctx.h"
+ #include "pvr_mem.h"
+ #include <algorithm>
++#include <cmath>
+ #include <glm/glm.hpp>
+ #include <glm/gtc/type_ptr.hpp>
+ 
+@@ -318,6 +319,58 @@ int getTAContextAddresses(u32 *addresses)
+ 	return count;
+ }
+ 
++// NaomiStation: a quad showing part of a texture (or one that isn't used from 0 to 1 both ways), upscaled. At the
++// native resolution each pixel samples at its middle, half a pixel inside the quad's edges; drawn larger, the outermost
++// pixels sample closer to the edge than that, and bilinear filtering blends in the texels beyond it, which the game never
++// meant to show: single-pixel lines around and between sprites (Touch de Uno's title). So the texture coordinates
++// are moved in by half a native pixel at the edges, or half a texel when that is less (enough to keep the filter inside).
++static void fix_quad_bleeding(const PolyParam& pp, rend_context& ctx)
++{
++	if (pp.count != 4 || pp.tsp.FilterMode == 0)
++		return;
++	Vertex *vtx = &ctx.verts[pp.first];
++	// An upright rectangle facing the camera, its corners in strip order: 0-1 and 2-3 are parallel sides, so are 0-2 and 1-3
++	// (give or take the rounding of a game that computes them)
++	for (int i = 1; i < 4; i++)
++		if (!(std::abs(vtx[i].z - vtx[0].z) <= std::abs(vtx[0].z) * 0.0001f))
++			return;
++	const auto same = [](float a, float b) { return std::abs(a - b) < 0.01f; };
++	const bool rows = same(vtx[0].y, vtx[1].y) && same(vtx[2].y, vtx[3].y) && same(vtx[0].x, vtx[2].x) && same(vtx[1].x, vtx[3].x);
++	const bool columns = same(vtx[0].x, vtx[1].x) && same(vtx[2].x, vtx[3].x) && same(vtx[0].y, vtx[2].y) && same(vtx[1].y, vtx[3].y);
++	if (!rows && !columns)
++		return;
++	const Vertex& origin = vtx[0];
++	const Vertex& alongX = rows ? vtx[1] : vtx[2];
++	const Vertex& alongY = rows ? vtx[2] : vtx[1];
++	const float width = alongX.x - origin.x;
++	const float height = alongY.y - origin.y;
++	// (also false for NaN)
++	if (!(std::abs(width) > 0.01f && std::abs(height) > 0.01f))
++		return;
++	const float texWidth = 8 << pp.tsp.TexU;
++	const float texHeight = 8 << pp.tsp.TexV;
++	// The texture must lie evenly on it
++	if (!(std::abs(vtx[0].u + vtx[3].u - vtx[1].u - vtx[2].u) * texWidth < 0.1f
++			&& std::abs(vtx[0].v + vtx[3].v - vtx[1].v - vtx[2].v) * texHeight < 0.1f))
++		return;
++	// Change of the texture coordinates over the whole width and height
++	const float ux = alongX.u - origin.u, vx = alongX.v - origin.v;
++	const float uy = alongY.u - origin.u, vy = alongY.v - origin.v;
++	// How far to move in, as a part of the width and height
++	const auto inset = [](float pixels, float texels) {
++		return 0.5f / std::max({ 1.f, std::abs(pixels), texels });
++	};
++	const float insetX = inset(width, std::max(std::abs(ux) * texWidth, std::abs(vx) * texHeight));
++	const float insetY = inset(height, std::max(std::abs(uy) * texWidth, std::abs(vy) * texHeight));
++	for (int i = 0; i < 4; i++)
++	{
++		const float x = (i & (rows ? 1 : 2)) ? -insetX : insetX;
++		const float y = (i & (rows ? 2 : 1)) ? -insetY : insetY;
++		vtx[i].u += ux * x + uy * y;
++		vtx[i].v += vx * x + vy * y;
++	}
++}
++
+ void fix_texture_bleeding(const std::vector<PolyParam>& polys, int first, int end, rend_context& ctx)
+ {
+ 	auto pp_end = polys.begin() + end;
+@@ -345,7 +398,10 @@ void fix_texture_bleeding(const std::vector<PolyParam>& polys, int first, int en
+ 				need_fixing = false;
+ 		}
+ 		if (!need_fixing)
++		{
++			fix_quad_bleeding(*pp, ctx);
+ 			continue;
++		}
+ 		u32 tex_width = 8 << pp->tsp.TexU;
+ 		u32 tex_height = 8 << pp->tsp.TexV;
+ 		for (u32 idx = pp->first; idx < last; idx++)
 diff --git a/core/rend/vulkan/vk_context_lr.cpp b/core/rend/vulkan/vk_context_lr.cpp
 index 1e8fbebe9..4d48e4e54 100644
 --- a/core/rend/vulkan/vk_context_lr.cpp

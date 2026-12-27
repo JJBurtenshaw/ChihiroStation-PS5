@@ -75,6 +75,13 @@ void config_defaults(Settings *s)
     s->wheel = true;
     s->wheel_range = 1; /* 270 degrees */
     s->wheel_force = 70;
+    s->maracas = true;
+    s->maraca_high = 25;
+    s->maraca_low = 25;
+    s->maraca_shake = 5;
+    s->maraca_cross = true;
+    s->maraca_side = 30;
+    s->maraca_sound = true;
     s->xbased_res = 0; /* Auto: by the screen (4x on 4K, 3x on 1440p, 2x on 1080p) */
     s->game_help = 2;
     s->video_out = 2; /* Automatic: 120 Hz when the screen has it */
@@ -226,6 +233,24 @@ static bool config_apply(Settings *s, const char *path)
             s->wheel_force = atoi(value) >= 0 && atoi(value) <= 100 ? atoi(value) : 70;
         else if (strcmp(key, "wheel_force_invert") == 0)
             s->wheel_force_invert = as_bool(value);
+        else if (strcmp(key, "maracas") == 0)
+            s->maracas = as_bool(value);
+        else if (strcmp(key, "maraca_high") == 0)
+            s->maraca_high = clamp_int(atoi(value), 0, 80);
+        else if (strcmp(key, "maraca_low") == 0)
+            s->maraca_low = clamp_int(atoi(value), 0, 80);
+        else if (strcmp(key, "maraca_shake") == 0)
+            s->maraca_shake = clamp_int(atoi(value), 1, 10);
+        else if (strcmp(key, "maraca_cross") == 0)
+            s->maraca_cross = as_bool(value);
+        else if (strcmp(key, "maraca_side") == 0)
+            s->maraca_side = clamp_int(atoi(value), 10, 60);
+        else if (strcmp(key, "maraca_reverse") == 0)
+            s->maraca_reverse = as_bool(value);
+        else if (strcmp(key, "maraca_sound") == 0)
+            s->maraca_sound = as_bool(value);
+        else if (strcmp(key, "maraca_show") == 0)
+            s->maraca_show = as_bool(value);
         else if (strcmp(key, "game_help") == 0)
             s->game_help = atoi(value) >= 0 && atoi(value) < 5 ? atoi(value) : 2;
         else if (strcmp(key, "notice_time") == 0)
@@ -859,6 +884,9 @@ bool config_save(const Settings *s, const char *path)
     fprintf(f, "touchpad_aim=%d\n", s->touchpad_aim);
 #if defined(STATION_NAOMI)
     fprintf(f, "gun_shift=%d\n", s->gun_shift);
+    fprintf(f, "maracas=%d\nmaraca_high=%d\nmaraca_low=%d\nmaraca_shake=%d\nmaraca_reverse=%d\nmaraca_sound=%d\nmaraca_show=%d\n",
+            s->maracas, s->maraca_high, s->maraca_low, s->maraca_shake, s->maraca_reverse, s->maraca_sound, s->maraca_show);
+    fprintf(f, "maraca_cross=%d\nmaraca_side=%d\n", s->maraca_cross, s->maraca_side);
 #endif
     fprintf(f, "touch_mouse=%d\nrun_ahead=%d\nfast_effects=%d\nframegen=%d\nvideo_mode=%d\nfsr=%d\nframe_pacing=%d\nnostalgia=%d\n", s->touch_mouse, s->run_ahead,
             s->fast_effects, s->framegen, s->video_out, s->fsr, s->frame_pacing, s->nostalgia);

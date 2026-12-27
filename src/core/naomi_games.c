@@ -172,6 +172,19 @@ bool naomi_game_wheel(const char *path)
            (!strcmp(info.controls, "Steering wheel") || !strcmp(info.controls, "Handlebars"));
 }
 
+/* NaomiStation: Samba de Amigo's sets (a controller can be each maraca) */
+bool naomi_game_maracas(const char *path)
+{
+    ArcadeGame info;
+    return arcade_game_info(path, &info) && !strcmp(info.controls, "Maracas");
+}
+
+bool naomi_game_maracas_2000(const char *path)
+{
+    ArcadeGame info;
+    return naomi_game_maracas(path) && arcade_game_info(path, &info) && info.year == 2000;
+}
+
 /* A steering wheel's paddles, left and right, by the game's main set: the cabinet's gear lever, down and up, on the
  * buttons Flycast reads it from (naomi_roms_input.h, by libretro.cpp's nao_joymap and aw_joymap) */
 void naomi_game_paddles(const char *path, int *left, int *right)
@@ -229,6 +242,7 @@ static const char *not_playable(const char *set)
         {"dragntr*", "A medal game run by a main unit linked to satellite seats."},
         {"monomedal", "A medal game: its medal hopper isn't emulated for it."},
         {"hopper", "A test board for the medal hopper, not a game."},
+        {"anpanman2*", "It runs a popcorn vending machine, whose control board isn't emulated: it stops at error 53."},
     };
     for (size_t i = 0; i < sizeof(NOT_PLAYABLE) / sizeof(NOT_PLAYABLE[0]); ++i)
     {

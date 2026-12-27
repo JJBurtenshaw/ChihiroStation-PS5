@@ -444,7 +444,7 @@ doctor:
 	@printf '%s\n' '==> [doctor] Checking the Linux/WSL host without changing it'
 	@bash tools/doctor.sh
 
-test: test-saturn-db test-unit test-integration test-elevation test-update-check test-self-update test-black-frames test-radv-sync test-wheel test-stats test-state-save test-stereo test-vr
+test: test-saturn-db test-unit test-integration test-elevation test-update-check test-self-update test-black-frames test-radv-sync test-wheel test-maracas test-stats test-state-save test-stereo test-vr
 
 .PHONY: test-black-frames
 # CycleStation: test cartridges checked on real consoles, run through CycleStation's bsnes on this PC
@@ -500,6 +500,14 @@ test-wheel:
 	@$(HOST_CC) $(HOST_TEST_CFLAGS) -D_DEFAULT_SOURCE -DSTATION_SYSTEM_NAOMI -Isrc tests/test_wheel.c \
 		src/core/naomi_games.c src/core/naomi_wheel.c src/util.c build/tests/ps5_wheel_game.o build/tests/ps5_wheel_menu.o -lm -pthread -o build/tests/test_wheel
 	@build/tests/test_wheel
+
+# Samba de Amigo's maracas: heights, shakes and the pad Flycast reads, and the rattle
+.PHONY: test-maracas
+test-maracas:
+	@mkdir -p build/tests
+	@$(HOST_CC) $(HOST_TEST_CFLAGS) -D_DEFAULT_SOURCE -DSTATION_SYSTEM_NAOMI -Isrc tests/test_maracas.c \
+		src/core/naomi_maracas.c src/core/naomi_games.c src/platform/ps5_pad_speaker.c src/util.c -lm -o build/tests/test_maracas
+	@build/tests/test_maracas
 
 .PHONY: test-state-save
 test-state-save:
