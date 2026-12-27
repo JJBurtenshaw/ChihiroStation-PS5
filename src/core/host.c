@@ -2310,6 +2310,10 @@ static void apply_naomi_options(const Settings *s)
     set_option("reicast_internal_resolution", res[choice]);
     set_option("reicast_threaded_rendering", "enabled");
     set_option("reicast_boot_to_bios", "disabled");
+    /* AMD's GPUs, the PS5's among them, lose precision between the corners of a polygon that reaches close to the camera
+     * when the shaders divide by its depth themselves: flat water and stripes over the ground in The Typing of the
+     * Dead's intro. With this on, the GPU divides (Flycast's own option for AMD; Naomi 2 games don't use it) */
+    set_option("reicast_native_depth_interpolation", "enabled");
     /* one vblank each frame the app runs, drawn or not: the app paces the game by its clock, so a game drawing at
      * 30 fps (King of Route 66) or a loading screen would otherwise hand over two or more frames of sound at once,
      * and the queue grew until it was dropped (chopped voices) */
