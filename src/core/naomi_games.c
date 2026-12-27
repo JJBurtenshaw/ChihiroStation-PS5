@@ -183,6 +183,7 @@ static const char *not_playable(const char *set)
         {"dragntr*", "A medal game run by a main unit linked to satellite seats."},
         {"monomedal", "A medal game: its medal hopper isn't emulated for it."},
         {"hopper", "A test board for the medal hopper, not a game."},
+        {"anpanman2*", "It runs a popcorn vending machine, whose control board isn't emulated: it stops at error 53."},
     };
     for (size_t i = 0; i < sizeof(NOT_PLAYABLE) / sizeof(NOT_PLAYABLE[0]); ++i)
     {
