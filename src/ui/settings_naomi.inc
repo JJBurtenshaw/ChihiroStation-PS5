@@ -58,6 +58,29 @@ static const Row NAOMI_WHEEL[] = {
      K_TOGGLE, APPLY_NOW, SP_NONE, false, BOOL_FIELD(wheel_force_invert), OFF_ON, 2, 0, NULL},
 };
 
+/* Samba de Amigo's maracas (src/core/naomi_maracas.c) */
+static const char *const NAOMI_DEGREES[] = {"%d°"}, *const NAOMI_PLAIN[] = {"%d"};
+static const Row NAOMI_MARACAS[] = {
+    {"Maracas", "Controllers as maracas", "Samba de Amigo with a controller in each hand, its back in your palm, sticks and buttons facing down. Tilt it up for high, level for the middle and down for low, and shake it to play. The first two controllers are player 1's left and right hands, the next two player 2's (Player order changes which is which). Each needs its own signed-in user. Hold {L3} for a second to make how you hold it the middle. Off: the sticks, {Cross} and {Circle}.",
+     K_TOGGLE, APPLY_NOW, SP_NONE, false, BOOL_FIELD(maracas), OFF_ON, 2, 0, NULL},
+    {NULL, "High angle", "How far up a controller points, from level, before it counts as high. Lower it if high is hard to reach.",
+     K_SLIDER, APPLY_NOW, SP_NONE, false, INT_FIELD(maraca_high), NAOMI_DEGREES, 81, 0, NULL},
+    {NULL, "Low angle", "How far down a controller points, from level, before it counts as low. Lower it if low is hard to reach.",
+     K_SLIDER, APPLY_NOW, SP_NONE, false, INT_FIELD(maraca_low), NAOMI_DEGREES, 81, 0, NULL},
+    {NULL, "Reach the other side", "Some notes want both maracas on one side: point a controller across, towards the other hand's side, to play there. Off: each hand always plays its own side.",
+     K_TOGGLE, APPLY_NOW, SP_NONE, false, BOOL_FIELD(maraca_cross), OFF_ON, 2, 0, NULL},
+    {NULL, "Side angle", "How far across a controller points before it plays the other side. Raise it if a hand changes sides by itself, lower it if the other side is hard to reach. Hold {L3} for a second, pointing ahead, to set ahead again.",
+     K_SLIDER, APPLY_NOW, SP_NONE, false, INT_FIELD(maraca_side), NAOMI_DEGREES, 51, 10, NULL},
+    {NULL, "Shake sensitivity", "How gentle a shake counts, 1 to 10. Raise it if shakes are missed, lower it if moving your hands sets one off.",
+     K_SLIDER, APPLY_NOW, SP_NONE, false, INT_FIELD(maraca_shake), NAOMI_PLAIN, 10, 1, NULL},
+    {NULL, "Reverse high and low", "Turn this on if raising a controller plays the low notes.",
+     K_TOGGLE, APPLY_NOW, SP_NONE, false, BOOL_FIELD(maraca_reverse), OFF_ON, 2, 0, NULL},
+    {NULL, "Shake sound", "A rattle from the speaker of each controller as you shake it.",
+     K_TOGGLE, APPLY_NOW, SP_NONE, false, BOOL_FIELD(maraca_sound), OFF_ON, 2, 0, NULL},
+    {NULL, "Show maraca heights", "Each controller's height and angle at the bottom of the screen, yellow as it shakes: for setting the angles above.",
+     K_TOGGLE, APPLY_NOW, SP_NONE, false, BOOL_FIELD(maraca_show), OFF_ON, 2, 0, NULL},
+};
+
 static const char *const NAOMI_HELP_TIMES[] = {"Off", "3 seconds", "5 seconds", "10 seconds", "15 seconds"};
 
 static const Row NAOMI_HELP[] = {
@@ -134,6 +157,7 @@ static const StationAdd STATION_ADDS[] = {
     ADD(ABOUT, true, STATION_CREDITS_FIRST),
     ADD(DISPLAY, true, STATION_PICTURE),
     ADD(CONTROLS, false, NAOMI_WHEEL),
+    ADD(CONTROLS, false, NAOMI_MARACAS),
     ADD(CONTROLS, false, STATION_GAME_MENU),
     ADD(CONTROLS, false, NAOMI_HELP),
 };

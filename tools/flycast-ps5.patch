@@ -38,6 +38,38 @@ index 6ea5355..bea7f19 100755
  
  // TARGET PLATFORM
  #define GD_CLOCK 33868800						//GDROM XTAL -- 768fs
+diff --git a/core/hw/maple/maple_jvs.cpp b/core/hw/maple/maple_jvs.cpp
+index d01240f..d7dd678 100644
+--- a/core/hw/maple/maple_jvs.cpp
++++ b/core/hw/maple/maple_jvs.cpp
+@@ -1594,7 +1594,8 @@ MIEImpl::MIEImpl()
+ 		{
+ 			io_boards.push_back(std::make_unique<jvs_837_13844>(1, this));
+ 		}
+-		else if (gameId == "SAMBA DE AMIGO")
++		else if (gameId == "SAMBA DE AMIGO"
++				|| gameId == "SAMBA DE AMIGO Ver.2000")	// NaomiStation: its maracas lean the same way
+ 		{
+ 			io_boards.push_back(std::make_unique<jvs_837_13844_samba>(1, this));
+ 		}
+diff --git a/core/hw/naomi/naomi_flashrom.cpp b/core/hw/naomi/naomi_flashrom.cpp
+index e41336b..13da762 100644
+--- a/core/hw/naomi/naomi_flashrom.cpp
++++ b/core/hw/naomi/naomi_flashrom.cpp
+@@ -238,6 +238,13 @@ void configure_naomi_eeprom(const RomBootID *bootId)
+ 			}
+ 		}
+ 	}
++	// NaomiStation: Samba de Amigo names no cabinet, and as a 1-player one it ignores player 2's Start
++	else if (bootId->cabinet == 0 && !strncmp(bootId->gameTitle[0], "SAMBA DE AMIGO", 14)
++			&& read_naomi_eeprom(8) >> 4 == 0)
++	{
++		NOTICE_LOG(NAOMI, "EEPROM: 2-player cabinet");
++		write_naomi_eeprom(8, 0x10 | (read_naomi_eeprom(8) & 1));
++	}
+ 	// Region
+ 	if (bootId->country != 0 && (bootId->country & (1 << config::Region)) == 0)
+ 	{
 diff --git a/core/hw/naomi/gdcartridge.cpp b/core/hw/naomi/gdcartridge.cpp
 index f895ad6..d2f2243 100644
 --- a/core/hw/naomi/gdcartridge.cpp

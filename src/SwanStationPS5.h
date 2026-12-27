@@ -108,6 +108,7 @@ typedef struct
     uint8_t l2, r2;    /* how far the triggers are pressed, 0..255 */
     bool motion;       /* quat holds the controller's orientation */
     float quat[4];     /* x, y, z, w */
+    float gyro[3];     /* how fast it turns, rad/s, while motion is set */
     /* the light gun (filled in by SwanStationPS5): -32767..32767 across the picture */
     int16_t gun_x, gun_y;
     bool gun_offscreen;
@@ -172,6 +173,15 @@ typedef struct
     int wheel_range;        /* its lock to lock: 0..4 = 180, 270, 360, 540, 900 degrees */
     int wheel_force;        /* its force feedback, 0 (off) to 100 % */
     bool wheel_force_invert; /* the force's push turned round */
+    bool maracas;          /* NaomiStation: Samba de Amigo with a controller in each hand */
+    int maraca_high;       /* degrees above level from which a maraca is held high */
+    int maraca_low;        /* and below level, low */
+    bool maraca_cross;     /* a controller pointed across plays the other hand's side */
+    int maraca_side;       /* degrees across from which it does */
+    int maraca_shake;      /* how light a shake counts, 1 (hard) to 10 */
+    bool maraca_reverse;   /* high and low the other way round */
+    bool maraca_sound;     /* a rattle from the shaken controller's speaker */
+    bool maraca_show;      /* each maraca's height and angle on the screen */
     int flycast_res;  /* NaomiStation: Flycast's internal resolution, per game: 0 Automatic (2x for a 2D game, else 1440x1080), 1 640x480, 2 1280x960, 3 1440x1080, 4 1920x1440 */
     int game_help;    /* the buttons' help as a game starts: 0 off, 1..4 = 3, 5, 10, 15 s (OdinStation, as Supermodel-PS5's) */
     int notice_time;  /* how long notices stay up: 0 short (half), 1 normal, 2 long (1.5x), 3 longer (double) */

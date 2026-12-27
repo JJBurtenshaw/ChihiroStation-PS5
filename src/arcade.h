@@ -39,6 +39,11 @@ bool naomi_game_keyboard(const char *path);
 /* a driving game, its cabinet's a steering wheel or handlebars; the game's own buttons (BTN_*) for a steering wheel's
  * paddles, its gears for most, else L1 and R1 */
 bool naomi_game_wheel(const char *path);
+/* Samba de Amigo: played with maracas */
+bool naomi_game_maracas(const char *path);
+/* its ver. 2000, whose five player heights each have their own middle (naomi_maraca_middle) */
+bool naomi_game_maracas_2000(const char *path);
+#define NAOMI_DEADZONE 15 /* Flycast's dead zone for the sticks, % (its default) */
 void naomi_game_paddles(const char *path, int *left, int *right);
 /* The force feedback of the cabinet's drive board (src/core/naomi_wheel.c): each effect as Flycast asks for it, from any
  * thread, and what they come to, sent to the wheel (plat_wheel_force) each frame the game runs */

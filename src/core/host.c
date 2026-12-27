@@ -2307,7 +2307,6 @@ static void apply_gun_shift(const Settings *s)
 /* the driving games' force feedback (tools/flycast-ps5.patch) */
 void flycast_haptic_callback(void (*callback)(int effect, float a, float b, unsigned ms));
 #endif
-#define NAOMI_DEADZONE 15 /* Flycast's dead zone for the stick, % (its default) */
 
 static void apply_naomi_options(const Settings *s)
 {

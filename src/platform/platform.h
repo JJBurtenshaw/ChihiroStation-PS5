@@ -70,7 +70,14 @@ void plat_wheel_force_most(int spring, int damper);
 #endif
 const char *plat_pad_name(int port); /* the PS5 user holding it, or the controller's name */
 /* DualSense extras; nothing happens where they aren't supported */
-void plat_pad_motion(bool on); /* PadState.quat while on */
+int plat_pad_user(int port); /* the PS5 user signed in on it, -1 none */
+void plat_pad_motion(bool on); /* PadState.quat and gyro while on */
+#if defined(STATION_NAOMI)
+/* The controllers' speakers (ps5_pad_speaker.c), asked for each frame they are wanted, and a maraca's rattle from
+ * one, strength 0..1 */
+void plat_pad_speakers(bool on);
+void plat_pad_rattle(int port, float strength);
+#endif
 void plat_pad_touch(bool on);  /* PadState.touching / touch_x / touch_y while on */
 typedef struct
 {

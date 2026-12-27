@@ -44,6 +44,7 @@ Cartridge and GD-ROM games both run. Each game's other sets (its regions and rev
   another button for that game.
 - **Up to four players**, and light gun games aimed by tilting the controller.
 - **A Logitech G29 steering wheel** in the driving games, with its pedals, paddles and force feedback.
+- **Samba de Amigo with a DualSense in each hand**: tilt for the height, shake to play.
 - **A help panel** as a game starts, with its cabinet's controls (Settings > Controls).
 - **Crackin' DJ's turntables** on the sticks and its fader on the triggers.
 - **USB keyboard** for The Typing of the Dead, Lupin the Typing and La Keyboard, and The Typing of the Dead
@@ -261,6 +262,28 @@ first) and a reverse for it. Force feedback is what the cabinet's own drive boar
 had none, or whose board Flycast doesn't emulate, only gets a light pull to the middle. It hasn't been tried in
 NaomiStation on a console yet: the wheel's rev lights flash for a second when the app can reach it, and the session
 log says why when it can't.
+
+**Samba de Amigo with a controller in each hand.** With two controllers connected (four for two players), each is a
+maraca. Hold it with its back in your palm, the sticks and buttons facing down:
+
+| DualSense | Maraca |
+|---|---|
+| Points up, level, down | high, middle, low |
+| A shake of the wrist | shake, with a rattle from that controller's speaker |
+| Points across, towards the other hand | the other side, for the notes that want both maracas there |
+| L3 held for a second | makes how you hold it now the middle, and straight ahead |
+| Touchpad press, Options (either hand) | insert coin, start |
+
+Each controller needs its own signed-in PS5 user (guests will do), and *Use Second Controller for Assistance* must be
+off. The first controller is player 1's left hand and the second the right, then player 2's: Settings > Controls >
+Player order changes that. Settings > Controls > Maracas has the high, low and side
+angles, Reach the other side (off, a hand always plays its own), the shake sensitivity, a reverse, the sound, and Show maraca heights, which puts each controller's angle on the screen
+while you set them. With one controller, or with it off, the sticks place the maracas (left and right) and Cross
+shakes the left one, Circle the right. It hasn't been tried on a console yet.
+
+It plays Samba de Amigo and Ver. 2000, with its Hustle mode. Any height will do at Height Select (in Ver. 2000 the
+maracas reach 190, 150 and 110 cm). Player 2 joins with Options. If a hand held level doesn't light its circle, raise it
+once: the games wait for each hand to move.
 
 **Players.** Each controller is a player, two on most cabinets and up to four on those made for four (Guilty Gear Isuka,
 Power Stone 2, Ring Out 4x4, Dirty Pigskin Football). Each player's touchpad puts in their own coin. Settings >
