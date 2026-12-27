@@ -32,6 +32,7 @@
 #include "discimport.h"
 #include "i18n.h"
 #include "platform/platform.h"
+#include "platform/ps5_wheel.h"
 #include "platform/ps5_crash.h"
 #include "platform/vk/vk_probe.h"
 #include "nfs/nfs.h"
@@ -3609,10 +3610,15 @@ static void game_help_draw(void)
         str_copy(menu, sizeof(menu), combo);
     const char *lines[6][2] = {{menu, tr("Game menu")}, {"{Touchpad}", tr("Insert coin")}, {"{Options}", tr("Start")}};
     int n = 3;
-#if defined(STATION_WHEEL) && !defined(STATION_NAOMI)
+#if defined(STATION_WHEEL)
     int steer, gas, brake;
+#if defined(STATION_NAOMI)
+    static const char *const wheel_coin = "Enter";
+#else
+    static const char *const wheel_coin = "{L3}";
+#endif
     if (plat_wheel_read(&steer, &gas, &brake))
-        lines[n][0] = "{L3}", lines[n++][1] = tr("Insert coin (steering wheel)");
+        lines[n][0] = wheel_coin, lines[n++][1] = tr("Insert coin (steering wheel)");
 #endif
 #if defined(STATION_TEST_MENU)
     /* Enable Test Menu on for the game (the game menu): the D-pad's up is Test, its down Service */
@@ -4450,19 +4456,43 @@ void app_open_remap(enum Screen back_to)
 /* The player's button mapping: each controller button presses its mapped PS1
  * button (Settings > Controls > Button mapping). */
 #if defined(STATION_WHEEL) && defined(STATION_NAOMI)
-/* the wheel shown as found, and its paddles player 1's L1 and R1 outside a game (in one: wheel_paddle_buttons) */
-static void wheel_input(PadState *pads)
+/* the wheel shown as found, and in a game its red dial: each click changes the force feedback's strength by 5 %, saved
+ * 2 s after the last */
+static void wheel_input(void)
 {
     static bool was_connected;
-    int steer, gas, brake;
+    static uint64_t save_at;
+    int steer, gas, brake, steps;
     const bool connected = plat_wheel_read(&steer, &gas, &brake);
     if (connected && !was_connected)
         app_toast("Steering wheel connected");
     was_connected = connected;
-    if (app.screen != SCREEN_GAME)
+    plat_wheel_dial(&steps);
+    if (steps && app.screen == SCREEN_GAME)
     {
-        pads[0].buttons |= pads[0].wheel_paddles;
-        pads[0].wheel_paddles = 0;
+        int percent = app.settings.wheel_strength + steps * 5;
+        percent = percent < 0 ? 0 : percent > 100 ? 100 : percent;
+        app.settings.wheel_strength = percent;
+        if (!app.game_has_own)
+            app.global.wheel_strength = percent;
+        plat_wheel_strength(percent);
+        save_at = plat_ticks_us() + 2000000;
+        static char last[sizeof(toast)];
+        char text[96];
+        if (percent)
+            snprintf(text, sizeof(text), tr("Wheel force feedback: %d %%"), percent);
+        else
+            str_copy(text, sizeof(text), tr("Wheel force feedback: off"));
+        /* over the last click's, not after it */
+        if (toast[0] && !strcmp(toast, last))
+            toast_until = 0;
+        app_toast(text);
+        str_copy(last, sizeof(last), toast);
+    }
+    if (save_at && plat_ticks_us() >= save_at)
+    {
+        save_at = 0;
+        app_save_settings();
     }
 }
 
@@ -4737,11 +4767,18 @@ static void game_screen(PadState *pads)
 #if defined(STATION_WHEEL)
     {
         /* a steering wheel has no touchpad: its own L3, pressed and let go without R3, is a coin (never a controller's
-         * stick), and its L3 + R3 open the menu whatever the combination */
+         * stick; NaomiStation: its dial's), and its L3 + R3 open the menu whatever the combination */
         const uint32_t wheel = plat_wheel_buttons(), both = BIT(BTN_L3) | BIT(BTN_R3);
         if ((wheel & both) == both)
             menu_held = true;
-#if !defined(STATION_NAOMI) /* (NaomiStation: only a controller's touchpad is a coin) */
+#if defined(STATION_NAOMI)
+        /* its red dial pressed (Enter) and let go: a coin */
+        static bool enter_before;
+        const bool enter = plat_wheel_dial(NULL);
+        if (enter_before && !enter)
+            select_frames[0] = 6;
+        enter_before = enter;
+#else
         static bool coin_ready;
         static uint32_t wheel_before;
         if ((wheel & BIT(BTN_L3)) && !(wheel_before & BIT(BTN_L3)))
@@ -6160,10 +6197,16 @@ resume:;
         /* a game for the host: the last frame (the shelf's black one, coverflow.c's start_black) stays on screen
          * while the host loads it; the shelf isn't drawn again until the game is over */
         if (embedded_picked)
+        {
+            ps5_wheel_release(); /* the host's own reader takes the wheel in its game */
             break;
+        }
         /* the in-game menu closed: back to the host's game */
         if (embedded_menu && (app.screen == SCREEN_GAME || app.screen == SCREEN_LIBRARY))
+        {
+            ps5_wheel_release();
             break;
+        }
 #endif
         uint64_t now = plat_ticks_us();
         app.dt = (float)(now - last) / 1e6f;
@@ -6187,8 +6230,19 @@ resume:;
         part_end(0, &part_t);
         const uint64_t p1_cpu = thread_cpu_us();
         plat_poll(pads, &quit);
+        /* a G29 racing wheel's D-pad and buttons work the shelf, the settings and the menus as player 1's pad's
+         * (platform/ps5_wheel.c); in a game the wheel is the game's, in the apps that have wheel games */
+        if (app.screen != SCREEN_GAME)
+        {
+            const uint32_t wheel = ps5_wheel_menu_buttons();
+            if (wheel)
+            {
+                pads[0].buttons |= wheel;
+                pads[0].connected = true;
+            }
+        }
 #if defined(STATION_WHEEL) && defined(STATION_NAOMI)
-        wheel_input(pads);
+        wheel_input();
 #endif
 #if defined(STATION_VR)
         vr_options_hold(pads);

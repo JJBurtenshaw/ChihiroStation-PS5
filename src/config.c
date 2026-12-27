@@ -75,6 +75,7 @@ void config_defaults(Settings *s)
     s->wheel = true;
     s->wheel_range = 1; /* 270 degrees */
     s->wheel_force = 3; /* 75 % */
+    s->wheel_strength = 70;
     s->xbased_res = 0; /* Auto: by the screen (4x on 4K, 3x on 1440p, 2x on 1080p) */
     s->game_help = 2;
     s->video_out = 2; /* Automatic: 120 Hz when the screen has it */
@@ -224,6 +225,8 @@ static bool config_apply(Settings *s, const char *path)
             s->wheel_range = atoi(value) >= 0 && atoi(value) < 5 ? atoi(value) : 1;
         else if (strcmp(key, "wheel_force") == 0)
             s->wheel_force = atoi(value) >= 0 && atoi(value) < 5 ? atoi(value) : 3;
+        else if (strcmp(key, "wheel_strength") == 0)
+            s->wheel_strength = clamp_int(atoi(value), 0, 100) / 5 * 5;
         else if (strcmp(key, "wheel_force_invert") == 0)
             s->wheel_force_invert = as_bool(value);
         else if (strcmp(key, "game_help") == 0)
@@ -850,6 +853,9 @@ bool config_save(const Settings *s, const char *path)
 #if defined(STATION_WHEEL)
     fprintf(f, "wheel=%d\nwheel_range=%d\nwheel_force=%d\nwheel_force_invert=%d\n", s->wheel, s->wheel_range,
             s->wheel_force, s->wheel_force_invert);
+#if defined(STATION_NAOMI)
+    fprintf(f, "wheel_strength=%d\n", s->wheel_strength);
+#endif
 #endif
 #if defined(STATION_CHIHIRO)
     fprintf(f, "menu_reminder=%d\nnotice_time=%d\nhide_non_games=%d\nsetup_next_start=%d\n", s->menu_reminder, s->notice_time, s->hide_unlicensed, s->setup_next_start);

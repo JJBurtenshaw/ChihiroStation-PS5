@@ -2303,7 +2303,7 @@ static void apply_gun_shift(const Settings *s)
     now = shift;
 }
 
-#if defined(STATION_WHEEL)
+#if defined(STATION_WHEEL) && defined(STATION_NAOMI)
 /* the driving games' force feedback (tools/flycast-ps5.patch) */
 void flycast_haptic_callback(void (*callback)(int effect, float a, float b, unsigned ms));
 #endif
@@ -3525,7 +3525,7 @@ static int16_t RETRO_CALLCONV input_state_cb(unsigned port, unsigned device, uns
         if (naomi_turntables && index == RETRO_DEVICE_INDEX_ANALOG_LEFT && id == RETRO_DEVICE_ID_ANALOG_X)
             return (int16_t)((p->r2 * 128 + (p->r2 >> 1)) - (p->l2 * 128 + (p->l2 >> 1)));
 #endif
-#if defined(STATION_WHEEL)
+#if defined(STATION_WHEEL) && defined(STATION_NAOMI)
         /* a steering wheel is player 1's left stick's X, unless the stick is pushed, and its pedals R2 and L2 */
         int steer, gas, brake;
         const bool stick = index == RETRO_DEVICE_INDEX_ANALOG_LEFT && abs(p->lx) < 8000 && abs(p->ly) < 8000;
@@ -4523,7 +4523,7 @@ bool host_load(const char *game_path, const char *serial, const Paths *paths, co
     if (keyboard_game && !plat_keyboard_open())
         plat_notify(tr("The PS5 didn't let NaomiStation use a USB keyboard. The log says why."));
 #endif
-#if defined(STATION_WHEEL)
+#if defined(STATION_WHEEL) && defined(STATION_NAOMI)
     naomi_wheel_effect(NAOMI_WHEEL_STOP, 0.0f, 0.0f, 0);
     flycast_haptic_callback(naomi_game_wheel(loading_path) ? naomi_wheel_effect : NULL);
 #endif
@@ -4825,7 +4825,7 @@ void host_unload(void)
 #if defined(STATION_EMU_THREAD)
     emu_stop();
 #endif
-#if defined(STATION_WHEEL)
+#if defined(STATION_WHEEL) && defined(STATION_NAOMI)
     flycast_haptic_callback(NULL);
 #endif
     card_flush_now(true); /* written before the game goes */

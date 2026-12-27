@@ -171,6 +171,7 @@ typedef struct
     bool wheel;             /* STATION_WHEEL (ChihiroStation, NaomiStation): a steering wheel plays the driving games */
     int wheel_range;        /* its lock to lock: 0..4 = 180, 270, 360, 540, 900 degrees */
     int wheel_force;        /* its force feedback: 0 off, 1..4 = 25/50/75/100 % */
+    int wheel_strength;     /* NaomiStation's instead: 0 (off) to 100 %, in 5s (the wheel's dial) */
     bool wheel_force_invert; /* the force's push turned round */
     int flycast_res;  /* NaomiStation: Flycast's internal resolution, per game: 0 Automatic (2x for a 2D game, else 1440x1080), 1 640x480, 2 1280x960, 3 1440x1080, 4 1920x1440 */
     int game_help;    /* the buttons' help as a game starts: 0 off, 1..4 = 3, 5, 10, 15 s (OdinStation, as Supermodel-PS5's) */

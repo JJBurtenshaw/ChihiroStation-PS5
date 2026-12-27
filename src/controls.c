@@ -408,8 +408,15 @@ static void wheel_for(bool driving, const Settings *s)
 {
     static const int DEGREES[] = {180, 270, 360, 540, 900};
     if (driving && s->wheel)
-        plat_wheel_start(DEGREES[s->wheel_range >= 0 && s->wheel_range < 5 ? s->wheel_range : 1], s->wheel_force * 25,
+    {
+#if defined(STATION_NAOMI)
+        const int percent = s->wheel_strength;
+#else
+        const int percent = s->wheel_force * 25;
+#endif
+        plat_wheel_start(DEGREES[s->wheel_range >= 0 && s->wheel_range < 5 ? s->wheel_range : 1], percent,
                          s->wheel_force_invert);
+    }
     else
         plat_wheel_stop();
 }

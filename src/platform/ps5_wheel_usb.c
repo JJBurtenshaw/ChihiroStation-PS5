@@ -29,7 +29,7 @@
 #include <dev/usb/usbhid.h>
 
 #define WUSB_VENDOR 0x046d  /* Logitech */
-#define WUSB_PRODUCT 0xc260 /* G29 Driving Force Racing Wheel, switch on PS4 */
+#define WUSB_PRODUCT 0xc260 /* G29 Driving Force Racing Wheel, its switch on PS4 or PS5 */
 #define WUSB_PREFIX 0x30    /* byte 0 of every command packet (VIVR) */
 #define WUSB_TIMEOUT_MS 100
 
@@ -178,7 +178,7 @@ static void describe(void)
         "wheel: force feedback: %s, interrupt OUT %#04x, output report %d of %d bytes (%s)",
         g_wusb.path, g_wusb.ep_out, out_id, g_wusb.out_bytes,
         out_id == 5   ? "switch on PS4"
-        : out_id == 2 ? "switch on PS5: untested, set it to PS4"
+        : out_id == 2 ? "switch on PS5"
                       : "?");
 }
 
