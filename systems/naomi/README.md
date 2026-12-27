@@ -71,7 +71,39 @@ Some System SP games (Love and Berry's collections, Dinosaur King) come with a `
 the same way.
 
 The Typing of the Dead, Lupin the Typing and La Keyboard are played with a USB keyboard, plugged into the PS5.
-An English fan translation of The Typing of the Dead goes beside `totd.zip` as `totde.zip`, a version of the same game.
+The Typing of the Dead can also be played in English: see the next section.
+
+## The Typing of the Dead in English
+
+The arcade game was only released in Japanese. A fan translation, made for NaomiStation, puts it in English: the words,
+phrases and boss quizzes, the menus, missions, item cards and results, and a US keyboard layout. Most of the English
+comes from the US Dreamcast version, and the arcade-only screens are newly translated.
+
+The patcher, `totde-patcher.zip`, makes the English game, `totde.zip`, from your own files. It has no game files in it
+and leaves your originals as they are. You need:
+
+- **`totd.zip`**: the Japanese arcade game, Rev A (the set with `epr-23021a.ic22`), not `totdo.zip`.
+- **The US Dreamcast disc** of The Typing of the Dead (MK-51144), as a `.chd`, or as a `.gdi` with its track files.
+
+**On Windows** (nothing to install):
+
+1. Unzip `totde-patcher.zip`.
+2. Put `totd.zip` and the disc in the `totde-patcher` folder, next to `Make totde.bat`.
+3. Double-click `Make totde.bat`. In a minute or two it makes `totde.zip` there.
+
+**On Linux or a Mac**, with Python 3.10 or newer:
+
+```sh
+pip install numpy pillow
+sh totde-patcher/totde.sh totd.zip disc.chd     # or disc.gdi; makes totde.zip beside totd.zip
+```
+
+**To play it**, copy `totde.zip` to `/data/NaomiStation/games/`, keeping its name, and plug in a USB keyboard. With
+`totd.zip` there too, the shelf shows one game and offers *English translation* as a version when it starts. `totde.zip`
+also works without `totd.zip`.
+
+The arcade game can't read a few keys (`"`, `&`, `/`, `(`, `)`, `:` and `*`), so the phrases with them are slightly
+changed. The staff's names in the credits are still in Japanese too, beside the English ones.
 
 ## Names and pictures
 
