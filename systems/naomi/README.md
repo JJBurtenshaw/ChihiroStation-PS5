@@ -198,13 +198,14 @@ maraca. Hold it with its back in your palm, the sticks and buttons facing down:
 |---|---|
 | Points up, level, down | high, middle, low |
 | A shake of the wrist | shake, with a rattle from that controller's speaker |
-| L3 held for a second | makes how you hold it now the middle |
+| Points across, towards the other hand | the other side, for the notes that want both maracas there |
+| L3 held for a second | makes how you hold it now the middle, and straight ahead |
 | Touchpad press, Options (either hand) | insert coin, start |
 
 Each controller needs its own signed-in PS5 user (guests will do), and *Use Second Controller for Assistance* must be
 off. The first controller is player 1's left hand and the second the right, then player 2's: Settings > Controls >
-Player order changes that. A hand always plays its own side. Settings > Controls > Maracas has the high and low angles,
-the shake sensitivity, a reverse, the sound, and Show maraca heights, which puts each controller's angle on the screen
+Player order changes that. Settings > Controls > Maracas has the high, low and side
+angles, Reach the other side (off, a hand always plays its own), the shake sensitivity, a reverse, the sound, and Show maraca heights, which puts each controller's angle on the screen
 while you set them. With one controller, or with it off, the sticks place the maracas (left and right) and Circle and
 Cross shake them. It hasn't been tried on a console yet.
 

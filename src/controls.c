@@ -780,7 +780,7 @@ static bool apply_maracas(PadState pads[SwanStationPS5_MAX_PADS], const Settings
     for (int i = 0; i < hands; ++i)
     {
         Maraca *m = &C.maraca[i];
-        if (naomi_maraca_update(m, &in[i], s, dt) && s->maraca_sound)
+        if (naomi_maraca_update(m, &in[i], s, i & 1, dt) && s->maraca_sound)
             plat_pad_rattle(i, 0.4f + 0.6f * m->strength);
     }
     naomi_maracas_pad(&pads[0], &in[0], &in[1], &C.maraca[0], &C.maraca[1], s->maraca_reverse, NAOMI_DEADZONE);
@@ -820,7 +820,8 @@ void controls_draw_maracas(const Settings *s)
         for (int k = 0; k < 3; ++k)
         {
             const bool here = height == MARACA_HIGH - k;
-            draw_circle(cx, y + 58 + k * 36, here ? 15 : 9,
+            /* the hand's own side, or the other */
+            draw_circle(cx + ((i & 1) != m->crossed ? 28.0f : -28.0f), y + 58 + k * 36, here ? 15 : 9,
                         !here ? 0x60ffffffu : m->since < 0.15f ? 0xffffd60au : 0xff34d058u);
         }
         snprintf(text, sizeof(text), "%+d°", (int)lroundf(m->tilt));

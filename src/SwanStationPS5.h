@@ -176,6 +176,8 @@ typedef struct
     bool maracas;          /* NaomiStation: Samba de Amigo with a controller in each hand */
     int maraca_high;       /* degrees above level from which a maraca is held high */
     int maraca_low;        /* and below level, low */
+    bool maraca_cross;     /* a controller pointed across plays the other hand's side */
+    int maraca_side;       /* degrees across from which it does */
     int maraca_shake;      /* how light a shake counts, 1 (hard) to 10 */
     bool maraca_reverse;   /* high and low the other way round */
     bool maraca_sound;     /* a rattle from the shaken controller's speaker */

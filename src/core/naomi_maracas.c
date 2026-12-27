@@ -7,7 +7,9 @@
  * shake is a stroke of the wrist: the gyro speeds up past a threshold and slows again, which is when a maraca's
  * beads land.
  *
- * The cabinet reads a position and a shake switch for each maraca. Each hand stays on its own side.
+ * The cabinet reads a position and a shake switch for each maraca. Some notes want both maracas on one side: a hand
+ * is on its own side until its controller points across, past an angle from straight ahead. Gravity steadies the
+ * height but nothing steadies the heading, so straight ahead follows where the controller usually points, slowly.
  */
 #include "naomi_maracas.h"
 
@@ -20,12 +22,34 @@
 #define SHAKE_HOLD 0.05f  /* seconds the shake switch stays closed */
 #define SHAKE_APART 0.08f /* the least between two shakes */
 #define CENTRE_HOLD 1.0f
+#define SIDE_HYSTERESIS 8.0f /* degrees back before the other side is left */
+#define AHEAD_OWN 8.0f       /* seconds straight ahead takes to follow, on the hand's own side */
+#define AHEAD_CROSSED 40.0f  /* and across: a long reach barely moves it, but a wrong start still mends */
 
-/* The front edge's direction, (0, 0, -1) turned by the controller's orientation: its height is the sine of the tilt */
-static float tilt_of(const float q[4])
+/* The front edge's direction, (0, 0, -1) turned by the controller's orientation: x right, y up, z towards the player */
+static void front_of(const float q[4], float f[3])
 {
-    const float up = -2.0f * (q[1] * q[2] - q[3] * q[0]);
-    return asinf(up < -1.0f ? -1.0f : up > 1.0f ? 1.0f : up) * DEGREES;
+    f[0] = -2.0f * (q[0] * q[2] + q[3] * q[1]);
+    f[1] = -2.0f * (q[1] * q[2] - q[3] * q[0]);
+    f[2] = -(1.0f - 2.0f * (q[0] * q[0] + q[1] * q[1]));
+}
+
+static float arcsine(float v)
+{
+    return asinf(v < -1.0f ? -1.0f : v > 1.0f ? 1.0f : v) * DEGREES;
+}
+
+/* The side: how far the front edge leans to the right of straight ahead, which also holds with the controller nearly
+ * upright, where a heading alone would swing about */
+static void update_side(Maraca *m, const float f[3], const Settings *s, bool right_hand, float dt)
+{
+    const float lean = arcsine(f[0] * cosf(m->ahead) + f[2] * sinf(m->ahead));
+    m->across += ((right_hand ? -lean : lean) - m->across) * (1.0f - expf(-dt / SMOOTHING));
+    m->crossed = s->maraca_cross && m->across > (float)s->maraca_side - (m->crossed ? SIDE_HYSTERESIS : 0.0f);
+    if (f[0] * f[0] + f[2] * f[2] < 0.25f)
+        return; /* too upright for a heading */
+    const float off = remainderf(atan2f(f[0], -f[2]) - m->ahead, 6.2831853f);
+    m->ahead += off * (1.0f - expf(-dt / (m->crossed ? AHEAD_CROSSED : AHEAD_OWN)));
 }
 
 static int height_of(int now, float tilt, float high, float low)
@@ -37,9 +61,11 @@ static int height_of(int now, float tilt, float high, float low)
     return MARACA_MIDDLE;
 }
 
-bool naomi_maraca_update(Maraca *m, const PadState *p, const Settings *s, float dt)
+bool naomi_maraca_update(Maraca *m, const PadState *p, const Settings *s, bool right_hand, float dt)
 {
-    const float tilt = tilt_of(p->quat) - m->centre;
+    float front[3];
+    front_of(p->quat, front);
+    const float tilt = arcsine(front[1]) - m->centre;
     if (!m->started)
     {
         const float centre = m->centre;
@@ -47,10 +73,18 @@ bool naomi_maraca_update(Maraca *m, const PadState *p, const Settings *s, float 
         m->centre = centre;
         m->tilt = tilt;
         m->since = 1.0f;
+        m->ahead = atan2f(front[0], -front[2]);
         m->started = true;
     }
     m->tilt += (tilt - m->tilt) * (1.0f - expf(-dt / SMOOTHING));
     m->height = height_of(m->height, m->tilt, (float)s->maraca_high, (float)-s->maraca_low);
+    if (m->recentre)
+    {
+        m->ahead = atan2f(front[0], -front[2]);
+        m->across = 0.0f;
+        m->recentre = false;
+    }
+    update_side(m, front, s, right_hand, dt);
 
     m->since += dt;
     const float threshold = 11.0f - (float)s->maraca_shake; /* rad/s: 10 (hard) to 1 (light) */
@@ -90,6 +124,7 @@ bool naomi_maraca_centre(Maraca *m, bool held, float dt)
     m->centre += m->tilt;
     m->tilt = 0.0f;
     m->height = MARACA_MIDDLE;
+    m->recentre = true;
     return true;
 }
 
@@ -118,7 +153,8 @@ void naomi_maracas_pad(PadState *out, const PadState *left, const PadState *righ
         pad.buttons |= BIT(BTN_CROSS);
     /* a stick pushed up is a maraca held high; short of the ends, which the cabinet's sensors never gave */
     const float up = reverse ? 0.8f : -0.8f;
-    stick(&pad.lx, &pad.ly, -0.4f, up * (float)l->height, deadzone);
-    stick(&pad.rx, &pad.ry, 0.4f, up * (float)r->height, deadzone);
+    /* across is further than its own side: Flycast leans each maraca towards its own (jvs_837_13844_samba) */
+    stick(&pad.lx, &pad.ly, l->crossed ? 0.9f : -0.4f, up * (float)l->height, deadzone);
+    stick(&pad.rx, &pad.ry, r->crossed ? -0.9f : 0.4f, up * (float)r->height, deadzone);
     *out = pad;
 }

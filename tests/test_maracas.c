@@ -20,7 +20,8 @@ bool pad_rattle_samples(int16_t *out, int count, int *age, float strength, uint3
 static int failures;
 #define CHECK(ok) ((ok) ? (void)0 : (void)(++failures, printf("test_maracas.c:%d: %s\n", __LINE__, #ok)))
 
-static const Settings S = {.maracas = true, .maraca_high = 25, .maraca_low = 25, .maraca_shake = 5};
+static const Settings S = {.maracas = true, .maraca_high = 25, .maraca_low = 25, .maraca_shake = 5,
+                           .maraca_cross = true, .maraca_side = 30};
 
 /* a controller pointing `pitch` degrees up, turned `yaw` in the room, face down */
 static PadState held(float pitch, float yaw)
@@ -42,7 +43,7 @@ static int shakes_in(Maraca *m, float pitch, float swing, float hz, float second
     {
         PadState p = held(pitch + swing * sinf(2 * PI * hz * t), 40.0f);
         p.gyro[0] = swing * PI / 180.0f * 2 * PI * hz * cosf(2 * PI * hz * t);
-        shakes += naomi_maraca_update(m, &p, &S, DT);
+        shakes += naomi_maraca_update(m, &p, &S, false, DT);
     }
     return shakes;
 }
@@ -76,7 +77,7 @@ int main(void)
             Maraca m = {0};
             PadState p = held((float)pitches[i], (float)yaw);
             for (int k = 0; k < 60; ++k)
-                CHECK(!naomi_maraca_update(&m, &p, &S, DT));
+                CHECK(!naomi_maraca_update(&m, &p, &S, false, DT));
             CHECK(m.height == MARACA_HIGH - i && fabsf(m.tilt - (float)pitches[i]) < 1.0f);
         }
     }
@@ -107,6 +108,41 @@ int main(void)
     memset(&m, 0, sizeof(m));
     CHECK(shakes_in(&m, 0, 30, 1, 3) == 0);
 
+    /* the sides: `turn` degrees to the right, from ahead at 20, held this long */
+#define HOLD(turn, pitch, seconds, right)                                                                              \
+    for (int k = 0; k < (int)((seconds) * 60); ++k)                                                                    \
+        p = held(pitch, 20.0f - (turn)), naomi_maraca_update(&m, &p, &S, right, DT)
+    for (int right = 0; right < 2; ++right)
+    {
+        const float in = right ? -1.0f : 1.0f;
+        PadState p;
+        memset(&m, 0, sizeof(m));
+        HOLD(0, 0, 1, right);
+        CHECK(!m.crossed);
+        HOLD(in * 60, 0, 0.5f, right);
+        CHECK(m.crossed);
+        HOLD(in * 60, 0, 5, right); /* a long reach is still one */
+        CHECK(m.crossed);
+        HOLD(0, 0, 1, right);
+        CHECK(!m.crossed);
+        HOLD(in * -60, 0, 1, right); /* out past its own side */
+        CHECK(!m.crossed);
+        HOLD(0, 0, 20, right);
+        HOLD(0, 85, 0.5f, right); /* nearly upright, the heading anywhere */
+        HOLD(in * 90, 85, 0.5f, right);
+        CHECK(!m.crossed && m.height == MARACA_HIGH);
+        HOLD(in * 80, 45, 0.5f, right); /* high and across */
+        CHECK(m.crossed && m.height == MARACA_HIGH);
+        /* the heading drifting 90 degrees in five minutes is followed */
+        memset(&m, 0, sizeof(m));
+        for (int k = 0; k < 300 * 60; ++k)
+        {
+            p = held(0, in * -90.0f * (float)k / 18000.0f);
+            naomi_maraca_update(&m, &p, &S, right, DT);
+            CHECK(!m.crossed);
+        }
+    }
+
     /* what the cabinet reads: up is towards 0, each hand on its own side, the shakes on their own switches */
     PadState pads[2], out;
     memset(pads, 0, sizeof(pads));
@@ -124,6 +160,13 @@ int main(void)
     cabinet(out.lx, out.ly, left, 0);
     cabinet(out.rx, out.ry, right, 1);
     CHECK(left[1] >= 0x7f00 && left[1] <= 0x8000 && right[1] < 0x2000 && left[0] < 0x4000);
+
+    /* across: each lands where the other hand's own side is */
+    const Maraca over = {.height = MARACA_HIGH, .since = 1.0f, .crossed = true};
+    naomi_maracas_pad(&out, &pads[0], &pads[1], &over, &over, false, NAOMI_DEADZONE);
+    cabinet(out.lx, out.ly, left, 0);
+    cabinet(out.rx, out.ry, right, 1);
+    CHECK(left[0] > 0xb000 && right[0] < 0x4000 && left[1] < 0x2000 && right[1] < 0x2000);
 
     /* the rattle: heard, never clipped flat, and over within a quarter of a second */
     int16_t block[256];
