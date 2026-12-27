@@ -183,7 +183,7 @@ bool plat_keyboard_read(uint8_t held[256])
     if (!module_gave && any_key(held))
     {
         module_gave = true;
-        SwanStationPS5_log("keyboard: keys come from libSceKeyboard");
+        SwanStationPS5_log("keyboard: keys come from libSceKeyboard.sprx");
         keyboard_usb_stop();
     }
     if (module_gave)
