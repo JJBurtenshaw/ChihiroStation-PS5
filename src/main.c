@@ -5863,6 +5863,13 @@ int main(int argc, char **argv)
     plat_want_high_refresh(high_refresh);
     plat_want_output(2); /* always 4K (1080p when the TV lacks the mode) */
 
+#if defined(STATION_NAOMI) && defined(__PROSPERO__)
+    /* RADV leaves out triangles in the vertex shader too, by their area. One that reaches behind the camera has a corner
+     * millions of screens away, and next to it the area rounds to zero: strips of ceilings, floors and walls went
+     * missing, different ones each frame (The Typing of the Dead's training corridor). The GPU itself still leaves out
+     * the ones that can't be seen. Read as the driver starts, so before anything draws. */
+    setenv("RADV_DEBUG", "nonggc", 0);
+#endif
     if (!plat_init())
     {
         char msg[300];
