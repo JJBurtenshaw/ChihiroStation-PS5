@@ -402,6 +402,24 @@ static struct
     } aim[2];          /* each gun's, player 1's and player 2's */
 } C;
 
+#if defined(STATION_WHEEL)
+void controls_wheel(const Game *g, const Settings *s)
+{
+    static const int DEGREES[] = {180, 270, 360, 540, 900};
+#if defined(STATION_NAOMI)
+    const bool driving = g && naomi_game_wheel(g->path);
+#else
+    const ChihiroGame *game = g ? chihiro_game(g->path) : NULL;
+    const bool driving = game && strstr(game->controls, "Steering wheel");
+#endif
+    if (s->wheel && driving)
+        plat_wheel_start(DEGREES[s->wheel_range >= 0 && s->wheel_range < 5 ? s->wheel_range : 1], s->wheel_force,
+                         s->wheel_force_invert);
+    else
+        plat_wheel_stop();
+}
+#endif
+
 void controls_start(const Game *g, const Settings *s)
 {
     memset(&C, 0, sizeof(C));
@@ -419,15 +437,19 @@ void controls_start(const Game *g, const Settings *s)
         const ChihiroGame *game = g ? chihiro_game(g->path) : NULL;
         C.pedal = game && strstr(game->controls, "pedals");
         C.racing = C.pedal;
+#if defined(STATION_WHEEL)
+        controls_wheel(g, s);
+#endif
     }
 #endif
 #if defined(STATION_NAOMI)
     {
         /* NaomiStation: the driving cabinets, whose pedals are on R2 and L2 (from the game list's controls) */
-        ArcadeGame game;
-        C.pedal = g && arcade_game_info(g->path, &game) &&
-                  (!strcmp(game.controls, "Steering wheel") || !strcmp(game.controls, "Handlebars"));
+        C.pedal = g && naomi_game_wheel(g->path);
         C.racing = C.pedal;
+#if defined(STATION_WHEEL)
+        controls_wheel(g, s);
+#endif
     }
 #endif
     C.special = controls_special_for(g, s);
@@ -441,7 +463,7 @@ void controls_start(const Game *g, const Settings *s)
                   C.guns == 2 ? "(two: players 1 and 2) " : "", C.racing ? "racing" : C.pedal ? "pedal" : "");
 }
 
-void controls_stop(void)
+static void pads_stop(void)
 {
     PlatTrigger off = {0};
     for (int i = 0; i < SwanStationPS5_MAX_PADS; ++i)
@@ -451,10 +473,18 @@ void controls_stop(void)
     memset(&C, 0, sizeof(C));
 }
 
+void controls_stop(void)
+{
+#if defined(STATION_WHEEL)
+    plat_wheel_stop();
+#endif
+    pads_stop();
+}
+
 void controls_reconfigure(const Game *g, const Settings *s)
 {
     int gun = controls_gun_for(g, s), special = controls_special_for(g, s);
-    controls_stop();
+    pads_stop(); /* (a steering wheel is kept: controls_start gives it the new settings) */
     controls_start(g, s);
     host_set_gun(gun);
     host_set_special(special);

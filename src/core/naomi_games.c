@@ -164,6 +164,52 @@ bool naomi_game_keyboard(const char *path)
     return arcade_game_info(path, &info) && !strcmp(info.controls, "Keyboard");
 }
 
+/* NaomiStation: the driving games (a steering wheel's, handlebars'), whose pedals are on R2 and L2 */
+bool naomi_game_wheel(const char *path)
+{
+    ArcadeGame info;
+    return arcade_game_info(path, &info) &&
+           (!strcmp(info.controls, "Steering wheel") || !strcmp(info.controls, "Handlebars"));
+}
+
+/* A steering wheel's paddles, left and right, by the game's main set: the cabinet's gear lever, down and up, on the
+ * buttons Flycast reads it from (naomi_roms_input.h, by libretro.cpp's nao_joymap and aw_joymap) */
+void naomi_game_paddles(const char *path, int *left, int *right)
+{
+    static const struct
+    {
+        const char *set; /* a main set, or with a trailing '*' a family */
+        int left, right;
+    } PADDLES[] = {
+        {"initd*", BTN_CIRCLE, BTN_CROSS},     /* gear down, gear up */
+        {"inidv3c*", BTN_CIRCLE, BTN_CROSS},
+        {"crzytaxi", BTN_DOWN, BTN_UP},        /* reverse, drive */
+        {"ftspeed", BTN_DOWN, BTN_UP},         /* low, high */
+        {"maxspeed", BTN_DOWN, BTN_UP},
+        {"18wheel*", BTN_SQUARE, BTN_CIRCLE},  /* reverse, low / high */
+        {"kingrt66*", BTN_SQUARE, BTN_TRIANGLE}, /* low, high */
+        {"tokyobus", BTN_CIRCLE, BTN_SQUARE},  /* reverse, front */
+        {"jambo", BTN_CROSS, BTN_CIRCLE},      /* the lever down, up */
+        {"alienfnt*", BTN_CROSS, BTN_SQUARE},  /* left shot, right shot */
+    };
+    *left = BTN_L1;
+    *right = BTN_R1;
+    const char *slash = strrchr(path ? path : "", '/');
+    const char *name = slash ? slash + 1 : path ? path : "";
+    const size_t length = strcspn(name, ".");
+    for (size_t i = 0; i < sizeof(PADDLES) / sizeof(PADDLES[0]); ++i)
+    {
+        const size_t n = strlen(PADDLES[i].set);
+        const bool family = PADDLES[i].set[n - 1] == '*';
+        if (family ? !strncasecmp(name, PADDLES[i].set, n - 1) : length == n && !strncasecmp(name, PADDLES[i].set, n))
+        {
+            *left = PADDLES[i].left;
+            *right = PADDLES[i].right;
+            return;
+        }
+    }
+}
+
 /* The sets that can't be played on one cabinet here, and why (Details): Settings > Library > Hide non-working games
  * and non-games hides them with the non-games. By whole set name, or by a family's prefix (its clones too). */
 static const char *not_playable(const char *set)

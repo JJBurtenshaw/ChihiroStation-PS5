@@ -1,3 +1,11 @@
+## 1.1.0
+
+- A Logitech G29 racing wheel (its switch on PS4 or PS5) plays the driving games: steering, pedals, paddles and buttons
+- Force feedback on the wheel in OutRun 2 and Wangan Midnight Maximum Tune, from the games' own motor commands
+- The wheel's red dial: a press inserts a coin, and turning it changes the force feedback's strength
+- The wheel's D-pad and buttons work the shelf, the settings and the game menu (L3 + R3 held opens it)
+- Settings > Controls > Steering wheel: on or off, rotation, force feedback strength and direction
+
 ## 0.1.0
 
 - The first version: the app, before its emulator. Starting a game runs the built-in test core while xbased's Chihiro

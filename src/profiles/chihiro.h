@@ -18,6 +18,7 @@
  * shelf takes them from the NFS shares and the console only */
 #define STATION_ARCADE_PADS 1                           /* a coin on a touchpad press; Test and Service on the D-pad */
 #define STATION_TEST_MENU 1                             /* Enable Test Menu in the game menu: D-pad up Test, down Service */
+#define STATION_WHEEL 1                                 /* a Logitech G29 in the driving games (src/platform/ps5_wheel_game.c) */
 #define STATION_GAME_HELP 1                             /* the buttons' help as a game starts (Settings > Controls) */
 #define STATION_NON_GAMES 1                             /* Settings > Library > Hide non-games (firmware and update discs) */
 #define STATION_ARCADE_SYSTEMS "Sega Chihiro"           /* under the logo as it starts */
@@ -25,7 +26,7 @@
 #define SwanStationPS5_TITLE "ChihiroStation"           /* what is shown on screen */
 #define SwanStationPS5_TITLE_ID "PPSA98662"             /* also in systems/chihiro/sce_sys/param.json */
 #define SwanStationPS5_DATA_ROOT "/data/ChihiroStation" /* the data folder on the PS5 */
-#define SwanStationPS5_VERSION "1.0.0" STATION_RC_SUFFIX
+#define SwanStationPS5_VERSION "1.1.0" STATION_RC_SUFFIX
 #define STATION_VRR 1 /* 120 Hz and VRR: the game's frames by its own clock (src/main.c, clock_wait) */
 #define STATION_SYSTEM_NAME "Chihiro"                   /* the system, in the interface's texts */
 #define STATION_CORE_NAME "xbased"                      /* the emulator */

@@ -28,6 +28,7 @@ games (Ikaruga, for one) are turned upright by the app.
   Flycast needs.
 - **Its own themes**: Naomi Orange (the default, over a galaxy), Naomi 2, Atomiswave, GD-ROM, Midnight and Cabinet.
 - **Up to four players**, and light gun games aimed by tilting the controller.
+- **A Logitech G29 steering wheel** in the driving games, with its pedals, paddles and force feedback.
 - **A help panel** as a game starts, with its cabinet's controls (Settings > Controls).
 - **Crackin' DJ's turntables** on the sticks and its fader on the triggers.
 
@@ -202,6 +203,26 @@ When shots land beside the crosshair in an Atomiswave gun game, Move shots left 
 
 **Adaptive triggers** (Settings > Controls): on, R2 clicks like a gun's trigger in the light gun games, and L2 and R2
 firm up like a brake and a gas pedal in the driving games. Off, they always move freely.
+
+**A Logitech G29 steering wheel** works in the driving games (Crazy Taxi, Initial D, 18 Wheeler, King of Route 66...),
+next to player 1's controller. Plug it into the PS5, its switch on PS5 or PS4, and press each pedal once.
+
+| G29 | Arcade |
+|---|---|
+| Wheel | steering |
+| Right, middle pedal | gas, brake |
+| Paddles | the gears, or the game's other lever or buttons |
+| Options | start |
+| Enter (the red dial pressed) | insert coin |
+| The red dial turned | force feedback strength, 5 % a click |
+| Its other buttons | the same as the controller's |
+
+L3 + R3 on the wheel opens the game menu, and its D-pad, Cross and Circle work the shelf, the settings and the menus.
+Settings > Controls has its steering range (270° at first, like a cabinet's), its force feedback's strength (70 % at
+first) and a reverse for it. Force feedback is what the cabinet's own drive board asked for, so a game whose cabinet
+had none, or whose board Flycast doesn't emulate, only gets a light pull to the middle. It hasn't been tried in
+NaomiStation on a console yet: the wheel's rev lights flash for a second when the app can reach it, and the session
+log says why when it can't.
 
 **Players.** Each controller is a player, two on most cabinets and up to four on those made for four (Guilty Gear Isuka,
 Power Stone 2, Ring Out 4x4, Dirty Pigskin Football). Each player's touchpad puts in their own coin. Settings >

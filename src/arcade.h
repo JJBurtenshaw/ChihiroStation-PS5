@@ -36,6 +36,24 @@ bool naomi_game_aimed(const char *path);
 bool naomi_game_touchscreen(const char *path);
 /* a typing game: played with a USB keyboard */
 bool naomi_game_keyboard(const char *path);
+/* a driving game, its cabinet's a steering wheel or handlebars; the game's own buttons (BTN_*) for a steering wheel's
+ * paddles, its gears for most, else L1 and R1 */
+bool naomi_game_wheel(const char *path);
+void naomi_game_paddles(const char *path, int *left, int *right);
+/* The force feedback of the cabinet's drive board (src/core/naomi_wheel.c): each effect as Flycast asks for it, from any
+ * thread, and what they come to, sent to the wheel (plat_wheel_force) each frame the game runs */
+enum
+{
+    NAOMI_WHEEL_STOP,
+    NAOMI_WHEEL_TORQUE, /* a: -1 to 1, positive to the left */
+    NAOMI_WHEEL_DAMPER, /* a: the most it may pull, 0 to 1, b: how fast it comes to it */
+    NAOMI_WHEEL_SPRING, /* the same */
+    NAOMI_WHEEL_SHAKE   /* a: strength, b: Hz, for ms */
+};
+void naomi_wheel_effect(int effect, float a, float b, unsigned ms);
+void naomi_wheel_frame(void);
+/* the wheel (-32768 to 32767) as a stick past Flycast's dead zone (%), which it takes off again: a wheel has none */
+int16_t naomi_wheel_stick(int steer, int deadzone);
 #endif
 
 #if defined(STATION_ARCADE_ART)

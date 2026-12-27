@@ -444,7 +444,7 @@ doctor:
 	@printf '%s\n' '==> [doctor] Checking the Linux/WSL host without changing it'
 	@bash tools/doctor.sh
 
-test: test-saturn-db test-unit test-integration test-elevation test-update-check test-self-update test-black-frames test-radv-sync test-stats test-state-save test-stereo test-vr
+test: test-saturn-db test-unit test-integration test-elevation test-update-check test-self-update test-black-frames test-radv-sync test-wheel test-stats test-state-save test-stereo test-vr
 
 .PHONY: test-black-frames
 # CycleStation: test cartridges checked on real consoles, run through CycleStation's bsnes on this PC
@@ -488,6 +488,18 @@ test-radv-sync:
 		-DSwanStationPS5_VULKAN -DSwanStationPS5_RADV_SYNC_TEST \
 		tests/test_radv_sync.c src/platform/vk/radv_sync.c -pthread -o build/tests/test_radv_sync
 	@build/tests/test_radv_sync
+
+# The steering wheel and NaomiStation's force feedback, against a made-up libScePad (its __PROSPERO__ code, built for this computer)
+.PHONY: test-wheel
+test-wheel:
+	@mkdir -p build/tests
+	@$(HOST_CC) $(HOST_TEST_CFLAGS) -D_DEFAULT_SOURCE -DSTATION_SYSTEM_NAOMI -Isrc -D__PROSPERO__ \
+		-c src/platform/ps5_wheel_game.c -o build/tests/ps5_wheel_game.o
+	@$(HOST_CC) $(HOST_TEST_CFLAGS) -D_DEFAULT_SOURCE -DSTATION_SYSTEM_NAOMI -Isrc -D__PROSPERO__ \
+		-c src/platform/ps5_wheel.c -o build/tests/ps5_wheel_menu.o
+	@$(HOST_CC) $(HOST_TEST_CFLAGS) -D_DEFAULT_SOURCE -DSTATION_SYSTEM_NAOMI -Isrc tests/test_wheel.c \
+		src/core/naomi_games.c src/core/naomi_wheel.c src/util.c build/tests/ps5_wheel_game.o build/tests/ps5_wheel_menu.o -lm -pthread -o build/tests/test_wheel
+	@build/tests/test_wheel
 
 .PHONY: test-state-save
 test-state-save:

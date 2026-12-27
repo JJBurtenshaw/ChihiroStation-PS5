@@ -14,6 +14,9 @@
 #include "ntfs/ntfsfs.h"
 #include "drives.h"
 #include "app.h"
+#if defined(STATION_WHEEL) && defined(STATION_NAOMI)
+#include "arcade.h"
+#endif
 
 #include "config.h"
 #include "core/host.h"
@@ -29,6 +32,7 @@
 #include "discimport.h"
 #include "i18n.h"
 #include "platform/platform.h"
+#include "platform/ps5_wheel.h"
 #include "platform/ps5_crash.h"
 #include "platform/vk/vk_probe.h"
 #include "nfs/nfs.h"
@@ -3605,8 +3609,13 @@ static void game_help_draw(void)
         snprintf(menu, sizeof(menu), "%s %s", combo, tr("(hold)"));
     else
         str_copy(menu, sizeof(menu), combo);
-    const char *lines[5][2] = {{menu, tr("Game menu")}, {"{Touchpad}", tr("Insert coin")}, {"{Options}", tr("Start")}};
+    const char *lines[6][2] = {{menu, tr("Game menu")}, {"{Touchpad}", tr("Insert coin")}, {"{Options}", tr("Start")}};
     int n = 3;
+#if defined(STATION_WHEEL)
+    int steer, gas, brake;
+    if (plat_wheel_read(&steer, &gas, &brake))
+        lines[n][0] = tr("Wheel's red dial"), lines[n++][1] = tr("Press: coin, turn: force");
+#endif
 #if defined(STATION_TEST_MENU)
     /* Enable Test Menu on for the game (the game menu): the D-pad's up is Test, its down Service */
     if (app_test_menu_on())
@@ -4204,6 +4213,9 @@ static void restart_for_clean_memory(void)
     }
     SwanStationPS5_log("restart: the title starts again to give the game's memory back");
     extern int sceSystemServiceLoadExec(const char *path, const char **arguments);
+#if defined(STATION_WHEEL)
+    plat_wheel_stop(); /* a wheel keeps its last force: none left on it */
+#endif
     SwanStationPS5_log_flush();
     int rc = sceSystemServiceLoadExec("/app0/eboot.bin", NULL);
     SwanStationPS5_log("restart: refused (0x%x), staying in this process", (unsigned)rc);
@@ -4332,8 +4344,47 @@ static void store_ra_progress(GameStats *st)
     st->ach_unlocked = ra_hardcore() ? hard : soft;
 }
 
+#if defined(STATION_WHEEL)
+/* The strength of the wheel's force feedback, changed with its red dial: used at once, saved 2 s after the last click
+ * (or now, as the game's menu opens or it ends) */
+static uint64_t wheel_force_at; /* when it was last changed, 0 saved */
+
+static void wheel_force_save(bool now)
+{
+    if (!wheel_force_at || (!now && plat_ticks_us() - wheel_force_at < 2000000))
+        return;
+    wheel_force_at = 0;
+    app_save_settings();
+}
+
+static void wheel_force_step(int steps)
+{
+    int v = app.settings.wheel_force + 5 * steps;
+    v = v < 0 ? 0 : v > 100 ? 100 : v;
+    app.settings.wheel_force = v;
+    if (!app.game_has_own) /* else the game's own settings keep it */
+        app.global.wheel_force = v;
+    controls_wheel(app.game, &app.settings);
+    char text[64];
+    if (v)
+        snprintf(text, sizeof(text), "%s: %d %%", tr("Wheel force feedback"), v);
+    else
+        snprintf(text, sizeof(text), "%s", tr("Wheel force feedback: off"));
+    /* over the last click's notice, not after it */
+    static char last[sizeof(toast)];
+    if (toast[0] && !strcmp(toast, last))
+        toast_until = 0;
+    app_toast(text);
+    str_copy(last, sizeof(last), toast);
+    wheel_force_at = plat_ticks_us();
+}
+#endif
+
 void app_stop_game(void)
 {
+#if defined(STATION_WHEEL)
+    wheel_force_save(true);
+#endif
     host_set_region_override(NULL);
     play_save_resume(false);
     state_save_flush();
@@ -4443,6 +4494,46 @@ void app_open_remap(enum Screen back_to)
 
 /* The player's button mapping: each controller button presses its mapped PS1
  * button (Settings > Controls > Button mapping). */
+#if defined(STATION_WHEEL) && defined(STATION_NAOMI)
+/* the wheel shown as found, and its paddles player 1's L1 and R1 in a menu (in the game: wheel_paddle_buttons) */
+static void wheel_input(PadState *pads)
+{
+    static bool was_connected;
+    int steer, gas, brake;
+    const bool connected = plat_wheel_read(&steer, &gas, &brake);
+    if (connected && !was_connected)
+        app_toast("Steering wheel connected");
+    was_connected = connected;
+    if (app.screen != SCREEN_GAME)
+    {
+        pads[0].buttons |= pads[0].wheel_paddles;
+        pads[0].wheel_paddles = 0;
+    }
+}
+
+/* the paddles are the game's gears (naomi_game_paddles), or what L1 and R1 were moved to for it (Buttons) */
+static uint32_t wheel_paddle_buttons(uint32_t paddles)
+{
+#if defined(STATION_GAME_BUTTONS)
+    const int8_t *map = button_map_now();
+#else
+    const int8_t *map = app.settings.button_map;
+#endif
+    int gear[2];
+    naomi_game_paddles(app.game ? app.game->path : NULL, &gear[0], &gear[1]);
+    static const int own[2] = {BTN_L1, BTN_R1};
+    uint32_t out = 0;
+    for (int i = 0; i < 2; ++i)
+        if (paddles & BIT(own[i]))
+        {
+            const int to = map[own[i]] == own[i] ? gear[i] : map[own[i]];
+            if (to >= 0)
+                out |= BIT(to);
+        }
+    return out;
+}
+#endif
+
 static uint32_t map_buttons(uint32_t buttons)
 {
 #if defined(STATION_GAME_BUTTONS)
@@ -4685,9 +4776,28 @@ static void game_screen(PadState *pads)
     static const uint64_t MENU_HOLD_US[3] = {0, 500000, 1000000};
     const uint32_t first_pad = pads[0].buttons;
     const int menu_combo = app.global.menu_combo;
-    const bool menu_held = menu_combo == 1 ? (first_pad & BIT(BTN_L3)) && (first_pad & BIT(BTN_R3)) && !(first_pad & shoulders)
+    bool menu_held = menu_combo == 1 ? (first_pad & BIT(BTN_L3)) && (first_pad & BIT(BTN_R3)) && !(first_pad & shoulders)
                            : menu_combo == 2 ? touch_of[0] && !chord_of[0] && (first_pad & BIT(BTN_START))
                                              : touch_of[0] && !chord_of[0] && (first_pad & BIT(BTN_R3));
+#if defined(STATION_WHEEL)
+    {
+        /* a steering wheel's red dial: a press, let go, is a coin; each click is 5 % of its force's strength. Its L3 +
+         * R3 open the menu whatever the combination. */
+        const uint32_t both = BIT(BTN_L3) | BIT(BTN_R3);
+        if ((plat_wheel_buttons() & both) == both)
+            menu_held = true;
+        int steps, presses;
+        plat_wheel_dial(&steps, &presses);
+        if (presses)
+        {
+            select_frames[0] = 6;
+            SwanStationPS5_log("[ps5-wheel] Enter: coin");
+        }
+        if (steps)
+            wheel_force_step(steps);
+        wheel_force_save(false);
+    }
+#endif
     if (!menu_held)
         menu_since = 0;
     else if (!menu_since)
@@ -4700,6 +4810,9 @@ static void game_screen(PadState *pads)
     }
     if (open_menu)
     {
+#if defined(STATION_WHEEL)
+        wheel_force_save(true);
+#endif
         menu_open();
         app_draw_game(255);
         return;
@@ -4726,6 +4839,9 @@ static void game_screen(PadState *pads)
         const uint32_t own_buttons = pads[i].buttons; /* the controller's own, for the D-pad's Test and Service */
 #endif
         pads[i].buttons = map_buttons(pads[i].buttons & ~BIT(BTN_MENU));
+#if defined(STATION_WHEEL) && defined(STATION_NAOMI)
+        pads[i].buttons |= wheel_paddle_buttons(pads[i].wheel_paddles);
+#endif
 #if defined(STATION_GAME_BUTTONS)
         {
             /* a pedal goes with its trigger: how far L2 and R2 are pressed follows what they are mapped to */
@@ -6165,10 +6281,16 @@ resume:;
         /* a game for the host: the last frame (the shelf's black one, coverflow.c's start_black) stays on screen
          * while the host loads it; the shelf isn't drawn again until the game is over */
         if (embedded_picked)
+        {
+            ps5_wheel_release(); /* the host's own reader takes the wheel in its game */
             break;
+        }
         /* the in-game menu closed: back to the host's game */
         if (embedded_menu && (app.screen == SCREEN_GAME || app.screen == SCREEN_LIBRARY))
+        {
+            ps5_wheel_release();
             break;
+        }
 #endif
         uint64_t now = plat_ticks_us();
         app.dt = (float)(now - last) / 1e6f;
@@ -6192,6 +6314,25 @@ resume:;
         part_end(0, &part_t);
         const uint64_t p1_cpu = thread_cpu_us();
         plat_poll(pads, &quit);
+        /* a G29 racing wheel's D-pad and buttons work the shelf, the settings and the menus as player 1's pad's
+         * (platform/ps5_wheel.c); in a game the wheel is the emulator's, if it has wheel games */
+        bool menus_wheel = app.screen != SCREEN_GAME;
+#if defined(STATION_WHEEL) && defined(STATION_NAOMI)
+        wheel_input(pads);
+#endif
+#if defined(STATION_WHEEL)
+        if (plat_wheel_active())
+            menus_wheel = false; /* a wheel game is under the menu: its own reader has the wheel (plat_poll) */
+#endif
+        if (menus_wheel)
+        {
+            const uint32_t wheel = ps5_wheel_menu_buttons();
+            if (wheel)
+            {
+                pads[0].buttons |= wheel;
+                pads[0].connected = true;
+            }
+        }
 #if defined(STATION_VR)
         vr_options_hold(pads);
 #endif
@@ -6691,6 +6832,9 @@ resume:;
     /* extern int sceSystemServiceGetAppIdOfRunningBigApp(void);
      * extern int sceSystemServiceKillApp(int app_id, int how, int reason, int core_dump); */
     SwanStationPS5_log("shutdown: closing the title");
+#if defined(STATION_WHEEL)
+    plat_wheel_stop();
+#endif
     {
         static SDL_atomic_t services_done;
         SDL_Thread *stopper = SDL_CreateThread(stop_services, "stop-services", &services_done);

@@ -817,6 +817,23 @@ void plat_poll(PadState pads[SwanStationPS5_MAX_PADS], bool *quit)
         }
     }
     order_pads(pads);
+#if defined(STATION_WHEEL)
+    /* the wheel's buttons are player 1's too, whoever holds the controller; its steering and pedals go to the game by
+     * themselves (plat_wheel_read), so a turned wheel doesn't move through the menus */
+    const uint32_t wheel = plat_wheel_buttons();
+    if (wheel)
+    {
+        pads[0].connected = true;
+#if defined(STATION_NAOMI)
+        pads[0].wheel_paddles = wheel & (BIT(BTN_L1) | BIT(BTN_R1)); /* the game's gears (src/main.c) */
+#endif
+        pads[0].buttons |= wheel & ~pads[0].wheel_paddles;
+        if (wheel & BIT(BTN_L2))
+            pads[0].l2 = 255;
+        if (wheel & BIT(BTN_R2))
+            pads[0].r2 = 255;
+    }
+#endif
 }
 
 const char *plat_pad_name(int port)

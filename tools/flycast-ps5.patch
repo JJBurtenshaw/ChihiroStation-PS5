@@ -1,5 +1,5 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 0115233..14c8371 100644
+index 01152335f..14c837123 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -753,7 +753,7 @@ add_subdirectory(core/deps/nowide EXCLUDE_FROM_ALL)
@@ -23,7 +23,7 @@ index 0115233..14c8371 100644
  		add_subdirectory(shell/switch)
  	endif()
 diff --git a/core/build.h b/core/build.h
-index 6ea5355..bea7f19 100755
+index 6ea535504..bea7f192b 100755
 --- a/core/build.h
 +++ b/core/build.h
 @@ -113,6 +113,11 @@
@@ -39,7 +39,7 @@ index 6ea5355..bea7f19 100755
  // TARGET PLATFORM
  #define GD_CLOCK 33868800						//GDROM XTAL -- 768fs
 diff --git a/core/hw/naomi/gdcartridge.cpp b/core/hw/naomi/gdcartridge.cpp
-index f895ad6..2536390 100644
+index f895ad6ec..25363905f 100644
 --- a/core/hw/naomi/gdcartridge.cpp
 +++ b/core/hw/naomi/gdcartridge.cpp
 @@ -22,7 +22,9 @@
@@ -330,7 +330,7 @@ index f895ad6..2536390 100644
  	{
  		deser >> dimm_command;
 diff --git a/core/hw/naomi/gdcartridge.h b/core/hw/naomi/gdcartridge.h
-index a220fd7..67fd480 100644
+index a220fd794..67fd4806d 100644
 --- a/core/hw/naomi/gdcartridge.h
 +++ b/core/hw/naomi/gdcartridge.h
 @@ -12,6 +12,16 @@
@@ -389,7 +389,7 @@ index a220fd7..67fd480 100644
  	void systemCmd(int cmd);
  };
 diff --git a/core/hw/naomi/multiboard.cpp b/core/hw/naomi/multiboard.cpp
-index 4b6b751..0e1c2bf 100644
+index 4b6b75153..0e1c2bfe1 100644
 --- a/core/hw/naomi/multiboard.cpp
 +++ b/core/hw/naomi/multiboard.cpp
 @@ -190,7 +190,9 @@ public:
@@ -531,7 +531,7 @@ index 4b6b751..0e1c2bf 100644
  		UnmapViewOfFile(sharedMem);
  	if (mapFile != NULL)
 diff --git a/core/hw/naomi/multiboard.h b/core/hw/naomi/multiboard.h
-index 5c3b3d6..e505f52 100644
+index 5c3b3d6dd..e505f5278 100644
 --- a/core/hw/naomi/multiboard.h
 +++ b/core/hw/naomi/multiboard.h
 @@ -19,6 +19,7 @@
@@ -555,7 +555,7 @@ index 5c3b3d6..e505f52 100644
  
  class Multiboard
 diff --git a/core/hw/naomi/naomi_cart.cpp b/core/hw/naomi/naomi_cart.cpp
-index 85fda83..cb037c0 100644
+index 85fda8330..cb037c0ff 100644
 --- a/core/hw/naomi/naomi_cart.cpp
 +++ b/core/hw/naomi/naomi_cart.cpp
 @@ -21,6 +21,7 @@
@@ -586,7 +586,7 @@ index 85fda83..cb037c0 100644
  		if (gameId == "SEGA DRIVING SIMULATOR")
  		{
 diff --git a/core/hw/naomi/naomi_roms.cpp b/core/hw/naomi/naomi_roms.cpp
-index 84f00d3..d0ecc47 100644
+index 84f00d335..d0ecc47fb 100644
 --- a/core/hw/naomi/naomi_roms.cpp
 +++ b/core/hw/naomi/naomi_roms.cpp
 @@ -3795,6 +3795,45 @@ const Game Games[] =
@@ -636,7 +636,7 @@ index 84f00d3..d0ecc47 100644
      {
          "totdo",
 diff --git a/core/hw/naomi/netdimm.cpp b/core/hw/naomi/netdimm.cpp
-index 128f818..0b153ec 100644
+index 128f81850..0b153ec11 100644
 --- a/core/hw/naomi/netdimm.cpp
 +++ b/core/hw/naomi/netdimm.cpp
 @@ -58,7 +58,9 @@ bool NetDimm::Write(u32 offset, u32 size, u32 data)
@@ -651,7 +651,7 @@ index 128f818..0b153ec 100644
  	return true;
  }
 diff --git a/core/hw/pvr/spg.cpp b/core/hw/pvr/spg.cpp
-index bd27b9c..9e1ec1f 100755
+index bd27b9c33..9e1ec1fe0 100755
 --- a/core/hw/pvr/spg.cpp
 +++ b/core/hw/pvr/spg.cpp
 @@ -241,6 +241,14 @@ static int spg_line_sched(int tag, int cycles, int jitter, void *arg)
@@ -678,8 +678,70 @@ index bd27b9c..9e1ec1f 100755
  		flip++;
  	}
  }
+diff --git a/core/input/haptic.h b/core/input/haptic.h
+index c4d9a2bd9..6d94f0a54 100644
+--- a/core/input/haptic.h
++++ b/core/input/haptic.h
+@@ -26,36 +26,57 @@ void sdl_setSpring(int, float, float);
+ void sdl_setSine(int, float, float, u32);
+ void sdl_stopHaptic(int);
+ #endif
++#ifdef LIBRETRO
++// NaomiStation: the force feedback of the driving games' drive boards, given to the app (flycast_haptic_callback,
++// shell/libretro/libretro.cpp): effect 0 all stopped, 1 torque (a: -1 to 1, positive to the left), 2 damper (a: strength,
++// b: speed), 3 spring (a: strength, b: speed), 4 vibration (a: strength, b: Hz, ms: how long)
++extern void (*hapticCallback)(int effect, float a, float b, unsigned ms);
++#endif
+ 
+ namespace haptic {
+ 
+ inline static void setTorque(int port, float v) {
+ #ifdef USE_SDL
+ 	sdl_setTorque(port, v);
++#elif defined(LIBRETRO)
++	if (hapticCallback != nullptr && port == 0)
++		hapticCallback(1, v, 0.f, 0);
+ #endif
+ }
+ 
+ inline static void setDamper(int port, float param, float speed) {
+ #ifdef USE_SDL
+ 	sdl_setDamper(port, param, speed);
++#elif defined(LIBRETRO)
++	if (hapticCallback != nullptr && port == 0)
++		hapticCallback(2, param, speed, 0);
+ #endif
+ }
+ 
+ inline static void setSpring(int port, float saturation, float speed) {
+ #ifdef USE_SDL
+ 	sdl_setSpring(port, saturation, speed);
++#elif defined(LIBRETRO)
++	if (hapticCallback != nullptr && port == 0)
++		hapticCallback(3, saturation, speed, 0);
+ #endif
+ }
+ 
+ inline static void setSine(int port, float power, float frequency, u32 duration_ms) {
+ #ifdef USE_SDL
+ 	sdl_setSine(port, power, frequency, duration_ms);
++#elif defined(LIBRETRO)
++	if (hapticCallback != nullptr && port == 0)
++		hapticCallback(4, power, frequency, duration_ms);
+ #endif
+ }
+ 
+ inline static void stopAll(int port) {
+ #ifdef USE_SDL
+ 	sdl_stopHaptic(port);
++#elif defined(LIBRETRO)
++	if (hapticCallback != nullptr && port == 0)
++		hapticCallback(0, 0.f, 0.f, 0);
+ #endif
+ }
+ 
 diff --git a/core/linux/common.cpp b/core/linux/common.cpp
-index 9e20784..a69ff1b 100644
+index 9e2078486..a69ff1b3b 100644
 --- a/core/linux/common.cpp
 +++ b/core/linux/common.cpp
 @@ -36,7 +36,7 @@ void context_to_segfault(host_context_t* hctx, void* segfault_ctx);
@@ -712,7 +774,7 @@ index 9e20784..a69ff1b 100644
  #endif
  }
 diff --git a/core/linux/context.cpp b/core/linux/context.cpp
-index 461ff26..ea39dfb 100644
+index 461ff2681..ea39dfb41 100644
 --- a/core/linux/context.cpp
 +++ b/core/linux/context.cpp
 @@ -23,6 +23,10 @@
@@ -727,7 +789,7 @@ index 461ff26..ea39dfb 100644
  #define MCTX(p) (((ucontext_t *)(segfault_ctx))->uc_mcontext p)
  #endif
 diff --git a/core/linux/posix_vmem.cpp b/core/linux/posix_vmem.cpp
-index dfec4c8..e228e47 100644
+index dfec4c8a8..e228e4792 100644
 --- a/core/linux/posix_vmem.cpp
 +++ b/core/linux/posix_vmem.cpp
 @@ -16,6 +16,12 @@
@@ -808,7 +870,7 @@ index dfec4c8..e228e47 100644
  bool prepare_jit_block(void *code_area, size_t size, void **code_area_rw, ptrdiff_t *rx_offset)
 diff --git a/core/linux/ps5_libc.c b/core/linux/ps5_libc.c
 new file mode 100644
-index 0000000..8d2ff8d
+index 000000000..8d2ff8d6c
 --- /dev/null
 +++ b/core/linux/ps5_libc.c
 @@ -0,0 +1,55 @@
@@ -868,7 +930,7 @@ index 0000000..8d2ff8d
 +	return NULL;
 +}
 diff --git a/core/oslib/virtmem.h b/core/oslib/virtmem.h
-index a5fc72c..559fcf0 100644
+index a5fc72cb4..559fcf08a 100644
 --- a/core/oslib/virtmem.h
 +++ b/core/oslib/virtmem.h
 @@ -3,6 +3,10 @@
@@ -883,7 +945,7 @@ index a5fc72c..559fcf0 100644
  #define DECLARE_CODE_CACHE(Name, Size) alignas(4096) static u8 Name[Size];
  #elif defined(__OpenBSD__)
 diff --git a/core/rend/vulkan/vk_context_lr.cpp b/core/rend/vulkan/vk_context_lr.cpp
-index 1e8fbeb..4d48e4e 100644
+index 1e8fbebe9..4d48e4e54 100644
 --- a/core/rend/vulkan/vk_context_lr.cpp
 +++ b/core/rend/vulkan/vk_context_lr.cpp
 @@ -395,16 +395,29 @@ bool VulkanContext::init(retro_hw_render_interface_vulkan *retro_render_if)
@@ -954,7 +1016,7 @@ index 1e8fbeb..4d48e4e 100644
  	renderPass.reset();
  	shaderManager.reset();
 diff --git a/core/rend/vulkan/vk_context_lr.h b/core/rend/vulkan/vk_context_lr.h
-index 3726b98..5c35782 100644
+index 3726b9814..5c35782b0 100644
 --- a/core/rend/vulkan/vk_context_lr.h
 +++ b/core/rend/vulkan/vk_context_lr.h
 @@ -160,6 +160,11 @@ private:
@@ -970,7 +1032,7 @@ index 3726b98..5c35782 100644
  	std::vector<std::unique_ptr<FramebufferAttachment>> colorAttachments;
  	std::unique_ptr<VulkanOverlay> overlay;
 diff --git a/core/stdclass.h b/core/stdclass.h
-index e618087..9891077 100644
+index e618087b7..9891077b1 100644
 --- a/core/stdclass.h
 +++ b/core/stdclass.h
 @@ -23,6 +23,11 @@ extern const unsigned long PAGE_SIZE;
@@ -986,7 +1048,7 @@ index e618087..9891077 100644
  #define PAGE_SIZE 4096
  #endif
 diff --git a/shell/libretro/libretro.cpp b/shell/libretro/libretro.cpp
-index 1117ca1..69d3896 100644
+index 1117ca143..97427f206 100644
 --- a/shell/libretro/libretro.cpp
 +++ b/shell/libretro/libretro.cpp
 @@ -61,6 +61,8 @@
@@ -1048,7 +1110,7 @@ index 1117ca1..69d3896 100644
  }
  
  bool setAVInfo(retro_system_av_info& avinfo)
-@@ -1344,20 +1369,108 @@ void retro_run()
+@@ -1344,20 +1369,116 @@ void retro_run()
  		environ_cb(RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO, &avinfo);
  	}
  
@@ -1082,6 +1144,14 @@ index 1117ca1..69d3896 100644
 +extern "C" float flycast_load_progress(void)
 +{
 +	return loadProgress.progress;
++}
++
++// NaomiStation: the app's steering wheel takes the drive boards' force feedback (core/input/haptic.h), called from the
++// emulation's thread
++void (*hapticCallback)(int effect, float a, float b, unsigned ms);
++extern "C" void flycast_haptic_callback(void (*callback)(int effect, float a, float b, unsigned ms))
++{
++	hapticCallback = callback;
 +}
 +
 +static uint32_t map_gamepad_button(unsigned device, unsigned id);
@@ -1158,7 +1228,7 @@ index 1117ca1..69d3896 100644
  	} catch (const FlycastException& e) {
  		ERROR_LOG(BOOT, "%s", e.what());
  		os_notify(e.what(), 5000);
-@@ -1378,7 +1491,9 @@ void retro_reset()
+@@ -1378,7 +1499,9 @@ void retro_reset()
  	loadGame();
  	if (rotate_game)
  		config::Widescreen.override(false);
@@ -1168,7 +1238,7 @@ index 1117ca1..69d3896 100644
  
  	retro_game_geometry geometry;
  	setGameGeometry(geometry);
-@@ -2340,6 +2455,18 @@ bool retro_load_game(const struct retro_game_info *game)
+@@ -2340,6 +2463,18 @@ bool retro_load_game(const struct retro_game_info *game)
  
  		game_data = game->path;
  	}
@@ -1187,7 +1257,7 @@ index 1117ca1..69d3896 100644
  
  	{
  		char data_dir[1024];
-@@ -2424,7 +2551,14 @@ bool retro_load_game(const struct retro_game_info *game)
+@@ -2424,7 +2559,14 @@ bool retro_load_game(const struct retro_game_info *game)
  	rotate_game = config::Rotate90;
  	if (rotate_game)
  		config::Widescreen.override(false);
@@ -1202,7 +1272,7 @@ index 1117ca1..69d3896 100644
  
  	setRotation();
  
-@@ -2922,6 +3056,13 @@ static void UpdateInputStateNaomi(u32 port)
+@@ -2922,6 +3064,13 @@ static void UpdateInputStateNaomi(u32 port)
  			setDeviceButtonState(port, RETRO_DEVICE_LIGHTGUN, RETRO_DEVICE_ID_LIGHTGUN_DPAD_DOWN);
  			setDeviceButtonState(port, RETRO_DEVICE_LIGHTGUN, RETRO_DEVICE_ID_LIGHTGUN_DPAD_LEFT);
  			setDeviceButtonState(port, RETRO_DEVICE_LIGHTGUN, RETRO_DEVICE_ID_LIGHTGUN_DPAD_RIGHT);
@@ -1217,7 +1287,7 @@ index 1117ca1..69d3896 100644
  			bool force_offscreen = false;
  
 diff --git a/shell/libretro/oslib.cpp b/shell/libretro/oslib.cpp
-index 87c41a8..6148474 100644
+index 87c41a8f1..61484748d 100644
 --- a/shell/libretro/oslib.cpp
 +++ b/shell/libretro/oslib.cpp
 @@ -124,7 +124,26 @@ std::string findNaomiBios(const std::string& name)

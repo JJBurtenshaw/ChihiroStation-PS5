@@ -72,6 +72,9 @@ void config_defaults(Settings *s)
     s->hide_unlicensed = true; /* Hide non-games: on (region, firmware and update discs); kept as hide_non_games */
 #endif
     s->flycast_res = 0;
+    s->wheel = true;
+    s->wheel_range = 1; /* 270 degrees */
+    s->wheel_force = 70;
     s->xbased_res = 0; /* Auto: by the screen (4x on 4K, 3x on 1440p, 2x on 1080p) */
     s->game_help = 2;
     s->video_out = 2; /* Automatic: 120 Hz when the screen has it */
@@ -215,6 +218,14 @@ static bool config_apply(Settings *s, const char *path)
             s->xbased_res = atoi(value) >= 0 && atoi(value) < 5 ? atoi(value) : 0;
         else if (strcmp(key, "flycast_resolution") == 0) /* beta9's flycast_res, numbered without Automatic, is left behind */
             s->flycast_res = atoi(value) >= 0 && atoi(value) < 5 ? atoi(value) : 0;
+        else if (strcmp(key, "wheel") == 0)
+            s->wheel = as_bool(value);
+        else if (strcmp(key, "wheel_range") == 0)
+            s->wheel_range = atoi(value) >= 0 && atoi(value) < 5 ? atoi(value) : 1;
+        else if (strcmp(key, "wheel_force_percent") == 0)
+            s->wheel_force = atoi(value) >= 0 && atoi(value) <= 100 ? atoi(value) : 70;
+        else if (strcmp(key, "wheel_force_invert") == 0)
+            s->wheel_force_invert = as_bool(value);
         else if (strcmp(key, "game_help") == 0)
             s->game_help = atoi(value) >= 0 && atoi(value) < 5 ? atoi(value) : 2;
         else if (strcmp(key, "notice_time") == 0)
@@ -836,6 +847,10 @@ bool config_save(const Settings *s, const char *path)
     fprintf(f, "flycast_resolution=%d\n", s->flycast_res);
     fprintf(f, "xbased_scale=%d\n", s->xbased_res);
     fprintf(f, "game_help=%d\n", s->game_help);
+#if defined(STATION_WHEEL)
+    fprintf(f, "wheel=%d\nwheel_range=%d\nwheel_force_percent=%d\nwheel_force_invert=%d\n", s->wheel, s->wheel_range,
+            s->wheel_force, s->wheel_force_invert);
+#endif
 #if defined(STATION_CHIHIRO)
     fprintf(f, "menu_reminder=%d\nnotice_time=%d\nhide_non_games=%d\nsetup_next_start=%d\n", s->menu_reminder, s->notice_time, s->hide_unlicensed, s->setup_next_start);
 #else

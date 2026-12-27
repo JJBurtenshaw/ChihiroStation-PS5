@@ -169,10 +169,10 @@ grep -q '^retro_run$' "$work/api.txt" || { echo "no retro_* symbols in Flycast's
 sed 's/.*/& fc_&/' "$work/api.txt" >"$work/rename.txt"
 # and NaomiStation's own (tools/flycast-ps5.patch): how far a game's load is, for the loading bar; a multiboard game's
 # board and shared memory; a second copy's use of the first copy's Vulkan device; the name of a control; a light gun moved;
-# whether a GD-ROM game is still starting
+# a driving game's force feedback; whether a GD-ROM game is still starting
 cp "$work/api.txt" "$work/keep.txt"
 printf '%s\n' flycast_load_progress flycast_multiboard_setup flycast_vulkan_share flycast_control_name \
-    flycast_lightgun_shift flycast_booting >>"$work/keep.txt"
+    flycast_lightgun_shift flycast_haptic_callback flycast_booting >>"$work/keep.txt"
 "$objcopy" --keep-global-symbols="$work/keep.txt" "$work/flycast.o" "$work/flycast-local.o"
 "$objcopy" --redefine-syms="$work/rename.txt" "$work/flycast-local.o" "$work/flycast-$target.o"
 # A second copy of the whole core, its own globals, for a multiboard game's slave board (F355 Challenge's): its API
@@ -180,7 +180,7 @@ printf '%s\n' flycast_load_progress flycast_multiboard_setup flycast_vulkan_shar
 { sed 's/.*/& fc2_&/' "$work/api.txt"; printf '%s fc2_%s\n' flycast_load_progress flycast_load_progress \
     flycast_multiboard_setup flycast_multiboard_setup flycast_vulkan_share flycast_vulkan_share \
     flycast_control_name flycast_control_name flycast_lightgun_shift flycast_lightgun_shift \
-    flycast_booting flycast_booting; } >"$work/rename2.txt"
+    flycast_haptic_callback flycast_haptic_callback flycast_booting flycast_booting; } >"$work/rename2.txt"
 "$objcopy" --redefine-syms="$work/rename2.txt" "$work/flycast-local.o" "$work/flycast2-$target.o"
 rm -f "$out/libflycast.a"
 "$ar" rcs "$out/libflycast.a" "$work/flycast-$target.o" "$work/flycast2-$target.o"
