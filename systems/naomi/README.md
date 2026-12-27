@@ -100,8 +100,8 @@ sh totde-patcher/totde.sh totd.zip disc.chd     # or disc.gdi; makes totde.zip b
 ```
 
 **To play it**, copy `totde.zip` to `/data/NaomiStation/games/`, keeping its name, and plug in a USB keyboard. With
-`totd.zip` there too, the shelf shows one game and offers *English translation* as a version when it starts. `totde.zip`
-also works without `totd.zip`.
+`totd.zip` there too, the shelf shows one game and asks which version to play as it starts, with *English translation*
+first. `totde.zip` also works without `totd.zip`.
 
 The arcade game can't read a few keys (`"`, `&`, `/`, `(`, `)`, `:` and `*`), so the phrases with them are slightly
 changed. The staff's names in the credits are still in Japanese too, beside the English ones.
