@@ -201,6 +201,9 @@ Settings > Library > Download missing covers is on.
 reset it. The game menu (save states, settings) opens with the buttons chosen in Settings > Controls > Game menu:
 touchpad + R3, L3 + R3 or Options + touchpad.
 
+**A Logitech G29 racing wheel**, plugged in, works the shelf, the settings and the menus as well as the DualSense: its
+D-pad moves, Cross confirms and Circle goes back. In a game it is left to the emulator.
+
 ## Settings worth knowing
 
 - **Settings > Display > Video output**: the rate the picture is sent at (Automatic, 60 Hz or 120 Hz), the mode in use
@@ -265,6 +268,9 @@ Every command for setting up, building, uploading, publishing, checking and back
 
 - **StubStation-PS5**: JJBurtenshaw.
 - **[SwanStationPS5](https://github.com/darkxex/SwanStationPS5)**, the interface: AngelXex.
+- **The G29 wheel in the menus**: how the console reports the wheel was found by Shadow1363's
+  [WheelSupport](https://github.com/Shadow1363/WheelSupport) and thenayr's [VIVR](https://github.com/thenayr/vivr)
+  (both GPL-3.0).
 - Everything else, with its licence: [`systems/stub/THIRD-PARTY.txt`](systems/stub/THIRD-PARTY.txt).
 
 **Made with AI.** StubStation's changes to SwanStationPS5 were written with Anthropic's Claude, directed and tested on

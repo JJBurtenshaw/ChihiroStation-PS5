@@ -405,6 +405,19 @@ static bool slave_start(const char *game)
     return true;
 }
 static unsigned frame_now;
+/* FC_WHEEL=1: a driving game's force feedback (flycast_haptic_callback), as the steering wheel gets it: each change
+ * printed, the first 60 */
+void flycast_haptic_callback(void (*callback)(int effect, float a, float b, unsigned ms));
+static void haptic(int effect, float a, float b, unsigned ms)
+{
+    static const char *const names[] = {"stop", "torque", "damper", "spring", "vibration"};
+    static unsigned count;
+    static float last[5][2];
+    if (effect < 0 || effect > 4 || (effect && last[effect][0] == a && last[effect][1] == b) || ++count > 60)
+        return;
+    last[effect][0] = a, last[effect][1] = b;
+    printf("frame %u: force feedback: %s %.3f %.3f %u ms\n", frame_now, names[effect], a, b, ms);
+}
 /* After 20 s, a coin; from 30 s, Start pressed every 2 s, as a player would, so the game leaves its title screen */
 static int16_t state(unsigned port, unsigned dev, unsigned idx, unsigned id)
 {
@@ -463,6 +476,8 @@ int main(int argc, char **argv)
     fc_retro_set_input_poll(poll);
     fc_retro_set_input_state(state);
     fc_retro_init();
+    if (getenv("FC_WHEEL"))
+        flycast_haptic_callback(haptic);
     const bool multiboard = getenv("FC_MULTIBOARD") != NULL;
     if (multiboard)
         flycast_multiboard_setup(shared_memory, 0);

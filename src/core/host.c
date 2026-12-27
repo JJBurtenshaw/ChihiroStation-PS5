@@ -845,6 +845,9 @@ static void run_core(void)
     stereo_game_frame();
 #endif
     core->run();
+#if defined(STATION_NAOMI) && defined(STATION_WHEEL)
+    naomi_wheel_frame();
+#endif
 #if defined(STATION_NAOMI) && defined(SwanStationPS5_VULKAN)
     mb_run();
 #endif
@@ -2300,6 +2303,12 @@ static void apply_gun_shift(const Settings *s)
     now = shift;
 }
 
+#if defined(STATION_WHEEL) && defined(STATION_NAOMI)
+/* the driving games' force feedback (tools/flycast-ps5.patch) */
+void flycast_haptic_callback(void (*callback)(int effect, float a, float b, unsigned ms));
+#endif
+#define NAOMI_DEADZONE 15 /* Flycast's dead zone for the stick, % (its default) */
+
 static void apply_naomi_options(const Settings *s)
 {
     /* Automatic: a whole 2x for a 2D game, whose sprites and tiles show gaps at 1440x1080's 2.25x */
@@ -2310,6 +2319,9 @@ static void apply_naomi_options(const Settings *s)
     set_option("reicast_internal_resolution", res[choice]);
     set_option("reicast_threaded_rendering", "enabled");
     set_option("reicast_boot_to_bios", "disabled");
+    char deadzone[8];
+    snprintf(deadzone, sizeof(deadzone), "%d%%", NAOMI_DEADZONE);
+    set_option("reicast_analog_stick_deadzone", deadzone);
     /* one vblank each frame the app runs, drawn or not: the app paces the game by its clock, so a game drawing at
      * 30 fps (King of Route 66) or a loading screen would otherwise hand over two or more frames of sound at once,
      * and the queue grew until it was dropped (chopped voices) */
@@ -3513,6 +3525,21 @@ static int16_t RETRO_CALLCONV input_state_cb(unsigned port, unsigned device, uns
         if (naomi_turntables && index == RETRO_DEVICE_INDEX_ANALOG_LEFT && id == RETRO_DEVICE_ID_ANALOG_X)
             return (int16_t)((p->r2 * 128 + (p->r2 >> 1)) - (p->l2 * 128 + (p->l2 >> 1)));
 #endif
+#if defined(STATION_WHEEL) && defined(STATION_NAOMI)
+        /* a steering wheel is player 1's left stick's X, unless the stick is pushed, and its pedals R2 and L2 */
+        int steer, gas, brake;
+        const bool stick = index == RETRO_DEVICE_INDEX_ANALOG_LEFT && abs(p->lx) < 8000 && abs(p->ly) < 8000;
+        const bool trigger = index == RETRO_DEVICE_INDEX_ANALOG_BUTTON &&
+                             (id == RETRO_DEVICE_ID_JOYPAD_R2 || id == RETRO_DEVICE_ID_JOYPAD_L2);
+        if (port == 0 && (stick || trigger) && plat_wheel_read(&steer, &gas, &brake))
+        {
+            if (stick)
+                return id == RETRO_DEVICE_ID_ANALOG_X ? naomi_wheel_stick(steer, NAOMI_DEADZONE) : 0;
+            const uint8_t pressed = id == RETRO_DEVICE_ID_JOYPAD_R2 ? p->r2 : p->l2;
+            const int pedal = (id == RETRO_DEVICE_ID_JOYPAD_R2 ? gas : brake) >> 1, pull = pressed * 128 + (pressed >> 1);
+            return (int16_t)(pedal > pull ? pedal : pull);
+        }
+#endif
         if (index == RETRO_DEVICE_INDEX_ANALOG_LEFT)
             return id == RETRO_DEVICE_ID_ANALOG_X ? p->lx : p->ly;
         if (index == RETRO_DEVICE_INDEX_ANALOG_RIGHT)
@@ -4496,6 +4523,10 @@ bool host_load(const char *game_path, const char *serial, const Paths *paths, co
     if (keyboard_game && !plat_keyboard_open())
         plat_notify(tr("The PS5 didn't let NaomiStation use a USB keyboard. The log says why."));
 #endif
+#if defined(STATION_WHEEL) && defined(STATION_NAOMI)
+    naomi_wheel_effect(NAOMI_WHEEL_STOP, 0.0f, 0.0f, 0);
+    flycast_haptic_callback(naomi_game_wheel(loading_path) ? naomi_wheel_effect : NULL);
+#endif
     state_size = 0;
 #if defined(STATION_EMU_THREAD)
     slow_logged = 0;
@@ -4793,6 +4824,9 @@ void host_unload(void)
         return;
 #if defined(STATION_EMU_THREAD)
     emu_stop();
+#endif
+#if defined(STATION_WHEEL) && defined(STATION_NAOMI)
+    flycast_haptic_callback(NULL);
 #endif
     card_flush_now(true); /* written before the game goes */
     disc_remember();

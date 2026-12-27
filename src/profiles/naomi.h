@@ -20,6 +20,7 @@
 #define STATION_TEST_MENU 1                                 /* Enable Test Menu in the game menu: D-pad up Test, down Service */
 #define STATION_GAME_BUTTONS 1                              /* Buttons in the game menu: the game's own controls, moved for it */
 #define STATION_KEYBOARD 1                                  /* a USB keyboard in the typing games (src/platform/ps5_keyboard.c) */
+#define STATION_WHEEL 1                                     /* a Logitech G29 in the driving games (src/platform/ps5_wheel_game.c) */
 #define STATION_NON_GAMES 1                                 /* Settings > Library > Hide non-working games and non-games */
 #define STATION_NO_QUICK_RESUME 1                           /* Quick resume off at first: a state is 40 to 80 MB */
 #define STATION_ARCADE_SYSTEMS "Sega Naomi, Naomi 2 and Sammy Atomiswave" /* under the logo as it starts */

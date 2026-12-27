@@ -299,6 +299,68 @@ index bd27b9c..9e1ec1f 100755
  		flip++;
  	}
  }
+diff --git a/core/input/haptic.h b/core/input/haptic.h
+index c4d9a2b..6d94f0a 100644
+--- a/core/input/haptic.h
++++ b/core/input/haptic.h
+@@ -26,36 +26,57 @@ void sdl_setSpring(int, float, float);
+ void sdl_setSine(int, float, float, u32);
+ void sdl_stopHaptic(int);
+ #endif
++#ifdef LIBRETRO
++// NaomiStation: the force feedback of the driving games' drive boards, given to the app (flycast_haptic_callback,
++// shell/libretro/libretro.cpp): effect 0 all stopped, 1 torque (a: -1 to 1, positive to the left), 2 damper (a: strength,
++// b: speed), 3 spring (a: strength, b: speed), 4 vibration (a: strength, b: Hz, ms: how long)
++extern void (*hapticCallback)(int effect, float a, float b, unsigned ms);
++#endif
+ 
+ namespace haptic {
+ 
+ inline static void setTorque(int port, float v) {
+ #ifdef USE_SDL
+ 	sdl_setTorque(port, v);
++#elif defined(LIBRETRO)
++	if (hapticCallback != nullptr && port == 0)
++		hapticCallback(1, v, 0.f, 0);
+ #endif
+ }
+ 
+ inline static void setDamper(int port, float param, float speed) {
+ #ifdef USE_SDL
+ 	sdl_setDamper(port, param, speed);
++#elif defined(LIBRETRO)
++	if (hapticCallback != nullptr && port == 0)
++		hapticCallback(2, param, speed, 0);
+ #endif
+ }
+ 
+ inline static void setSpring(int port, float saturation, float speed) {
+ #ifdef USE_SDL
+ 	sdl_setSpring(port, saturation, speed);
++#elif defined(LIBRETRO)
++	if (hapticCallback != nullptr && port == 0)
++		hapticCallback(3, saturation, speed, 0);
+ #endif
+ }
+ 
+ inline static void setSine(int port, float power, float frequency, u32 duration_ms) {
+ #ifdef USE_SDL
+ 	sdl_setSine(port, power, frequency, duration_ms);
++#elif defined(LIBRETRO)
++	if (hapticCallback != nullptr && port == 0)
++		hapticCallback(4, power, frequency, duration_ms);
+ #endif
+ }
+ 
+ inline static void stopAll(int port) {
+ #ifdef USE_SDL
+ 	sdl_stopHaptic(port);
++#elif defined(LIBRETRO)
++	if (hapticCallback != nullptr && port == 0)
++		hapticCallback(0, 0.f, 0.f, 0);
+ #endif
+ }
+ 
 diff --git a/core/linux/common.cpp b/core/linux/common.cpp
 index 9e20784..a69ff1b 100644
 --- a/core/linux/common.cpp
@@ -607,7 +669,7 @@ index e618087..9891077 100644
  #define PAGE_SIZE 4096
  #endif
 diff --git a/shell/libretro/libretro.cpp b/shell/libretro/libretro.cpp
-index 1117ca1..3a346f5 100644
+index 1117ca1..d77e3b6 100644
 --- a/shell/libretro/libretro.cpp
 +++ b/shell/libretro/libretro.cpp
 @@ -61,6 +61,7 @@
@@ -657,7 +719,7 @@ index 1117ca1..3a346f5 100644
  	video_cb(is_dupe ? 0 : RETRO_HW_FRAME_BUFFER_VALID, framebufferWidth, framebufferHeight, 0);
  
  	if (!config::ThreadedRendering || config::LimitFPS)
-@@ -1354,10 +1371,84 @@ void retro_run()
+@@ -1354,10 +1371,92 @@ void retro_run()
  	first_run = false;
  }
  
@@ -667,6 +729,14 @@ index 1117ca1..3a346f5 100644
 +extern "C" float flycast_load_progress(void)
 +{
 +	return loadProgress.progress;
++}
++
++// NaomiStation: the app's steering wheel takes the drive boards' force feedback (core/input/haptic.h), called from the
++// emulation's thread
++void (*hapticCallback)(int effect, float a, float b, unsigned ms);
++extern "C" void flycast_haptic_callback(void (*callback)(int effect, float a, float b, unsigned ms))
++{
++	hapticCallback = callback;
 +}
 +
 +static uint32_t map_gamepad_button(unsigned device, unsigned id);
@@ -743,7 +813,7 @@ index 1117ca1..3a346f5 100644
  	} catch (const FlycastException& e) {
  		ERROR_LOG(BOOT, "%s", e.what());
  		os_notify(e.what(), 5000);
-@@ -1378,7 +1469,9 @@ void retro_reset()
+@@ -1378,7 +1477,9 @@ void retro_reset()
  	loadGame();
  	if (rotate_game)
  		config::Widescreen.override(false);
@@ -753,7 +823,7 @@ index 1117ca1..3a346f5 100644
  
  	retro_game_geometry geometry;
  	setGameGeometry(geometry);
-@@ -2340,6 +2433,18 @@ bool retro_load_game(const struct retro_game_info *game)
+@@ -2340,6 +2441,18 @@ bool retro_load_game(const struct retro_game_info *game)
  
  		game_data = game->path;
  	}
@@ -772,7 +842,7 @@ index 1117ca1..3a346f5 100644
  
  	{
  		char data_dir[1024];
-@@ -2424,7 +2529,14 @@ bool retro_load_game(const struct retro_game_info *game)
+@@ -2424,7 +2537,14 @@ bool retro_load_game(const struct retro_game_info *game)
  	rotate_game = config::Rotate90;
  	if (rotate_game)
  		config::Widescreen.override(false);
@@ -787,7 +857,7 @@ index 1117ca1..3a346f5 100644
  
  	setRotation();
  
-@@ -2922,6 +3034,13 @@ static void UpdateInputStateNaomi(u32 port)
+@@ -2922,6 +3042,13 @@ static void UpdateInputStateNaomi(u32 port)
  			setDeviceButtonState(port, RETRO_DEVICE_LIGHTGUN, RETRO_DEVICE_ID_LIGHTGUN_DPAD_DOWN);
  			setDeviceButtonState(port, RETRO_DEVICE_LIGHTGUN, RETRO_DEVICE_ID_LIGHTGUN_DPAD_LEFT);
  			setDeviceButtonState(port, RETRO_DEVICE_LIGHTGUN, RETRO_DEVICE_ID_LIGHTGUN_DPAD_RIGHT);

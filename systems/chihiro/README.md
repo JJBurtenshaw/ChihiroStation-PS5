@@ -51,6 +51,8 @@ Gundam Battle Operating Simulator). Settings > Library > Hide non-games, on at f
 - **DualSense controls**: every game's buttons named on the game menu's Buttons page, where each can be moved to
   another button for that game. The gun games are aimed with the motion sensor (Settings > Controls > Gyro aiming) or
   the left stick, and L3 centres the sight. L2 and R2 are analog pedals in the racing games.
+- **A Logitech G29 steering wheel** in the driving games: steering, pedals, paddles and buttons, with force feedback in
+  OutRun 2 and Maximum Tune (see [Racing wheel](#racing-wheel)).
 - **Force feedback** on the DualSense's motors: OutRun 2 and OutRun 2 Special Tours (hits, rough ground, changes of road
   and spins, on the side they come from) and both Maximum Tunes (crashes and scraping a wall). The other games send
   none (Settings > Controls > Vibration).
@@ -130,6 +132,25 @@ in Details with Square. With none, it gets a poster with its name, maker and yea
 
 In the gun games, a shot off the screen (or with L2 or Square held) reloads.
 
+### Racing wheel
+
+A **Logitech G29** (its switch on **PS4** or **PS5**) is found by itself in the driving games (both OutRun 2s, both
+Maximum Tunes and Crazy Taxi High Roller), and is player 1's controller there as well as the DualSense: the steering, the
+pedals and its buttons, the paddles shifting gears as R1 and L1 do. Plug it in and let it finish its calibration spin
+before starting a game. The steering turns 270 degrees lock to lock; Settings > Controls > Wheel rotation changes it, and
+Steering wheel there turns the wheel off. The clutch pedal and a separate gear stick aren't used.
+
+**Force feedback**: the game's own motor board turns the wheel in OutRun 2 and Maximum Tune, as on the cabinet, sent
+straight to the wheel over USB. Crazy Taxi High Roller sends no force, so the wheel only centres itself. As each game
+finds the wheel its RPM lights flash for a second, which shows the wheel is taking the commands. Settings > Controls >
+Wheel force feedback sets the strength (70% at first, 0% turns it off), and Reverse wheel force is for a wheel that pulls
+the wrong way. Turning the red dial during a game changes the strength by 5 % a click: it shows on screen and on the RPM
+lights, and is kept for next time.
+
+**On the wheel**: pressing the red dial (Enter) inserts a coin, and the wheel's D-pad and buttons work the shelf, the
+settings and the game menu (L3 + R3 held opens it; Cross confirms, Circle goes back). Don't run the WheelPad payload at
+the same time: it takes the wheel over and shows it as a DualSense instead.
+
 ## Logs
 
 The logs are `/data/ChihiroStation/logs/ChihiroStation.log` for the app and `/data/ChihiroStation/xbased.log` for the
@@ -167,6 +188,10 @@ SYSTEM=chihiro bash tools/station/build-one.sh   # dist/PPSA98662/ and dist/Chih
 - [xbased](https://github.com/crazyriddler/xbased) by crazyriddler, GPL-3.0-or-later.
 - The Station interface: [SwanStationPS5](https://github.com/darkxex/SwanStationPS5) by AngelXex, reworked by
   JJBurtenshaw as [StubStation-PS5](https://github.com/JJBurtenshaw/StubStation-PS5).
+- The steering wheel: how the PS5 reads a G29 from [WheelSupport](https://github.com/Shadow1363/WheelSupport) by
+  Shadow1363 (GPL-3.0-or-later) and [VIVR](https://github.com/thenayr/vivr) by thenayr (GPL-3.0), whose USB force
+  feedback, after [OmniPad-PS5](https://github.com/diegobarbosaa/OmniPad-PS5), this follows; the wheel's commands from
+  Linux's hid-lg4ff and [new-lg4ff](https://github.com/berarma/new-lg4ff) (GPL-2.0-or-later).
 - Everything else, with its licence: [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) and
   [`systems/chihiro/THIRD-PARTY.txt`](systems/chihiro/THIRD-PARTY.txt).
 
