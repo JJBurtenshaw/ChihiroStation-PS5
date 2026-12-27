@@ -1,5 +1,5 @@
 /*
- * A Logitech G29's motor, over USB (ps5_wheel_usb.c). Called from ps5_wheel.c's thread only.
+ * A Logitech G29's motor, over USB (ps5_wheel_usb.c). Called from ps5_wheel_game.c's thread only.
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 #ifndef STATION_PS5_WHEEL_USB_H

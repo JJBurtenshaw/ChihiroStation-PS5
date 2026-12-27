@@ -52,7 +52,7 @@ Gundam Battle Operating Simulator). Settings > Library > Hide non-games, on at f
   another button for that game. The gun games are aimed with the motion sensor (Settings > Controls > Gyro aiming) or
   the left stick, and L3 centres the sight. L2 and R2 are analog pedals in the racing games.
 - **A Logitech G29 steering wheel** in the driving games: steering, pedals, paddles and buttons, with force feedback in
-  OutRun 2 and Maximum Tune (see [Steering wheel](#steering-wheel)).
+  OutRun 2 and Maximum Tune (see [Racing wheel](#racing-wheel)).
 - **Force feedback** on the DualSense's motors: OutRun 2 and OutRun 2 Special Tours (hits, rough ground, changes of road
   and spins, on the side they come from) and both Maximum Tunes (crashes and scraping a wall). The other games send
   none (Settings > Controls > Vibration).
@@ -132,24 +132,24 @@ in Details with Square. With none, it gets a poster with its name, maker and yea
 
 In the gun games, a shot off the screen (or with L2 or Square held) reloads.
 
-### Steering wheel
+### Racing wheel
 
-A Logitech G29 plays the driving games: both OutRun 2s, both Maximum Tunes and Crazy Taxi High Roller. Set the wheel's
-switch to **PS4**, plug it in, and let it finish turning by itself before you start a game. The controller still works
-beside it.
+A **Logitech G29** (its switch on **PS4** or **PS5**) is found by itself in the driving games (both OutRun 2s, both
+Maximum Tunes and Crazy Taxi High Roller), and is player 1's controller there as well as the DualSense: the steering, the
+pedals and its buttons, the paddles shifting gears as R1 and L1 do. Plug it in and let it finish its calibration spin
+before starting a game. The steering turns 270 degrees lock to lock; Settings > Controls > Wheel rotation changes it, and
+Steering wheel there turns the wheel off. The clutch pedal and a separate gear stick aren't used.
 
-| Wheel | Cabinet |
-|---|---|
-| Wheel, right pedal, middle pedal | Steering, accelerator, brake |
-| Left / right paddle | Shift down / up |
-| L3 | Coin (the wheel has no touchpad) |
-| Options | Start |
-| L3 + R3, held | The game menu |
+**Force feedback**: the game's own motor board turns the wheel in OutRun 2 and Maximum Tune, as on the cabinet, sent
+straight to the wheel over USB. Crazy Taxi High Roller sends no force, so the wheel only centres itself. As each game
+finds the wheel its RPM lights flash for a second, which shows the wheel is taking the commands. Settings > Controls >
+Wheel force feedback sets the strength (70% at first, 0% turns it off), and Reverse wheel force is for a wheel that pulls
+the wrong way. Turning the red dial during a game changes the strength by 5 % a click: it shows on screen and on the RPM
+lights, and is kept for next time.
 
-Settings > Controls > Steering wheel has the wheel's rotation (270 degrees at first), the strength of its force feedback
-and a switch to reverse it, each for all games or for one. OutRun 2 and Maximum Tune drive the wheel's motor; Crazy Taxi
-High Roller sends no force. The clutch pedal and a separate gear stick aren't used. The wheel's lights flash for a
-second when the app reaches its motor. Don't run another wheel payload at the same time.
+**On the wheel**: pressing the red dial (Enter) inserts a coin, and the wheel's D-pad and buttons work the shelf, the
+settings and the game menu (L3 + R3 held opens it; Cross confirms, Circle goes back). Don't run the WheelPad payload at
+the same time: it takes the wheel over and shows it as a DualSense instead.
 
 ## Logs
 

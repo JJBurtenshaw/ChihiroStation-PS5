@@ -45,20 +45,15 @@ static const Row NAOMI_AIM[] = {
     STATION_CROSSHAIR_ROWS,
 };
 
-/* a Logitech G29 in the driving games (src/platform/ps5_wheel_drive.c) */
+/* a Logitech G29 in the driving games (src/platform/ps5_wheel_game.c) */
 static const char *const NAOMI_WHEEL_RANGES[] = {"180°", "270°", "360°", "540°", "900°"};
-static const char *const NAOMI_WHEEL_FORCES[] = {
-    "Off", "5 %", "10 %", "15 %", "20 %", "25 %", "30 %", "35 %", "40 %", "45 %", "50 %", "55 %", "60 %",
-    "65 %", "70 %", "75 %", "80 %", "85 %", "90 %", "95 %", "100 %"};
-static const unsigned char NAOMI_WHEEL_PERCENTS[] = {0,  5,  10, 15, 20, 25, 30, 35, 40, 45, 50,
-                                                     55, 60, 65, 70, 75, 80, 85, 90, 95, 100};
 static const Row NAOMI_WHEEL[] = {
     {"Steering wheel", "Logitech G29", "Driving games (Crazy Taxi, Initial D, 18 Wheeler...): a Logitech G29 plugged into the PS5 steers, its pedals are the gas and the brake, its paddles change gear, and a press of its red dial puts in a coin. The controller works too.",
      K_TOGGLE, APPLY_NOW, SP_NONE, false, BOOL_FIELD(wheel), OFF_ON, 2, 0, NULL},
     {NULL, "Steering range", "How far the wheel turns from full left to full right in the game. An arcade cabinet's turns about 270°: less steers more sharply, more steers more gently.",
      K_CHOICE, APPLY_NOW, SP_NONE, false, INT_FIELD(wheel_range), NAOMI_WHEEL_RANGES, 5, 0, NULL},
-    {NULL, "Force feedback", "How hard the wheel pulls and shakes, in the games whose cabinet did. In a game, the wheel's red dial changes it too. Off leaves the wheel free.",
-     K_CHOICE, APPLY_NOW, SP_NONE, false, INT_FIELD(wheel_strength), NAOMI_WHEEL_FORCES, 21, 0, NAOMI_WHEEL_PERCENTS},
+    {NULL, "Force feedback", "How hard the wheel pulls and shakes, in the games whose cabinet did. In a game, the wheel's red dial changes it too. 0% turns it off.",
+     K_SLIDER, APPLY_NOW, SP_NONE, false, INT_FIELD(wheel_force), NULL, 101, 0, NULL},
     {NULL, "Reverse force feedback", "Turn this on if the wheel pulls away from the middle, or the wrong way in a turn.",
      K_TOGGLE, APPLY_NOW, SP_NONE, false, BOOL_FIELD(wheel_force_invert), OFF_ON, 2, 0, NULL},
 };

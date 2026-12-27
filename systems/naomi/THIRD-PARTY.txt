@@ -21,7 +21,7 @@ RADV, Mesa's Vulkan driver for AMD GPUs (PS5 port by Mihawk-99)
   MIT License
   https://gitlab.freedesktop.org/mesa/mesa
 
-Steering wheel (src/platform/ps5_wheel_drive.c, ps5_wheel_usb.c), adapted from:
+Steering wheel (src/platform/ps5_wheel_game.c, ps5_wheel_usb.c), adapted from:
   WheelSupport by Shadow1363 - GPL-3.0-or-later - https://github.com/Shadow1363/WheelSupport
   VIVR by thenayr - GPL-3.0 - https://github.com/thenayr/vivr (its USB access after OmniPad-PS5,
   https://github.com/diegobarbosaa/OmniPad-PS5)

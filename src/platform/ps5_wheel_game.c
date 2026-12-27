@@ -1,7 +1,7 @@
 /*
- * A Logitech G29 steering wheel (its switch on PS4 or PS5) as player 1's, STATION_WHEEL: read through
- * libScePad's special port by a thread of its own, its motor driven over USB (ps5_wheel_usb.c). The
- * PS5 port of Supermodel's (Supermodel-PS5, Src/OSD/PS5/PS5Wheel.cpp).
+ * A Logitech G29 steering wheel (its switch on PS4 or PS5) as player 1's, STATION_WHEEL: read
+ * through libScePad's special port by a thread of its own, its motor driven over USB
+ * (ps5_wheel_usb.c). The PS5 port of Supermodel's (Supermodel-PS5, Src/OSD/PS5/PS5Wheel.cpp).
  *
  * How the console reports the wheel (the special port, the device class, the parsed data's offsets,
  * the buttons in the DualSense's bit positions) was found by Shadow1363's WheelSupport
@@ -11,9 +11,9 @@
 #include "../SwanStationPS5.h"
 #if defined(STATION_WHEEL)
 #include "platform.h"
-#include "ps5_wheel.h"
 
 #if defined(__PROSPERO__)
+#include "ps5_wheel.h"
 #include "ps5_wheel_usb.h"
 
 #include <math.h>
@@ -40,14 +40,15 @@ int scePadDeviceClassParseData(int handle, const void *data, void *out);
 #define PARSED_GAS 0x0e
 #define PARSED_BRAKE 0x10
 
-/* the red dial, + and -, in scePadReadState's data, as in the wheel's USB report (WheelSupport's): a click is a short
- * pulse */
+/* the red dial, + and -, in scePadReadState's data: the USB report's byte 54 (WheelSupport), not
+ * confirmed yet */
 #define DATA_DIAL 0x77
-#define DIAL_ENTER 0x01
-#define DIAL_CLOCKWISE 0x02
+#define DIAL_ENTER 0x01     /* the dial pressed */
+#define DIAL_CLOCKWISE 0x02 /* a short pulse a click */
 #define DIAL_ANTICLOCKWISE 0x04
+#define DIAL_STALE_US                                                                              \
+    500000 /* not asked for this long (a menu was up): what the dial did since is dropped */
 
-#define MENU_IDLE_US 500000 /* no menu has read the wheel for this long: it is let go of */
 #define FULL_TURN 900.0f /* the wheel's own lock to lock, in degrees */
 #define TICK_US 4000
 #define RESTING_SPRING 20 /* %, with no game's force to follow (VIVR's) */
@@ -82,18 +83,17 @@ static pthread_cond_t changed = PTHREAD_COND_INITIALIZER; /* wanted, or held */
 /* under the lock: */
 static bool thread_made, wanted; /* a game that uses the wheel is running */
 static bool held;                /* the thread has the wheel */
-static uint64_t menu_at;         /* when a menu last read it (ps5_wheel_menu_buttons), 0: let go of */
 static float range = 270.0f;     /* the steering's lock to lock, in degrees */
 static float strength;           /* the force feedback's, 0 (off) to 1 */
 static bool inverted;
+static int dial_steps, dial_presses; /* not yet taken by plat_wheel_dial */
+static uint64_t dial_taken_at;
 static struct
 {
     bool connected;
     int steer, gas, brake;
     uint32_t buttons;
-    bool enter; /* the red dial, pressed */
 } now_state;
-static int dial_steps; /* its clicks not yet taken, + clockwise */
 static struct
 {
     bool on;
@@ -107,19 +107,11 @@ static int clampi(int v, int lo, int hi)
     return v < lo ? lo : v > hi ? hi : v;
 }
 
-/* under the lock: a game or a menu wants the wheel */
-static bool needed(void)
-{
-    if (menu_at && plat_ticks_us() - menu_at >= MENU_IDLE_US)
-        menu_at = 0;
-    return wanted || menu_at;
-}
-
-/* waits until a game or a menu wants the wheel; then up to us, less if a game starts or stops */
+/* waits until a game wants the wheel; then up to us, less if it no longer does */
 static void wait_wanted(uint64_t us)
 {
     pthread_mutex_lock(&lock);
-    while (!needed())
+    while (!wanted)
         pthread_cond_wait(&changed, &lock);
     struct timespec until;
     clock_gettime(CLOCK_REALTIME, &until);
@@ -127,8 +119,7 @@ static void wait_wanted(uint64_t us)
     until.tv_nsec += (long)(us % 1000000u) * 1000;
     if (until.tv_nsec >= 1000000000)
         ++until.tv_sec, until.tv_nsec -= 1000000000;
-    const bool game = wanted;
-    while (us && wanted == game && needed() && pthread_cond_timedwait(&changed, &lock, &until) == 0)
+    while (us && wanted && pthread_cond_timedwait(&changed, &lock, &until) == 0)
         ;
     pthread_mutex_unlock(&lock);
 }
@@ -141,8 +132,8 @@ static struct
     int level;                /* the constant force the wheel has */
     int resting;              /* its own centring spring, in %; -1 not set yet */
     int spring[3], damper[2]; /* the game's, as sent */
-    uint64_t lights_off;      /* when the lights go off, 0 they are */
     int shown;                /* the strength the lights last showed, in %; -1 none yet */
+    uint64_t lights_off;      /* when the lights' test ends, 0 it has */
     unsigned sends, errors, in_a_row;
     uint64_t stats_at;
 } motor;
@@ -157,10 +148,11 @@ static bool sent(int rc, const char *what)
         return true;
     }
     if (++motor.errors <= 5)
-        SwanStationPS5_log("wheel: force feedback: %s error %d", what, rc);
+        SwanStationPS5_log("[ps5-wheel] force feedback: %s error %d", what, rc);
     if (++motor.in_a_row >= 20 && motor.ok)
     {
-        SwanStationPS5_log("wheel: force feedback: 20 errors in a row, off until the next game");
+        SwanStationPS5_log(
+            "[ps5-wheel] force feedback: 20 errors in a row, off until the next game");
         wheel_usb_close();
         motor.ok = false;
     }
@@ -173,13 +165,13 @@ static void motor_start(void)
     motor.ok = wheel_usb_open() == 0;
     if (!motor.ok)
     {
-        SwanStationPS5_log("wheel: force feedback: off (the wheel can't be written to)");
+        SwanStationPS5_log("[ps5-wheel] force feedback: off (the wheel can't be written to)");
         return;
     }
     /* the RPM lights for a second: the wheel takes what is sent */
     const int rc = wheel_usb_lights(5);
-    SwanStationPS5_log("wheel: force feedback: ready; lights test %s (%d)", rc ? "failed" : "sent",
-                       rc);
+    SwanStationPS5_log("[ps5-wheel] force feedback: ready; lights test %s (%d)",
+                       rc ? "failed" : "sent", rc);
     motor.lights_off = plat_ticks_us() + 1000000;
     motor.resting = -1;
     motor.shown = -1;
@@ -197,30 +189,31 @@ static void motor_update(void)
     }
     pthread_mutex_lock(&lock);
     const float k = strength, turn = range;
-    const bool flip = inverted,
-               live = force.on && k > 0.0f && force.at && now - force.at < FORCE_STALE_US;
+    const bool flip = inverted, driven = force.on && force.at && now - force.at < FORCE_STALE_US,
+               live = driven && k > 0.0f;
     const int spring = force.spring, center = force.center, damper = force.damper,
               push = force.push, shake = force.shake,
               period = force.shake_period > 0 ? force.shake_period : 60,
               most_spring = spring_most, most_damper = damper_most;
     pthread_mutex_unlock(&lock);
 
-    /* a new strength (the dial, the settings) on the RPM lights for 2 s, one a 20 % */
+    /* a new strength (the dial, the settings): on the RPM lights for 2 s, one a 20 % */
     const int percent = (int)lroundf(k * 100.0f);
-    if (percent != motor.shown)
+    if (motor.ok && percent != motor.shown)
     {
-        if (motor.shown >= 0 && motor.ok && sent(wheel_usb_lights((unsigned)(percent + 19) / 20), "lights"))
+        if (motor.shown >= 0)
+        {
+            sent(wheel_usb_lights((unsigned)(percent + 19) / 20), "lights");
             motor.lights_off = now + 2000000;
+        }
         motor.shown = percent;
     }
-
-    const int resting = live || k <= 0.0f ? 0 : RESTING_SPRING;
+    /* a game that drives no motor, or a menu over it: the wheel's own light spring */
+    const int resting = driven ? 0 : RESTING_SPRING;
     if (motor.ok && resting != motor.resting &&
         sent(wheel_usb_autocentre((unsigned)resting), "resting spring"))
     {
-        SwanStationPS5_log("wheel: force feedback: %s", live      ? "the game's"
-                                                        : resting ? "at rest"
-                                                                  : "off");
+        SwanStationPS5_log("[ps5-wheel] force feedback: %s", driven ? "the game's" : "at rest");
         motor.resting = resting;
     }
     /* the game's centre is across its cabinet's lock to lock, the wheel's across its own 900
@@ -251,7 +244,7 @@ static void motor_update(void)
     if (now - motor.stats_at >= 10000000)
     {
         if (motor.stats_at && motor.sends)
-            SwanStationPS5_log("wheel: force feedback: %u commands in 10 s, %u errors in all",
+            SwanStationPS5_log("[ps5-wheel] force feedback: %u commands in 10 s, %u errors in all",
                                motor.sends, motor.errors);
         motor.stats_at = now;
         motor.sends = 0;
@@ -269,15 +262,16 @@ static void motor_stop(void)
         wheel_usb_autocentre(RESTING_SPRING);
         wheel_usb_lights(0);
         wheel_usb_close();
-        SwanStationPS5_log("wheel: force feedback: let go of (%u errors)", motor.errors);
+        SwanStationPS5_log("[ps5-wheel] force feedback: let go of (%u errors)", motor.errors);
     }
     memset(&motor, 0, sizeof(motor));
 }
 
 /* ---------------------------------------------------------------- the wheel */
 
-/* its handle on a signed-in user's special port, -1 without one */
-static int wheel_open(bool log, bool *ours)
+/* its handle on a signed-in user's special port, -1 without one; *ours: opened here (closed here
+ * too) */
+static int wheel_open(bool *ours, bool log)
 {
     int ids[4] = {-1, -1, -1, -1};
     if (sceUserServiceGetLoginUserIdList(ids) != 0)
@@ -296,7 +290,8 @@ static int wheel_open(bool log, bool *ours)
         if (h < 0)
         {
             if (log)
-                SwanStationPS5_log("wheel: user %d: no special port (0x%08x)", i + 1, (unsigned)h);
+                SwanStationPS5_log("[ps5-wheel] user %d: no special port (0x%08x)", i + 1,
+                                   (unsigned)h);
             continue;
         }
         _Alignas(16) uint8_t info[0x100] = {0};
@@ -305,13 +300,13 @@ static int wheel_open(bool log, bool *ours)
         memcpy(&class, info + 0x10, sizeof(class));
         if (err == 0 && class == CLASS_WHEEL)
         {
-            SwanStationPS5_log("wheel: user %d: a steering wheel (handle %d)", i + 1, h);
+            SwanStationPS5_log("[ps5-wheel] user %d: a steering wheel (handle %d)", i + 1, h);
             return h;
         }
         if (log)
             SwanStationPS5_log(
-                "wheel: user %d: device class %d on the special port (0x%08x), not a wheel", i + 1,
-                class, (unsigned)err);
+                "[ps5-wheel] user %d: device class %d on the special port (0x%08x), not a wheel",
+                i + 1, class, (unsigned)err);
         if (*ours)
             scePadClose(h);
     }
@@ -328,7 +323,7 @@ static int pedal(const uint8_t *at, bool *live)
     return *live ? raw : 0;
 }
 
-/* reads the wheel while a game or a menu wants it and it answers, and drives its motor for a game */
+/* reads the wheel and drives its motor while a game wants it and it answers */
 static void wheel_run(int h)
 {
     bool gas_live = false, brake_live = false, was = false;
@@ -340,7 +335,7 @@ static void wheel_run(int h)
         const int err = scePadReadState(h, data);
         if (err != 0)
         {
-            SwanStationPS5_log("wheel: reading it failed (0x%08x): looked for again",
+            SwanStationPS5_log("[ps5-wheel] reading it failed (0x%08x): looked for again",
                                (unsigned)err);
             return;
         }
@@ -348,14 +343,13 @@ static void wheel_run(int h)
                                scePadDeviceClassParseData(h, data, parsed) == 0 &&
                                parsed[PARSED_VALID];
         if (connected != was)
-            SwanStationPS5_log("wheel: %s", connected ? "connected" : "disconnected");
+            SwanStationPS5_log("[ps5-wheel] %s", connected ? "connected" : "disconnected");
         if (was && !connected)
             motor_stop(); /* unplugged: its USB node is gone */
         was = connected;
         uint32_t raw = 0, buttons = 0;
         float angle = 0.0f;
-        int gas = 0, brake = 0, steps = 0;
-        uint8_t dial = 0;
+        int gas = 0, brake = 0;
         if (connected)
         {
             memcpy(&raw, data, sizeof(raw));
@@ -367,34 +361,36 @@ static void wheel_run(int h)
             for (size_t i = 0; i < sizeof(BUTTONS) / sizeof(BUTTONS[0]); ++i)
                 if (raw & BUTTONS[i].bit)
                     buttons |= BIT(BUTTONS[i].button);
-            dial = data[DATA_DIAL];
-            const uint8_t clicked = dial & ~dial_was;
-            steps = ((clicked & DIAL_CLOCKWISE) != 0) - ((clicked & DIAL_ANTICLOCKWISE) != 0);
-            if (dial != dial_was && dial_logs < 20) /* (to see its bits on the console) */
-            {
-                SwanStationPS5_log("wheel: dial byte %02x", dial);
-                ++dial_logs;
-            }
         }
         else
             gas_live = brake_live = false;
-        dial_was = dial;
         pthread_mutex_lock(&lock);
-        const bool game = wanted, go_on = needed(), motor_wanted = strength > 0.0f;
+        const bool go_on = wanted;
+        if (connected)
+        {
+            const uint8_t dial = data[DATA_DIAL], down = dial & (uint8_t)~dial_was;
+            dial_steps += !!(down & DIAL_CLOCKWISE) - !!(down & DIAL_ANTICLOCKWISE);
+            dial_presses += (dial_was & DIAL_ENTER) && !(dial & DIAL_ENTER); /* let go */
+            if (dial != dial_was && dial_logs < 20) /* (to confirm its bits on the console) */
+            {
+                SwanStationPS5_log("[ps5-wheel] dial byte %02x", dial);
+                ++dial_logs;
+            }
+            dial_was = dial;
+        }
+        else
+            dial_was = 0;
         now_state.connected = connected;
         now_state.steer = clampi((int)lroundf(angle / (range * 0.5f) * 32767.0f), -32768, 32767);
         now_state.gas = gas;
         now_state.brake = brake;
         now_state.buttons = buttons;
-        now_state.enter = dial & DIAL_ENTER;
-        if (game)
-            dial_steps += steps;
         pthread_mutex_unlock(&lock);
         if (!go_on)
             return;
-        if (connected && game)
+        if (connected)
         {
-            if (!motor.tried && motor_wanted)
+            if (!motor.tried)
                 motor_start();
             if (motor.ok)
                 motor_update();
@@ -406,15 +402,17 @@ static void wheel_run(int h)
 static void *wheel_thread(void *arg)
 {
     (void)arg;
-    bool logged = false, ours = false;
+    bool logged = false;
     for (;;)
     {
         wait_wanted(0);
-        const int h = wheel_open(!logged, &ours);
+        wait_wanted(100000); /* the menus' reader (ps5_wheel.c) lets go of it first */
+        bool ours = false;
+        const int h = wheel_open(&ours, !logged);
         logged = true;
         if (h < 0)
         {
-            wait_wanted(5000000); /* looked for every 5 s while a game or a menu wants it */
+            wait_wanted(5000000); /* looked for every 5 s while such a game runs */
             continue;
         }
         pthread_mutex_lock(&lock);
@@ -428,31 +426,19 @@ static void *wheel_thread(void *arg)
         memset(&now_state, 0, sizeof(now_state));
         held = false;
         pthread_cond_broadcast(&changed);
-        const bool again = needed();
+        const bool again = wanted;
         pthread_mutex_unlock(&lock);
         if (again)
-            wait_wanted(2000000);
+            wait_wanted(500000);
     }
     return NULL;
 }
 
 /* ---------------------------------------------------------------- the app's side */
 
-/* under the lock: its own thread: a libScePad call that hangs, as one can on the special port, holds up only the wheel */
-static void make_thread(void)
-{
-    if (thread_made)
-        return;
-    pthread_t t;
-    thread_made = pthread_create(&t, NULL, wheel_thread, NULL) == 0;
-    if (thread_made)
-        pthread_detach(t);
-    else
-        SwanStationPS5_log("wheel: no thread for it");
-}
-
 void plat_wheel_start(int degrees, int force_percent, bool invert)
 {
+    ps5_wheel_release();
     pthread_mutex_lock(&lock);
     range = degrees >= 40 && degrees <= 900 ? (float)degrees : 270.0f;
     strength = clampi(force_percent, 0, 100) / 100.0f;
@@ -460,18 +446,21 @@ void plat_wheel_start(int degrees, int force_percent, bool invert)
     if (!wanted)
     {
         memset(&force, 0, sizeof(force));
-        dial_steps = 0;
+        dial_steps = dial_presses = 0;
     }
     wanted = true;
-    make_thread();
+    if (!thread_made)
+    {
+        /* its own thread: a libScePad call that hangs, as one can on the special port, holds up
+         * only the wheel */
+        pthread_t t;
+        thread_made = pthread_create(&t, NULL, wheel_thread, NULL) == 0;
+        if (thread_made)
+            pthread_detach(t);
+        else
+            SwanStationPS5_log("[ps5-wheel] no thread for it");
+    }
     pthread_cond_broadcast(&changed);
-    pthread_mutex_unlock(&lock);
-}
-
-void plat_wheel_strength(int force_percent)
-{
-    pthread_mutex_lock(&lock);
-    strength = clampi(force_percent, 0, 100) / 100.0f;
     pthread_mutex_unlock(&lock);
 }
 
@@ -483,15 +472,11 @@ void plat_wheel_stop(void)
     if (until.tv_nsec >= 1000000000)
         ++until.tv_sec, until.tv_nsec -= 1000000000;
     pthread_mutex_lock(&lock);
-    if (wanted) /* (else at most a menu has it, with its motor untouched) */
-    {
-        wanted = false;
-        menu_at = 0;
-        pthread_cond_broadcast(&changed);
-        /* the motor let go of before the app goes on (it may start again now), half a second at most */
-        while (held && pthread_cond_timedwait(&changed, &lock, &until) == 0)
-            ;
-    }
+    wanted = false;
+    pthread_cond_broadcast(&changed);
+    /* the motor let go of before the app goes on (it may start again now), half a second at most */
+    while (held && pthread_cond_timedwait(&changed, &lock, &until) == 0)
+        ;
     pthread_mutex_unlock(&lock);
 }
 
@@ -506,47 +491,32 @@ bool plat_wheel_read(int *steer, int *gas, int *brake)
     return there;
 }
 
+bool plat_wheel_active(void)
+{
+    pthread_mutex_lock(&lock);
+    const bool active = wanted;
+    pthread_mutex_unlock(&lock);
+    return active;
+}
+
+void plat_wheel_dial(int *steps, int *presses)
+{
+    pthread_mutex_lock(&lock);
+    const uint64_t now = plat_ticks_us();
+    const bool fresh = wanted && now - dial_taken_at < DIAL_STALE_US;
+    *steps = fresh ? dial_steps : 0;
+    *presses = fresh ? dial_presses : 0;
+    dial_steps = dial_presses = 0;
+    dial_taken_at = now;
+    pthread_mutex_unlock(&lock);
+}
+
 uint32_t plat_wheel_buttons(void)
 {
     pthread_mutex_lock(&lock);
     const uint32_t b = wanted && now_state.connected ? now_state.buttons : 0;
     pthread_mutex_unlock(&lock);
     return b;
-}
-
-bool plat_wheel_dial(int *steps)
-{
-    pthread_mutex_lock(&lock);
-    if (steps)
-    {
-        *steps = dial_steps;
-        dial_steps = 0;
-    }
-    const bool enter = wanted && now_state.connected && now_state.enter;
-    pthread_mutex_unlock(&lock);
-    return enter;
-}
-
-/* The menus' (ps5_wheel.h), from this same reader: in an app with wheel games it goes from the shelf to a game and back
- * without two readers taking the wheel from each other */
-uint32_t ps5_wheel_menu_buttons(void)
-{
-    pthread_mutex_lock(&lock);
-    const bool asleep = !needed();
-    menu_at = plat_ticks_us();
-    make_thread();
-    if (asleep)
-        pthread_cond_broadcast(&changed);
-    const uint32_t b = now_state.connected ? now_state.buttons : 0;
-    pthread_mutex_unlock(&lock);
-    return b;
-}
-
-void ps5_wheel_release(void)
-{
-    pthread_mutex_lock(&lock);
-    menu_at = 0;
-    pthread_mutex_unlock(&lock);
 }
 
 void plat_wheel_force(bool on, int spring, int center, int damper, int push, int shake,
@@ -576,23 +546,6 @@ void plat_wheel_start(int degrees, int force_percent, bool invert)
 {
     (void)degrees, (void)force_percent, (void)invert;
 }
-void plat_wheel_strength(int force_percent)
-{
-    (void)force_percent;
-}
-bool plat_wheel_dial(int *steps)
-{
-    if (steps)
-        *steps = 0;
-    return false;
-}
-uint32_t ps5_wheel_menu_buttons(void)
-{
-    return 0;
-}
-void ps5_wheel_release(void)
-{
-}
 void plat_wheel_stop(void)
 {
 }
@@ -600,6 +553,14 @@ bool plat_wheel_read(int *steer, int *gas, int *brake)
 {
     *steer = *gas = *brake = 0;
     return false;
+}
+bool plat_wheel_active(void)
+{
+    return false;
+}
+void plat_wheel_dial(int *steps, int *presses)
+{
+    *steps = *presses = 0;
 }
 uint32_t plat_wheel_buttons(void)
 {

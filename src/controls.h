@@ -50,6 +50,11 @@ int controls_special_for(const Game *g, const Settings *s);
 /* Before the game loads, and when it stops (the triggers go back to normal). */
 void controls_start(const Game *g, const Settings *s);
 void controls_stop(void);
+#if defined(STATION_WHEEL)
+/* A steering wheel for this game (a driving game, with the wheel on in the settings), or none: with its settings, at
+ * its start or while it runs */
+void controls_wheel(const Game *g, const Settings *s);
+#endif
 /* Each frame, on the buttons the game will see. */
 void controls_apply(PadState pads[SwanStationPS5_MAX_PADS], const Settings *s, float dt);
 bool controls_gun_active(void);

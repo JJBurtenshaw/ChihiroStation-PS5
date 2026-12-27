@@ -1,5 +1,5 @@
 /*
- * The steering wheel (src/platform/ps5_wheel_drive.c) against a made-up libScePad and USB wheel: what the console reports of
+ * The steering wheel (src/platform/ps5_wheel_game.c) against a made-up libScePad and USB wheel: what the console reports of
  * a G29 comes out as steering, pedals and buttons, and what a game's drive board asks for reaches the motor, which is
  * left still in the menus and once the game ends. Also the paddles' buttons (src/core/naomi_games.c).
  * SPDX-License-Identifier: GPL-3.0-or-later
@@ -230,23 +230,28 @@ int main(void)
     CHECK(peek(&fake.force) == 0 && peek(&fake.spring_most) == 153);
 
     /* the red dial: two clicks clockwise, one back, and pressed */
-    int steps;
-    plat_wheel_dial(&steps);
-    static const uint8_t DIAL[] = {0x02, 0, 0x02, 0, 0x04, 0, 0x01};
+    int steps, presses, turned = 0, pressed = 0;
+    plat_wheel_dial(&steps, &presses);
+    static const uint8_t DIAL[] = {0x02, 0, 0x02, 0, 0x04, 0, 0x01, 0};
     for (size_t i = 0; i < sizeof(DIAL); ++i)
     {
         LOCKED(fake.dial = DIAL[i]);
         wait_ms(20);
+        plat_wheel_dial(&steps, &presses);
+        turned += steps, pressed += presses;
+        CHECK(!pressed || i == sizeof(DIAL) - 1); /* as it is let go */
     }
-    CHECK(plat_wheel_dial(NULL));
-    CHECK(plat_wheel_dial(&steps) && steps == 1);
+    CHECK(turned == 1 && pressed == 1);
+    LOCKED(fake.dial = 0x02); /* under a menu, where nothing asks: dropped */
+    wait_ms(600);
     LOCKED(fake.dial = 0);
     wait_ms(20);
-    CHECK(!plat_wheel_dial(&steps) && steps == 0);
-    plat_wheel_strength(45); /* on the lights, one a 20 % */
+    plat_wheel_dial(&steps, &presses);
+    CHECK(steps == 0 && presses == 0);
+    plat_wheel_start(270, 45, false); /* on the lights, one a 20 % */
     play(50);
     CHECK(peek(&fake.lights) == 3 && peek(&fake.spring_most) == 68);
-    plat_wheel_strength(100);
+    plat_wheel_start(270, 100, false);
 
     /* unplugged and plugged in again */
     LOCKED(fake.connected = false);
@@ -263,15 +268,18 @@ int main(void)
     plat_wheel_stop();
     CHECK(peek(&fake.force) == 0 && !peek(&fake.usb_open) && !READ() && peek(&fake.open_handles) == 0);
 
-    /* from the shelf into a game and back to it, the menus reading all along */
-    for (int i = 0; i < 100 && !peek(&fake.open_handles); ++i)
-        ps5_wheel_menu_buttons(), wait_ms(10);
+    /* from the shelf into a game: the menus' reader (ps5_wheel.c) hands the wheel over */
+    LOCKED(fake.buttons = 0x4000);
+    for (int i = 0; i < 100 && !ps5_wheel_menu_buttons(); ++i)
+        wait_ms(10);
+    CHECK(ps5_wheel_menu_buttons() == BIT(BTN_CROSS) && !plat_wheel_active());
     plat_wheel_start(270, 100, false);
-    for (int i = 0; i < 30; ++i)
-        ps5_wheel_menu_buttons(), wait_ms(10);
-    CHECK(READ() && peek(&fake.usb_open) && peek(&fake.open_handles) == 1);
+    for (int i = 0; i < 150 && !READ(); ++i)
+        wait_ms(10);
+    wait_ms(700);
+    CHECK(plat_wheel_active() && READ() && peek(&fake.usb_open) && peek(&fake.open_handles) == 1);
     plat_wheel_stop();
-    CHECK(!peek(&fake.usb_open) && !READ());
+    CHECK(!peek(&fake.usb_open) && !READ() && peek(&fake.open_handles) == 0);
 
     /* Flycast takes its dead zone off again: the wheel's angle as it was, to a step */
     for (int w = -32767, dead = (int)(15 * 0.01f * 0x8000); w <= 32767; w += 7)

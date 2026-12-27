@@ -494,9 +494,11 @@ test-radv-sync:
 test-wheel:
 	@mkdir -p build/tests
 	@$(HOST_CC) $(HOST_TEST_CFLAGS) -D_DEFAULT_SOURCE -DSTATION_SYSTEM_NAOMI -Isrc -D__PROSPERO__ \
-		-c src/platform/ps5_wheel_drive.c -o build/tests/ps5_wheel_drive.o
+		-c src/platform/ps5_wheel_game.c -o build/tests/ps5_wheel_game.o
+	@$(HOST_CC) $(HOST_TEST_CFLAGS) -D_DEFAULT_SOURCE -DSTATION_SYSTEM_NAOMI -Isrc -D__PROSPERO__ \
+		-c src/platform/ps5_wheel.c -o build/tests/ps5_wheel_menu.o
 	@$(HOST_CC) $(HOST_TEST_CFLAGS) -D_DEFAULT_SOURCE -DSTATION_SYSTEM_NAOMI -Isrc tests/test_wheel.c \
-		src/core/naomi_games.c src/core/naomi_wheel.c src/util.c build/tests/ps5_wheel_drive.o -lm -pthread -o build/tests/test_wheel
+		src/core/naomi_games.c src/core/naomi_wheel.c src/util.c build/tests/ps5_wheel_game.o build/tests/ps5_wheel_menu.o -lm -pthread -o build/tests/test_wheel
 	@build/tests/test_wheel
 
 .PHONY: test-state-save

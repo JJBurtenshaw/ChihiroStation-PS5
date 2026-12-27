@@ -1,6 +1,6 @@
 /*
  * NaomiStation: a cabinet's drive board (as Flycast emulates it, tools/flycast-ps5.patch) and the steering wheel
- * (src/platform/ps5_wheel_drive.c).
+ * (src/platform/ps5_wheel_game.c).
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 #include "../SwanStationPS5.h"

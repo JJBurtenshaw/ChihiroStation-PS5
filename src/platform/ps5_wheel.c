@@ -7,15 +7,12 @@
  * by Shadow1363's WheelSupport (https://github.com/Shadow1363/WheelSupport)
  * and thenayr's VIVR (https://github.com/thenayr/vivr), both GPL-3.0, as
  * Supermodel-PS5's PS5Wheel.cpp reads it for its games. Here only the D-pad
- * and buttons, for the shelf, the settings and the in-game menu. An app with
- * wheel games (STATION_WHEEL) has these from its games' reader instead
- * (ps5_wheel_drive.c).
+ * and buttons, for the shelf, the settings and the in-game menu.
  */
 #include "ps5_wheel.h"
-#include "../SwanStationPS5.h"
 
-#if defined(STATION_WHEEL)
-#elif defined(__PROSPERO__)
+#if defined(__PROSPERO__)
+#include "../SwanStationPS5.h"
 
 #include <pthread.h>
 #include <string.h>

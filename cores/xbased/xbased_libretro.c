@@ -914,7 +914,7 @@ static int16_t stick(unsigned port, unsigned index, unsigned id, bool flip)
 
 bool controls_gun_active(void); /* the app's (src/controls.c): Gyro aiming on for this game */
 
-/* the app's steering wheel (src/platform/ps5_wheel.c) */
+/* the app's steering wheel (src/platform/ps5_wheel_game.c) */
 bool plat_wheel_read(int *steer, int *gas, int *brake);
 void plat_wheel_force(bool on, int spring, int center, int damper, int push, int shake, int shake_period);
 
