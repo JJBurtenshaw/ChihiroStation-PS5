@@ -36,7 +36,7 @@ bool naomi_maraca_update(Maraca *m, const PadState *p, const Settings *s, bool r
 /* L3 held for a second (without R3, the menu's): how the controller is held now is the middle, and straight ahead.
  * True as it is set. */
 bool naomi_maraca_centre(Maraca *m, bool held, float dt);
-/* A player's two maracas as the pad Flycast reads: positions on the sticks, shakes on Cross (right) and Circle (left).
+/* A player's two maracas as the pad Flycast reads: positions on the sticks, shakes on Cross (left) and Circle (right).
  * deadzone: Flycast's for the sticks, %, which it takes off again. */
 void naomi_maracas_pad(PadState *out, const PadState *left, const PadState *right, const Maraca *l, const Maraca *r,
                        bool reverse, int deadzone);

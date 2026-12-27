@@ -206,8 +206,8 @@ Each controller needs its own signed-in PS5 user (guests will do), and *Use Seco
 off. The first controller is player 1's left hand and the second the right, then player 2's: Settings > Controls >
 Player order changes that. Settings > Controls > Maracas has the high, low and side
 angles, Reach the other side (off, a hand always plays its own), the shake sensitivity, a reverse, the sound, and Show maraca heights, which puts each controller's angle on the screen
-while you set them. With one controller, or with it off, the sticks place the maracas (left and right) and Circle and
-Cross shake them. It hasn't been tried on a console yet.
+while you set them. With one controller, or with it off, the sticks place the maracas (left and right) and Cross
+shakes the left one, Circle the right. It hasn't been tried on a console yet.
 
 **Players.** Each controller is a player, two on most cabinets and up to four on those made for four (Guilty Gear Isuka,
 Power Stone 2, Ring Out 4x4, Dirty Pigskin Football). Each player's touchpad puts in their own coin. Settings >

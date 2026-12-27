@@ -150,7 +150,11 @@ int main(void)
     pads[1].buttons = BIT(BTN_SELECT) | BIT(BTN_CIRCLE);
     const Maraca l = {.height = MARACA_HIGH, .since = 0.0f}, r = {.height = MARACA_LOW, .since = 1.0f};
     naomi_maracas_pad(&out, &pads[0], &pads[1], &l, &r, false, NAOMI_DEADZONE);
-    CHECK(out.connected && out.buttons == (BIT(BTN_START) | BIT(BTN_SELECT) | BIT(BTN_CIRCLE)));
+    CHECK(out.connected && out.buttons == (BIT(BTN_START) | BIT(BTN_SELECT) | BIT(BTN_CROSS)));
+    const Maraca still = {.since = 1.0f}, shaken = {.since = 0.0f};
+    naomi_maracas_pad(&out, &pads[0], &pads[1], &still, &shaken, false, NAOMI_DEADZONE);
+    CHECK(out.buttons == (BIT(BTN_START) | BIT(BTN_SELECT) | BIT(BTN_CIRCLE)));
+    naomi_maracas_pad(&out, &pads[0], &pads[1], &l, &r, false, NAOMI_DEADZONE);
     int left[2], right[2];
     cabinet(out.lx, out.ly, left, 0);
     cabinet(out.rx, out.ry, right, 1);

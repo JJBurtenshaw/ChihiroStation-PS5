@@ -147,10 +147,11 @@ void naomi_maracas_pad(PadState *out, const PadState *left, const PadState *righ
     memset(&pad, 0, sizeof(pad));
     pad.connected = true;
     pad.buttons = (left->buttons | right->buttons) & kept;
+    /* the cabinet names its maracas from its own side: its R, button 1 and the first two axes, is the player's left */
     if (l->since < SHAKE_HOLD)
-        pad.buttons |= BIT(BTN_CIRCLE);
-    if (r->since < SHAKE_HOLD)
         pad.buttons |= BIT(BTN_CROSS);
+    if (r->since < SHAKE_HOLD)
+        pad.buttons |= BIT(BTN_CIRCLE);
     /* a stick pushed up is a maraca held high; short of the ends, which the cabinet's sensors never gave */
     const float up = reverse ? 0.8f : -0.8f;
     /* across is further than its own side: Flycast leans each maraca towards its own (jvs_837_13844_samba) */
