@@ -402,6 +402,19 @@ static struct
     } aim[2];          /* each gun's, player 1's and player 2's */
 } C;
 
+#if defined(STATION_WHEEL)
+void controls_wheel(const Game *g, const Settings *s)
+{
+    static const int DEGREES[] = {180, 270, 360, 540, 900};
+    const ChihiroGame *game = g ? chihiro_game(g->path) : NULL;
+    if (s->wheel && game && strstr(game->controls, "Steering wheel"))
+        plat_wheel_start(DEGREES[s->wheel_range >= 0 && s->wheel_range < 5 ? s->wheel_range : 1], s->wheel_force,
+                         s->wheel_force_invert);
+    else
+        plat_wheel_stop();
+}
+#endif
+
 void controls_start(const Game *g, const Settings *s)
 {
     memset(&C, 0, sizeof(C));
@@ -420,12 +433,7 @@ void controls_start(const Game *g, const Settings *s)
         C.pedal = game && strstr(game->controls, "pedals");
         C.racing = C.pedal;
 #if defined(STATION_WHEEL)
-        static const int DEGREES[] = {180, 270, 360, 540, 900};
-        if (s->wheel && game && strstr(game->controls, "Steering wheel"))
-            plat_wheel_start(DEGREES[s->wheel_range >= 0 && s->wheel_range < 5 ? s->wheel_range : 1], s->wheel_force * 25,
-                             s->wheel_force_invert);
-        else
-            plat_wheel_stop();
+        controls_wheel(g, s);
 #endif
     }
 #endif

@@ -46,7 +46,7 @@ void plat_keyboard_close(void);
 bool plat_keyboard_wanted(void); /* open: its keys aren't the controller's (PC) */
 #endif
 #if defined(STATION_WHEEL)
-/* A steering wheel (a Logitech G29, its switch on PS4) as player 1's, for the driving games (src/platform/ps5_wheel_game.c;
+/* A steering wheel (a Logitech G29) as player 1's, for the driving games (src/platform/ps5_wheel_game.c;
  * nothing on a PC). Started as such a game starts, or again with other settings while it runs: the steering's lock to
  * lock in degrees, the force feedback's strength (0 off, 100 full), its push turned round. Stopped as the game ends,
  * before the app closes or starts again (it waits, half a second at most, until the motor is let go of). */
@@ -56,6 +56,10 @@ void plat_wheel_stop(void);
  * player 1's pad (plat_poll). */
 bool plat_wheel_read(int *steer, int *gas, int *brake);
 uint32_t plat_wheel_buttons(void);
+bool plat_wheel_active(void); /* started: the menus' reader (ps5_wheel.h) leaves the wheel to this one */
+/* The red dial since the last call: clicks (+ clockwise), and presses let go. Asked each frame in play; what it did
+ * while not asked (a menu was up) is dropped. */
+void plat_wheel_dial(int *steps, int *presses);
 /* The game's force, sent each frame: whether it runs the wheel's motor, a spring (0..32767) to a centre (-32768 left to
  * 32767), a damper (0..32767), a push (-32768 left to 32767 right), a shake (0..32767) and its period in ms. With none
  * sent for a quarter of a second (a menu over the game) the wheel rests. */

@@ -3610,7 +3610,7 @@ static void game_help_draw(void)
 #if defined(STATION_WHEEL)
     int steer, gas, brake;
     if (plat_wheel_read(&steer, &gas, &brake))
-        lines[n][0] = "{L3}", lines[n++][1] = tr("Insert coin (steering wheel)");
+        lines[n][0] = tr("Wheel's red dial"), lines[n++][1] = tr("Press: coin, turn: force");
 #endif
 #if defined(STATION_TEST_MENU)
     /* Enable Test Menu on for the game (the game menu): the D-pad's up is Test, its down Service */
@@ -4336,8 +4336,42 @@ static void store_ra_progress(GameStats *st)
     st->ach_unlocked = ra_hardcore() ? hard : soft;
 }
 
+#if defined(STATION_WHEEL)
+/* The strength of the wheel's force feedback, changed with its red dial: used at once, saved 2 s after the last click
+ * (or now, as the game's menu opens or it ends) */
+static uint64_t wheel_force_at; /* when it was last changed, 0 saved */
+
+static void wheel_force_save(bool now)
+{
+    if (!wheel_force_at || (!now && plat_ticks_us() - wheel_force_at < 2000000))
+        return;
+    wheel_force_at = 0;
+    app_save_settings();
+}
+
+static void wheel_force_step(int steps)
+{
+    int v = app.settings.wheel_force + 5 * steps;
+    v = v < 0 ? 0 : v > 100 ? 100 : v;
+    app.settings.wheel_force = v;
+    if (!app.game_has_own) /* else the game's own settings keep it */
+        app.global.wheel_force = v;
+    controls_wheel(app.game, &app.settings);
+    char text[64];
+    if (v)
+        snprintf(text, sizeof(text), "%s: %d %%", tr("Wheel force feedback"), v);
+    else
+        snprintf(text, sizeof(text), "%s", tr("Wheel force feedback: off"));
+    app_toast(text);
+    wheel_force_at = plat_ticks_us();
+}
+#endif
+
 void app_stop_game(void)
 {
+#if defined(STATION_WHEEL)
+    wheel_force_save(true);
+#endif
     host_set_region_override(NULL);
     play_save_resume(false);
     state_save_flush();
@@ -4694,23 +4728,21 @@ static void game_screen(PadState *pads)
                                              : touch_of[0] && !chord_of[0] && (first_pad & BIT(BTN_R3));
 #if defined(STATION_WHEEL)
     {
-        /* a steering wheel has no touchpad: its own L3, pressed and let go without R3, is a coin (never a controller's
-         * stick), and its L3 + R3 open the menu whatever the combination */
-        static bool coin_ready;
-        const uint32_t wheel = plat_wheel_buttons(), both = BIT(BTN_L3) | BIT(BTN_R3);
-        static uint32_t wheel_before;
-        if ((wheel & both) == both)
+        /* a steering wheel's red dial: a press, let go, is a coin; each click is 5 % of its force's strength. Its L3 +
+         * R3 open the menu whatever the combination. */
+        const uint32_t both = BIT(BTN_L3) | BIT(BTN_R3);
+        if ((plat_wheel_buttons() & both) == both)
             menu_held = true;
-        if ((wheel & BIT(BTN_L3)) && !(wheel_before & BIT(BTN_L3)))
-            coin_ready = true;
-        if (wheel & BIT(BTN_R3))
-            coin_ready = false;
-        if (!(wheel & BIT(BTN_L3)) && coin_ready)
+        int steps, presses;
+        plat_wheel_dial(&steps, &presses);
+        if (presses)
         {
-            coin_ready = false;
             select_frames[0] = 6;
+            SwanStationPS5_log("[ps5-wheel] Enter: coin");
         }
-        wheel_before = wheel;
+        if (steps)
+            wheel_force_step(steps);
+        wheel_force_save(false);
     }
 #endif
     if (!menu_held)
@@ -4725,6 +4757,9 @@ static void game_screen(PadState *pads)
     }
     if (open_menu)
     {
+#if defined(STATION_WHEEL)
+        wheel_force_save(true);
+#endif
         menu_open();
         app_draw_game(255);
         return;
@@ -6148,7 +6183,12 @@ resume:;
         plat_poll(pads, &quit);
         /* a G29 racing wheel's D-pad and buttons work the shelf, the settings and the menus as player 1's pad's
          * (platform/ps5_wheel.c); in a game the wheel is the emulator's, if it has wheel games */
-        if (app.screen != SCREEN_GAME)
+        bool menus_wheel = app.screen != SCREEN_GAME;
+#if defined(STATION_WHEEL)
+        if (plat_wheel_active())
+            menus_wheel = false; /* a wheel game is under the menu: its own reader has the wheel (plat_poll) */
+#endif
+        if (menus_wheel)
         {
             const uint32_t wheel = ps5_wheel_menu_buttons();
             if (wheel)

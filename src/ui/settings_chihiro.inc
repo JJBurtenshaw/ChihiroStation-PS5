@@ -52,15 +52,14 @@ static const Row CHIHIRO_COINS[] = {
 };
 
 static const char *const CHIHIRO_WHEEL_TURNS[] = {"180 degrees", "270 degrees", "360 degrees", "540 degrees", "900 degrees"};
-static const char *const CHIHIRO_WHEEL_FORCES[] = {"Off", "25 %", "50 %", "75 %", "100 %"};
 
 static const Row CHIHIRO_WHEEL[] = {
-    {"Steering wheel", "Steering wheel", "A Logitech G29, its switch on PS4, plays the driving games (OutRun 2, Wangan Midnight, Crazy Taxi) with its wheel and pedals; the paddles shift, {L3} puts a coin in, and {L3} + {R3} on the wheel open the game menu. Let it finish turning by itself before a game starts. The controller still works.",
+    {"Steering wheel", "Steering wheel", "A Logitech G29 plays the driving games (OutRun 2, Wangan Midnight, Crazy Taxi) with its wheel and pedals; the paddles shift, pressing the red dial puts a coin in, and {L3} + {R3} held on the wheel open the game menu. Let it finish turning by itself before a game starts. The controller still works.",
      K_TOGGLE, APPLY_NOW, SP_NONE, false, BOOL_FIELD(wheel), OFF_ON, 2, 0, NULL},
     {NULL, "Wheel rotation", "How far the wheel turns from full left to full right in the game. Less steers quicker. The cabinets turn about 270 degrees.",
      K_CHOICE, APPLY_NOW, SP_NONE, false, INT_FIELD(wheel_range), CHIHIRO_WHEEL_TURNS, 5, 0, NULL},
-    {NULL, "Wheel force feedback", "How strongly the wheel's motor pushes back, in the games that drive one: OutRun 2 and Wangan Midnight. Off leaves the wheel free.",
-     K_CHOICE, APPLY_NOW, SP_NONE, false, INT_FIELD(wheel_force), CHIHIRO_WHEEL_FORCES, 5, 0, NULL},
+    {NULL, "Wheel force feedback", "How strongly the wheel's motor pushes back, in the games that drive one: OutRun 2 and Wangan Midnight. 0% turns it off. In a game, the wheel's red dial changes it by 5% a click.",
+     K_SLIDER, APPLY_NOW, SP_NONE, false, INT_FIELD(wheel_force), NULL, 101, 0, NULL},
     {NULL, "Reverse wheel force", "Turn this on if the wheel is pushed the wrong way: into a wall instead of away from it.",
      K_TOGGLE, APPLY_NOW, SP_NONE, false, BOOL_FIELD(wheel_force_invert), OFF_ON, 2, 0, NULL},
 };

@@ -1,7 +1,7 @@
 /*
- * Force feedback on a Logitech G29 (its switch on PS4), sent straight to the wheel over FreeBSD's
- * usbfs: the PS5 port of Supermodel's (Supermodel-PS5, Src/OSD/PS5/PS5WheelUsb.c), with the game's
- * spring and damper besides.
+ * Force feedback on a Logitech G29 (its switch on PS4 or PS5), sent straight to the wheel over
+ * FreeBSD's usbfs: the PS5 port of Supermodel's (Supermodel-PS5, Src/OSD/PS5/PS5WheelUsb.c), with
+ * the game's spring and damper besides.
  *
  * Adapted from thenayr's VIVR (native/auto/wheel_usb.inc, https://github.com/thenayr/vivr,
  * GPL-3.0), which found on a console that libScePad refuses an app's output reports for the wheel,
@@ -29,7 +29,7 @@
 #include <dev/usb/usbhid.h>
 
 #define WUSB_VENDOR 0x046d  /* Logitech */
-#define WUSB_PRODUCT 0xc260 /* G29 Driving Force Racing Wheel, switch on PS4 */
+#define WUSB_PRODUCT 0xc260 /* G29 Driving Force Racing Wheel, switch on PS4 or PS5 */
 #define WUSB_PREFIX 0x30    /* byte 0 of every command packet (VIVR) */
 #define WUSB_TIMEOUT_MS 100
 
@@ -122,7 +122,8 @@ static int find(void)
             close(fd);
         }
     SwanStationPS5_log(
-        "wheel: force feedback: no G29 among %d USB devices opened (last error %d%s)", seen, err,
+        "[ps5-wheel] force feedback: no G29 among %d USB devices opened (last error %d%s)", seen,
+        err,
         err == EPERM || err == EACCES ? ": the app may not have the rights to open USB devices"
                                       : "");
     return err;
@@ -139,7 +140,7 @@ static void describe(void)
     g.ugd_config_index = USB_UNCONFIG_INDEX; /* the current configuration */
     if (ioctl(g_wusb.fd, USB_GET_FULL_DESC, &g) != 0)
     {
-        SwanStationPS5_log("wheel: force feedback: %s: configuration descriptor error %d",
+        SwanStationPS5_log("[ps5-wheel] force feedback: %s: configuration descriptor error %d",
                            g_wusb.path, errno);
         return;
     }
@@ -175,10 +176,10 @@ static void describe(void)
         }
     }
     SwanStationPS5_log(
-        "wheel: force feedback: %s, interrupt OUT %#04x, output report %d of %d bytes (%s)",
+        "[ps5-wheel] force feedback: %s, interrupt OUT %#04x, output report %d of %d bytes (%s)",
         g_wusb.path, g_wusb.ep_out, out_id, g_wusb.out_bytes,
         out_id == 5   ? "switch on PS4"
-        : out_id == 2 ? "switch on PS5: untested, set it to PS4"
+        : out_id == 2 ? "switch on PS5"
                       : "?");
 }
 
@@ -187,7 +188,8 @@ static int fs_open(void)
 {
     if (g_wusb.ep_out < 0)
     {
-        SwanStationPS5_log("wheel: force feedback: no interrupt OUT endpoint on a HID interface");
+        SwanStationPS5_log(
+            "[ps5-wheel] force feedback: no interrupt OUT endpoint on a HID interface");
         return -1;
     }
     memset(g_wusb.ep, 0, sizeof(g_wusb.ep));
@@ -197,7 +199,7 @@ static int fs_open(void)
     init.ep_index_max = 1;
     if (ioctl(g_wusb.fd, USB_FS_INIT, &init) != 0)
     {
-        SwanStationPS5_log("wheel: force feedback: USB_FS_INIT error %d", errno);
+        SwanStationPS5_log("[ps5-wheel] force feedback: USB_FS_INIT error %d", errno);
         return -1;
     }
     struct usb_fs_open o;
@@ -208,7 +210,7 @@ static int fs_open(void)
     o.ep_no = (uint8_t)g_wusb.ep_out;
     if (ioctl(g_wusb.fd, USB_FS_OPEN, &o) != 0)
     {
-        SwanStationPS5_log("wheel: force feedback: USB_FS_OPEN endpoint %#04x error %d",
+        SwanStationPS5_log("[ps5-wheel] force feedback: USB_FS_OPEN endpoint %#04x error %d",
                            g_wusb.ep_out, errno);
         struct usb_fs_uninit u;
         memset(&u, 0, sizeof(u));
