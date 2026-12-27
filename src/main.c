@@ -5038,12 +5038,34 @@ static void game_screen(PadState *pads)
         low_extra = 1.0;
         SwanStationPS5_log("sound: a heavy game: Automatic delay now keeps 2.0 frames for it");
     }
-    was_game = app.screen == SCREEN_GAME;
+#if defined(STATION_NAOMI)
+    /* a GD-ROM game's start-up, 18 s of Ikaruga's at the machine's own speed with next to nothing to see: the BIOS, then
+     * the game's first loading (the core says when it's over, tools/flycast-ps5.patch). As many frames as fit in each
+     * refresh, without sound; once it's over, the sound starts as a game's does (was_game) */
+    const bool boot_wait = app.screen == SCREEN_GAME && host_booting();
+    static uint64_t boot_since_us;
+    static int boot_frames;
+    if (boot_wait && !boot_since_us)
+    {
+        boot_since_us = now;
+        boot_frames = 0;
+    }
+    else if (!boot_wait && boot_since_us)
+    {
+        if (app.screen == SCREEN_GAME)
+            SwanStationPS5_log("start: the GD-ROM game's start-up, %d frames, took %.1f s", boot_frames,
+                               (now - boot_since_us) / 1e6);
+        boot_since_us = 0;
+    }
+#else
+    const bool boot_wait = false;
+#endif
+    was_game = app.screen == SCREEN_GAME && !boot_wait;
     const double sound_frames = app.settings.sound_latency == 1 ? 3.0 : app.settings.sound_latency == 2 ? 1.0 : 1.0 + low_extra;
     static unsigned sound_dry; /* times the queue was found empty while a game ran: the sound broke up */
     static uint64_t dry_grown_us; /* the last time Automatic delay grew: at most once in 2 s, for a moment's stall that
                                    * finds the queue empty frame after frame is one stall, not several */
-    if (!queued && app.screen == SCREEN_GAME)
+    if (!queued && app.screen == SCREEN_GAME && !boot_wait)
     {
         ++sound_dry;
         if (app.settings.sound_latency == 0 && low_extra < 2.0 && now - game_since_us > 5000000 &&
@@ -5068,7 +5090,7 @@ static void game_screen(PadState *pads)
 #else
     const bool segavr_wait = false;
 #endif
-    const bool fast_forward = (fast && !ra_hardcore()) || segavr_wait;
+    const bool fast_forward = (fast && !ra_hardcore()) || segavr_wait || boot_wait;
     bool optimal_active = false;
     bool bfi_active = false;
     {
@@ -5205,7 +5227,7 @@ static void game_screen(PadState *pads)
     }
     else if (fast_forward)
     {
-        runs = segavr_wait ? 8 : 4;
+        runs = boot_wait ? 32 : segavr_wait ? 8 : 4; /* (32: as many as fit, below) */
         if (queued > per_frame * 3)
             plat_audio_clear(); /* keep up instead of queueing sound */
     }
@@ -5224,7 +5246,7 @@ static void game_screen(PadState *pads)
     /* what the pacing did, for comparing Optimal frame pacing on and off: refreshes by frames run, the sound's stretch */
     static int refreshes_by_runs[3], optimal_refreshes, pace_refreshes;
     static double ratio_min = 2.0, ratio_max = 0.0;
-    if (!back && !fast)
+    if (!back && !fast && !boot_wait)
     {
         ++refreshes_by_runs[runs < 0 ? 0 : runs > 2 ? 2 : runs];
         ++pace_refreshes;
@@ -5242,7 +5264,7 @@ static void game_screen(PadState *pads)
     static void *ahead_state;
     static size_t ahead_size;
     /* run-ahead shows frames of a look-ahead that are not the game's own: Double frames needs the real ones */
-    int ahead = !fast && !back && !app.settings.framegen ? app.settings.run_ahead : 0;
+    int ahead = !fast && !back && !boot_wait && !app.settings.framegen ? app.settings.run_ahead : 0;
     if (ahead > 0 && runs > 0 && (!ahead_state || host_state_size() != ahead_size))
     {
         free(ahead_state); /* another game's states are another size */
@@ -5263,7 +5285,15 @@ static void game_screen(PadState *pads)
             host_unserialize(ahead_state, ahead_size);
             host_set_speculative(false);
         }
+#if defined(STATION_NAOMI)
+        if (boot_wait && (!host_booting() || plat_ticks_us() - emu_start > 13000))
+            runs = i + 1; /* the game itself is running now, or this refresh's time is up */
+#endif
     }
+#if defined(STATION_NAOMI)
+    if (boot_wait)
+        boot_frames += runs;
+#endif
     /* the core stopped the game on an emulation error: back to the shelf, saying so (no quick resume of it is kept) */
     if (host_core_stopped())
     {

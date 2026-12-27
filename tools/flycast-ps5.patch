@@ -1,5 +1,5 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 0115233..14c8371 100644
+index 01152335f..14c837123 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -753,7 +753,7 @@ add_subdirectory(core/deps/nowide EXCLUDE_FROM_ALL)
@@ -23,7 +23,7 @@ index 0115233..14c8371 100644
  		add_subdirectory(shell/switch)
  	endif()
 diff --git a/core/build.h b/core/build.h
-index 6ea5355..bea7f19 100755
+index 6ea535504..bea7f192b 100755
 --- a/core/build.h
 +++ b/core/build.h
 @@ -113,6 +113,11 @@
@@ -71,10 +71,106 @@ index e41336b..13da762 100644
  	if (bootId->country != 0 && (bootId->country & (1 << config::Region)) == 0)
  	{
 diff --git a/core/hw/naomi/gdcartridge.cpp b/core/hw/naomi/gdcartridge.cpp
-index f895ad6..d2f2243 100644
+index f895ad6ec..25363905f 100644
 --- a/core/hw/naomi/gdcartridge.cpp
 +++ b/core/hw/naomi/gdcartridge.cpp
-@@ -522,6 +522,31 @@ void GDCartridge::device_start(LoadProgress *progress, std::vector<u8> *digest)
+@@ -22,7 +22,9 @@
+ #include "hw/sh4/sh4_sched.h"
+ #include "naomi.h"
+ #include "oslib/i18n.h"
++#include "oslib/oslib.h"
+ #include <algorithm>
++#include <chrono>
+ 
+ /*
+ 
+@@ -451,15 +453,84 @@ void GDCartridge::read_gdrom(Disc *gdrom, u32 sector, u8* dst, u32 count, LoadPr
+ 	gdrom->ReadSectors(sector + 150, count, dst, 2048, false, progress);
+ }
+ 
++// NaomiStation: how far the start-up is. The BIOS reads the game's program from the DIMM board word by word, and the
++// game its own data by DMA. It's over when the game has loaded what it starts with (no DMA for a second), or plays a
++// sound; the limits are for a game that does neither, and for the BIOS's test menu, where no game starts.
++namespace
++{
++enum BootPhase { BootOver, BootBios, BootProgram, BootGame };
++constexpr u32 BOOT_PROGRAM_SIZE = 64_KB;	// more than the header the BIOS looks at first
++constexpr u32 BOOT_BIOS_LIMIT = 1500;		// frames
++constexpr u32 BOOT_GAME_LIMIT = 1800;
++constexpr u32 BOOT_PROGRAM_QUIET = 600;
++constexpr u32 BOOT_GAME_QUIET = 60;
++constexpr u32 BOOT_SOUND_FROM = 90;			// after the program: the end of the BIOS's own sound isn't the game's
++std::atomic<int> bootPhase { BootOver };
++std::atomic<u32> bootFrame, bootProgramFrame, bootReadFrame, bootProgramBytes;
++
++void bootStart()
++{
++	bootFrame = bootProgramFrame = bootReadFrame = bootProgramBytes = 0;
++	bootPhase = BootBios;
++}
++
++void bootRead(u32 size, bool dma)
++{
++	const int phase = bootPhase;
++	if (phase == BootOver)
++		return;
++	bootReadFrame = bootFrame.load();
++	if (phase == BootBios)
++	{
++		if ((bootProgramBytes += size) >= BOOT_PROGRAM_SIZE)
++		{
++			bootProgramFrame = bootFrame.load();
++			bootPhase = BootProgram;
++		}
++	}
++	else if (dma)
++		bootPhase = BootGame;
++}
++}
++
++void gdBootFrame(bool sound)
++{
++	const int phase = bootPhase;
++	if (phase == BootOver)
++		return;
++	const u32 frame = ++bootFrame;
++	const u32 quiet = frame - bootReadFrame;
++	const u32 played = frame - bootProgramFrame;
++	bool over;
++	if (phase == BootBios)
++		over = frame > BOOT_BIOS_LIMIT;
++	else
++		over = quiet > (phase == BootGame ? BOOT_GAME_QUIET : BOOT_PROGRAM_QUIET)
++			|| played > BOOT_GAME_LIMIT
++			|| (sound && played > BOOT_SOUND_FROM);
++	if (over)
++	{
++		NOTICE_LOG(NAOMI, "GD-ROM: started after %d frames", frame);
++		bootPhase = BootOver;
++	}
++}
++
++bool gdBooting()
++{
++	return bootPhase != BootOver;
++}
++
+ void GDCartridge::device_start(LoadProgress *progress, std::vector<u8> *digest)
+ {
++	endReadAhead();
+ 	if (dimm_data != NULL)
+ 	{
+ 		free(dimm_data);
+ 		dimm_data = NULL;
+ 	}
+ 	dimm_data_size = 0;
+-	loadedSegments.clear();
++	loadedSegments.reset();
++	fileSegments = 0;
+ 
+ 	char name[128];
+ 	memset(name,'\0',128);
+@@ -522,6 +593,31 @@ void GDCartridge::device_start(LoadProgress *progress, std::vector<u8> *digest)
  					WARN_LOG(NAOMI, "Opening parent chd failed: %s", e.what());
  				}
  			}
@@ -106,8 +202,226 @@ index f895ad6..d2f2243 100644
  			if (gdrom == nullptr)
  				throw NaomiCartException(strprintf(i18n::T("Naomi GDROM: Cannot open %s.chd"), gdrom_path.c_str()));
  		}
+@@ -600,11 +696,23 @@ void GDCartridge::device_start(LoadProgress *progress, std::vector<u8> *digest)
+ 			if (dimm_data_size != file_rounded_size)
+ 				memset(dimm_data + file_rounded_size, 0, dimm_data_size - file_rounded_size);
+ 
+-			loadedSegments.resize(dimm_data_size / SEGMENT_SIZE);
+-			std::fill(loadedSegments.begin() + (file_rounded_size + SEGMENT_SIZE - 1) / SEGMENT_SIZE,
+-					loadedSegments.end(), true);
++			const u32 segments = dimm_data_size / SEGMENT_SIZE;
++			fileSegments = std::min((file_rounded_size + SEGMENT_SIZE - 1) / SEGMENT_SIZE, segments);
++			loadedSegments = std::make_unique<std::atomic<bool>[]>(segments);
++			for (u32 i = 0; i < segments; i++)
++				loadedSegments[i] = i >= fileSegments;
+ 
+ 			des_generate_subkeys(rev64(key), des_subkeys);
++			bootStart();
++			waits = 0;
++			waitedUs = 0;
++			nextSegment = 0;
++			stopReadAhead = false;
++			try {
++				readAhead = std::thread(&GDCartridge::readAheadLoop, this);
++			} catch (const std::system_error& e) {
++				WARN_LOG(NAOMI, "GD-ROM: no thread to read ahead (%s): read as the game asks", e.what());
++			}
+ 		}
+ 
+ 		if (!dimm_data)
+@@ -612,25 +720,86 @@ void GDCartridge::device_start(LoadProgress *progress, std::vector<u8> *digest)
+ 	}
+ }
+ 
++// Called with discMutex held
++void GDCartridge::loadSegment(u32 segment)
++{
++	DEBUG_LOG(NAOMI, "Loading segment %d", segment);
++	// load data
++	read_gdrom(gdrom.get(), file_start + (segment * SEGMENT_SIZE) / 2048,
++			dimm_data + segment * SEGMENT_SIZE,
++			SEGMENT_SIZE / 2048,
++			nullptr);
++	// decrypt loaded data
++	u64 *pData = (u64 *)(dimm_data + segment * SEGMENT_SIZE);
++	for (u32 i = 0; i < SEGMENT_SIZE; i += 8, pData++)
++		*pData = des_encrypt_decrypt<true>(*pData, des_subkeys);
++	loadedSegments[segment].store(true, std::memory_order_release);
++}
++
+ void GDCartridge::loadSegments(u32 offset, u32 size)
+ {
+ 	const u32 lastSegment = (offset + size - 1) / SEGMENT_SIZE;
+ 	for (u32 segment = offset / SEGMENT_SIZE; segment <= lastSegment; segment++)
+ 	{
+-		if (loadedSegments[segment])
++		if (loadedSegments[segment].load(std::memory_order_acquire))
++			continue;
++		const auto start = std::chrono::steady_clock::now();
++		nextSegment = segment + 1;
++		gameWaiting++;	// the thread lets go of the disc after the piece it's at
++		{
++			std::lock_guard<std::mutex> lock(discMutex);
++			if (!loadedSegments[segment].load(std::memory_order_relaxed))
++				loadSegment(segment);
++			gameWaiting--;
++			waits++;
++			waitedUs += std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count();
++		}
++		discFree.notify_one();
++	}
++}
++
++// The whole disc into memory, from where the game last had to wait onwards, then round to what's before it
++void GDCartridge::readAheadLoop()
++{
++	ThreadName _("GD-ROM read");
++	const auto start = std::chrono::steady_clock::now();
++	std::unique_lock<std::mutex> lock(discMutex);
++	u32 from = nextSegment;
++	u32 segment = from;
++	for (u32 left = fileSegments; left > 0; left--, segment++)
++	{
++		discFree.wait(lock, [this] { return gameWaiting == 0 || stopReadAhead; });
++		if (stopReadAhead)
++			return;
++		if (nextSegment != from)
++		{
++			from = segment = nextSegment;
++			left = fileSegments;
++		}
++		if (segment >= fileSegments)
++			segment = 0;
++		if (loadedSegments[segment].load(std::memory_order_relaxed))
+ 			continue;
+-		DEBUG_LOG(NAOMI, "Loading segment %d", segment);
+-		// load data
+-		read_gdrom(gdrom.get(), file_start + (segment * SEGMENT_SIZE) / 2048,
+-				dimm_data + segment * SEGMENT_SIZE,
+-				SEGMENT_SIZE / 2048,
+-				nullptr);
+-		// decrypt loaded data
+-		u64 *pData = (u64 *)(dimm_data + segment * SEGMENT_SIZE);
+-		for (u32 i = 0; i < SEGMENT_SIZE; i += 8, pData++)
+-			*pData = des_encrypt_decrypt<true>(*pData, des_subkeys);
+-		loadedSegments[segment] = true;
++		loadSegment(segment);
++		lock.unlock();	// the game's turn, if it's waiting
++		lock.lock();
++	}
++	NOTICE_LOG(NAOMI, "GD-ROM: all %d MB read in %.1f s; the game waited for %d pieces, %d ms",
++			fileSegments * (SEGMENT_SIZE / 1024) / 1024,
++			std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count(),
++			waits, (int)(waitedUs / 1000));
++}
++
++void GDCartridge::endReadAhead()
++{
++	if (!readAhead.joinable())
++		return;
++	{
++		std::lock_guard<std::mutex> lock(discMutex);
++		stopReadAhead = true;
+ 	}
++	discFree.notify_one();
++	readAhead.join();
+ }
+ 
+ void GDCartridge::device_reset()
+@@ -646,6 +815,7 @@ void *GDCartridge::GetDmaPtr(u32 &size)
+ 	}
+ 	dimm_cur_address = DmaOffset & (dimm_data_size-1);
+ 	size = std::min(size, dimm_data_size - dimm_cur_address);
++	bootRead(size, true);
+ 	loadSegments(dimm_cur_address, size);
+ 	return dimm_data + dimm_cur_address;
+ }
+@@ -659,6 +829,7 @@ bool GDCartridge::Read(u32 offset, u32 size, void *dst)
+ 	}
+ 	u32 addr = offset & (dimm_data_size - 1);
+ 	size = std::min(size, dimm_data_size - addr);
++	bootRead(size, false);
+ 	loadSegments(addr, size);
+ 	memcpy(dst, &dimm_data[addr], size);
+ 	return true;
+@@ -673,6 +844,8 @@ GDCartridge::GDCartridge(u32 size) : NaomiCartridge(size)
+ 
+ GDCartridge::~GDCartridge()
+ {
++	endReadAhead();
++	bootPhase = BootOver;
+ 	free(dimm_data);
+ 	sh4_sched_unregister(schedId);
+ }
+@@ -851,6 +1024,7 @@ void GDCartridge::Serialize(Serializer &ser) const
+ void GDCartridge::Deserialize(Deserializer &deser)
+ {
+ 	NaomiCartridge::Deserialize(deser);
++	bootPhase = BootOver;	// a saved state is a game already started
+ 	if (deser.version() >= Deserializer::V53)
+ 	{
+ 		deser >> dimm_command;
+diff --git a/core/hw/naomi/gdcartridge.h b/core/hw/naomi/gdcartridge.h
+index a220fd794..67fd4806d 100644
+--- a/core/hw/naomi/gdcartridge.h
++++ b/core/hw/naomi/gdcartridge.h
+@@ -12,6 +12,16 @@
+ #pragma once
+ #include "naomi_cart.h"
+ #include "imgread/common.h"
++#include <atomic>
++#include <condition_variable>
++#include <memory>
++#include <mutex>
++#include <thread>
++
++// NaomiStation: the machine's own start-up with a GD-ROM (the BIOS, then the game's first loading), which the app runs
++// as fast as it can: a frame of it done, with sound in it or not; and whether it's still going on
++void gdBootFrame(bool sound);
++bool gdBooting();
+ 
+ class GDCartridge: public NaomiCartridge
+ {
+@@ -70,13 +80,26 @@ protected:
+ 	static constexpr u16 DIMM_STATUS = 0x111;
+ 	int schedId;
+ 
++	void loadSegments(u32 offset, u32 size);
++
+ private:
+ 	const char *gdrom_name = nullptr;
+ 	const char *gdrom_parent_name = nullptr;
+ 
+ 	u32 dimm_cur_address = 0;
+ 
+-	std::vector<bool> loadedSegments;
++	// NaomiStation: a thread reads and decrypts the whole disc ahead of the game, which otherwise waits for each piece
++	// as it asks for it. discMutex: the disc, and dimm_data where it isn't loaded yet
++	std::unique_ptr<std::atomic<bool>[]> loadedSegments;
++	u32 fileSegments = 0;	// those the disc's file fills
++	std::thread readAhead;
++	std::mutex discMutex;
++	std::condition_variable discFree;
++	std::atomic<int> gameWaiting { 0 };
++	std::atomic<u32> nextSegment { 0 };	// where the game is
++	std::atomic<bool> stopReadAhead { false };
++	u32 waits = 0;			// pieces the game had to wait for
++	u64 waitedUs = 0;
+ 	static constexpr u32 SEGMENT_SIZE = 16_KB;
+ 	std::unique_ptr<Disc> gdrom;
+ 	u32 file_start = 0;
+@@ -86,6 +109,8 @@ private:
+ 	void device_reset();
+ 
+ 	void read_gdrom(Disc *gdrom, u32 sector, u8* dst, u32 count = 1, LoadProgress *progress = nullptr);
+-	void loadSegments(u32 offset, u32 size);
++	void loadSegment(u32 segment);
++	void readAheadLoop();
++	void endReadAhead();
+ 	void systemCmd(int cmd);
+ };
 diff --git a/core/hw/naomi/multiboard.cpp b/core/hw/naomi/multiboard.cpp
-index 4b6b751..0e1c2bf 100644
+index 4b6b75153..0e1c2bfe1 100644
 --- a/core/hw/naomi/multiboard.cpp
 +++ b/core/hw/naomi/multiboard.cpp
 @@ -190,7 +190,9 @@ public:
@@ -249,7 +563,7 @@ index 4b6b751..0e1c2bf 100644
  		UnmapViewOfFile(sharedMem);
  	if (mapFile != NULL)
 diff --git a/core/hw/naomi/multiboard.h b/core/hw/naomi/multiboard.h
-index 5c3b3d6..e505f52 100644
+index 5c3b3d6dd..e505f5278 100644
 --- a/core/hw/naomi/multiboard.h
 +++ b/core/hw/naomi/multiboard.h
 @@ -19,6 +19,7 @@
@@ -273,7 +587,7 @@ index 5c3b3d6..e505f52 100644
  
  class Multiboard
 diff --git a/core/hw/naomi/naomi_cart.cpp b/core/hw/naomi/naomi_cart.cpp
-index 85fda83..cb037c0 100644
+index 85fda8330..cb037c0ff 100644
 --- a/core/hw/naomi/naomi_cart.cpp
 +++ b/core/hw/naomi/naomi_cart.cpp
 @@ -21,6 +21,7 @@
@@ -304,7 +618,7 @@ index 85fda83..cb037c0 100644
  		if (gameId == "SEGA DRIVING SIMULATOR")
  		{
 diff --git a/core/hw/naomi/naomi_roms.cpp b/core/hw/naomi/naomi_roms.cpp
-index 84f00d3..d0ecc47 100644
+index 84f00d335..d0ecc47fb 100644
 --- a/core/hw/naomi/naomi_roms.cpp
 +++ b/core/hw/naomi/naomi_roms.cpp
 @@ -3795,6 +3795,45 @@ const Game Games[] =
@@ -353,8 +667,23 @@ index 84f00d3..d0ecc47 100644
      // The Typing of the Dead
      {
          "totdo",
+diff --git a/core/hw/naomi/netdimm.cpp b/core/hw/naomi/netdimm.cpp
+index 128f81850..0b153ec11 100644
+--- a/core/hw/naomi/netdimm.cpp
++++ b/core/hw/naomi/netdimm.cpp
+@@ -58,7 +58,9 @@ bool NetDimm::Write(u32 offset, u32 size, u32 data)
+ 	if (dimm_data != nullptr)
+ 	{
+ 		u32 addr = offset & (dimm_data_size - 1);
+-		memcpy(&dimm_data[addr], &data, std::min(size, dimm_data_size - addr));
++		size = std::min(size, dimm_data_size - addr);
++		loadSegments(addr, size);	// NaomiStation: from the disc first, which would otherwise be read over it later
++		memcpy(&dimm_data[addr], &data, size);
+ 	}
+ 	return true;
+ }
 diff --git a/core/hw/pvr/spg.cpp b/core/hw/pvr/spg.cpp
-index bd27b9c..9e1ec1f 100755
+index bd27b9c33..9e1ec1fe0 100755
 --- a/core/hw/pvr/spg.cpp
 +++ b/core/hw/pvr/spg.cpp
 @@ -241,6 +241,14 @@ static int spg_line_sched(int tag, int cycles, int jitter, void *arg)
@@ -382,7 +711,7 @@ index bd27b9c..9e1ec1f 100755
  	}
  }
 diff --git a/core/input/haptic.h b/core/input/haptic.h
-index c4d9a2b..6d94f0a 100644
+index c4d9a2bd9..6d94f0a54 100644
 --- a/core/input/haptic.h
 +++ b/core/input/haptic.h
 @@ -26,36 +26,57 @@ void sdl_setSpring(int, float, float);
@@ -444,7 +773,7 @@ index c4d9a2b..6d94f0a 100644
  }
  
 diff --git a/core/linux/common.cpp b/core/linux/common.cpp
-index 9e20784..a69ff1b 100644
+index 9e2078486..a69ff1b3b 100644
 --- a/core/linux/common.cpp
 +++ b/core/linux/common.cpp
 @@ -36,7 +36,7 @@ void context_to_segfault(host_context_t* hctx, void* segfault_ctx);
@@ -477,7 +806,7 @@ index 9e20784..a69ff1b 100644
  #endif
  }
 diff --git a/core/linux/context.cpp b/core/linux/context.cpp
-index 461ff26..ea39dfb 100644
+index 461ff2681..ea39dfb41 100644
 --- a/core/linux/context.cpp
 +++ b/core/linux/context.cpp
 @@ -23,6 +23,10 @@
@@ -492,7 +821,7 @@ index 461ff26..ea39dfb 100644
  #define MCTX(p) (((ucontext_t *)(segfault_ctx))->uc_mcontext p)
  #endif
 diff --git a/core/linux/posix_vmem.cpp b/core/linux/posix_vmem.cpp
-index dfec4c8..e228e47 100644
+index dfec4c8a8..e228e4792 100644
 --- a/core/linux/posix_vmem.cpp
 +++ b/core/linux/posix_vmem.cpp
 @@ -16,6 +16,12 @@
@@ -573,7 +902,7 @@ index dfec4c8..e228e47 100644
  bool prepare_jit_block(void *code_area, size_t size, void **code_area_rw, ptrdiff_t *rx_offset)
 diff --git a/core/linux/ps5_libc.c b/core/linux/ps5_libc.c
 new file mode 100644
-index 0000000..8d2ff8d
+index 000000000..8d2ff8d6c
 --- /dev/null
 +++ b/core/linux/ps5_libc.c
 @@ -0,0 +1,55 @@
@@ -633,7 +962,7 @@ index 0000000..8d2ff8d
 +	return NULL;
 +}
 diff --git a/core/oslib/virtmem.h b/core/oslib/virtmem.h
-index a5fc72c..559fcf0 100644
+index a5fc72cb4..559fcf08a 100644
 --- a/core/oslib/virtmem.h
 +++ b/core/oslib/virtmem.h
 @@ -3,6 +3,10 @@
@@ -730,7 +1059,7 @@ index d9ed2b4e5..27fabacff 100644
  		u32 tex_height = 8 << pp->tsp.TexV;
  		for (u32 idx = pp->first; idx < last; idx++)
 diff --git a/core/rend/vulkan/vk_context_lr.cpp b/core/rend/vulkan/vk_context_lr.cpp
-index 1e8fbeb..4d48e4e 100644
+index 1e8fbebe9..4d48e4e54 100644
 --- a/core/rend/vulkan/vk_context_lr.cpp
 +++ b/core/rend/vulkan/vk_context_lr.cpp
 @@ -395,16 +395,29 @@ bool VulkanContext::init(retro_hw_render_interface_vulkan *retro_render_if)
@@ -801,7 +1130,7 @@ index 1e8fbeb..4d48e4e 100644
  	renderPass.reset();
  	shaderManager.reset();
 diff --git a/core/rend/vulkan/vk_context_lr.h b/core/rend/vulkan/vk_context_lr.h
-index 3726b98..5c35782 100644
+index 3726b9814..5c35782b0 100644
 --- a/core/rend/vulkan/vk_context_lr.h
 +++ b/core/rend/vulkan/vk_context_lr.h
 @@ -160,6 +160,11 @@ private:
@@ -817,7 +1146,7 @@ index 3726b98..5c35782 100644
  	std::vector<std::unique_ptr<FramebufferAttachment>> colorAttachments;
  	std::unique_ptr<VulkanOverlay> overlay;
 diff --git a/core/stdclass.h b/core/stdclass.h
-index e618087..9891077 100644
+index e618087b7..9891077b1 100644
 --- a/core/stdclass.h
 +++ b/core/stdclass.h
 @@ -23,6 +23,11 @@ extern const unsigned long PAGE_SIZE;
@@ -833,18 +1162,42 @@ index e618087..9891077 100644
  #define PAGE_SIZE 4096
  #endif
 diff --git a/shell/libretro/libretro.cpp b/shell/libretro/libretro.cpp
-index 1117ca1..d77e3b6 100644
+index 1117ca143..97427f206 100644
 --- a/shell/libretro/libretro.cpp
 +++ b/shell/libretro/libretro.cpp
-@@ -61,6 +61,7 @@
+@@ -61,6 +61,8 @@
  #include "hw/pvr/pvr_regs.h"
  #include "hw/pvr/Renderer_if.h"
  #include "hw/naomi/naomi_cart.h"
++#include "hw/naomi/gdcartridge.h"
 +#include "hw/naomi/multiboard.h"
  #include "hw/naomi/card_reader.h"
  #include "LogManager.h"
  #include "cheats.h"
-@@ -437,7 +438,9 @@ void retro_deinit()
+@@ -278,9 +280,21 @@ void retro_set_audio_sample(retro_audio_sample_t cb)
+ 	// Nothing to do here
+ }
+ 
++// NaomiStation: whether the frame had a sound to hear: the game playing one ends a GD-ROM game's start-up (gdcartridge.cpp)
++static retro_audio_sample_batch_t appAudioBatch;
++static bool frameSound;
++static size_t audioBatch(const int16_t *data, size_t frames)
++{
++	if (gdBooting())
++		for (size_t i = 0; i < frames * 2 && !frameSound; i++)
++			frameSound = data[i] > 256 || data[i] < -256;
++	return appAudioBatch(data, frames);
++}
++
+ void retro_set_audio_sample_batch(retro_audio_sample_batch_t cb)
+ {
+-	audio_batch_cb = cb;
++	appAudioBatch = cb;
++	audio_batch_cb = audioBatch;
+ }
+ 
+ void retro_set_input_poll(retro_input_poll_t cb)
+@@ -437,7 +451,9 @@ void retro_deinit()
  	}
  	os_UninstallFaultHandler();
  	
@@ -855,7 +1208,7 @@ index 1117ca1..d77e3b6 100644
  	addrspace::release();
  #else
  	emu.term();
-@@ -743,6 +746,15 @@ static void setGameGeometry(retro_game_geometry& geometry)
+@@ -743,6 +759,15 @@ static void setGameGeometry(retro_game_geometry& geometry)
  	// Avoid gigantic window size at startup
  	geometry.base_width = 640;
  	geometry.base_height = 480;
@@ -871,7 +1224,7 @@ index 1117ca1..d77e3b6 100644
  }
  
  bool setAVInfo(retro_system_av_info& avinfo)
-@@ -1344,6 +1356,11 @@ void retro_run()
+@@ -1344,20 +1369,116 @@ void retro_run()
  		environ_cb(RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO, &avinfo);
  	}
  
@@ -883,10 +1236,22 @@ index 1117ca1..d77e3b6 100644
  	video_cb(is_dupe ? 0 : RETRO_HW_FRAME_BUFFER_VALID, framebufferWidth, framebufferHeight, 0);
  
  	if (!config::ThreadedRendering || config::LimitFPS)
-@@ -1354,10 +1371,92 @@ void retro_run()
+ 		retro_audio_upload();
+ 	else
+ 		retro_audio_flush_buffer();
++	gdBootFrame(frameSound);
++	frameSound = false;
+ 
  	first_run = false;
  }
  
++// NaomiStation: a GD-ROM game's machine is still starting (its BIOS, the game's first loading): the app runs it as fast
++// as it can meanwhile
++extern "C" bool flycast_booting(void)
++{
++	return gdBooting();
++}
++
 +// NaomiStation: how far the game's load is (its ROMs, its GD-ROM's sectors), for the app's loading bar, which reads it
 +// from another thread while retro_load_game runs
 +static LoadProgress loadProgress;
@@ -977,7 +1342,7 @@ index 1117ca1..d77e3b6 100644
  	} catch (const FlycastException& e) {
  		ERROR_LOG(BOOT, "%s", e.what());
  		os_notify(e.what(), 5000);
-@@ -1378,7 +1477,9 @@ void retro_reset()
+@@ -1378,7 +1499,9 @@ void retro_reset()
  	loadGame();
  	if (rotate_game)
  		config::Widescreen.override(false);
@@ -987,7 +1352,7 @@ index 1117ca1..d77e3b6 100644
  
  	retro_game_geometry geometry;
  	setGameGeometry(geometry);
-@@ -2340,6 +2441,18 @@ bool retro_load_game(const struct retro_game_info *game)
+@@ -2340,6 +2463,18 @@ bool retro_load_game(const struct retro_game_info *game)
  
  		game_data = game->path;
  	}
@@ -1006,7 +1371,7 @@ index 1117ca1..d77e3b6 100644
  
  	{
  		char data_dir[1024];
-@@ -2424,7 +2537,14 @@ bool retro_load_game(const struct retro_game_info *game)
+@@ -2424,7 +2559,14 @@ bool retro_load_game(const struct retro_game_info *game)
  	rotate_game = config::Rotate90;
  	if (rotate_game)
  		config::Widescreen.override(false);
@@ -1021,7 +1386,7 @@ index 1117ca1..d77e3b6 100644
  
  	setRotation();
  
-@@ -2922,6 +3042,13 @@ static void UpdateInputStateNaomi(u32 port)
+@@ -2922,6 +3064,13 @@ static void UpdateInputStateNaomi(u32 port)
  			setDeviceButtonState(port, RETRO_DEVICE_LIGHTGUN, RETRO_DEVICE_ID_LIGHTGUN_DPAD_DOWN);
  			setDeviceButtonState(port, RETRO_DEVICE_LIGHTGUN, RETRO_DEVICE_ID_LIGHTGUN_DPAD_LEFT);
  			setDeviceButtonState(port, RETRO_DEVICE_LIGHTGUN, RETRO_DEVICE_ID_LIGHTGUN_DPAD_RIGHT);
@@ -1036,7 +1401,7 @@ index 1117ca1..d77e3b6 100644
  			bool force_offscreen = false;
  
 diff --git a/shell/libretro/oslib.cpp b/shell/libretro/oslib.cpp
-index 87c41a8..6148474 100644
+index 87c41a8f1..61484748d 100644
 --- a/shell/libretro/oslib.cpp
 +++ b/shell/libretro/oslib.cpp
 @@ -124,7 +124,26 @@ std::string findNaomiBios(const std::string& name)
