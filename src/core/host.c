@@ -3377,8 +3377,16 @@ static void RETRO_CALLCONV audio_cb(int16_t left, int16_t right)
     plat_audio_push(frame, 1);
 }
 
+#if defined(STATION_NAOMI)
+bool flycast_booting(void); /* tools/flycast-ps5.patch: a GD-ROM game's start-up, which runs fast: no sound from it */
+#endif
+
 static size_t RETRO_CALLCONV audio_batch_cb(const int16_t *data, size_t frames)
 {
+#if defined(STATION_NAOMI)
+    if (flycast_booting())
+        return frames;
+#endif
     if (speculative)
         return frames;
 #if defined(STATION_EMU_THREAD)
@@ -4679,6 +4687,11 @@ void host_set_load_frame(void (*frame)(float progress))
 float flycast_load_progress(void);
 /* The name of the cabinet control on a pad's button or a light gun's, "" for one without, NULL for none (the same patch) */
 const char *flycast_control_name(int lightgun, unsigned id, int pedal);
+
+bool host_booting(void)
+{
+    return loaded && flycast_booting();
+}
 
 /* Flycast's names are in capitals ("LIGHT PUNCH"): as the app writes its own ("Light Punch"), the short ones left */
 static void control_name_copy(char *out, size_t size, const char *name)

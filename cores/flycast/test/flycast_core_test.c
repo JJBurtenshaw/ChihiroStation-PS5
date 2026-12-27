@@ -50,6 +50,7 @@ bool fc2_retro_load_game(const struct retro_game_info *);
 void fc2_retro_unload_game(void);
 void fc2_retro_run(void);
 void flycast_multiboard_setup(void *(*shared)(size_t), int board);
+bool flycast_booting(void);
 void fc2_flycast_multiboard_setup(void *(*shared)(size_t), int board);
 void fc2_flycast_vulkan_share(PFN_vkGetInstanceProcAddr, VkInstance, VkDevice);
 
@@ -490,7 +491,10 @@ int main(int argc, char **argv)
     bool picture = false;
     for (frame_now = 1; frame_now <= total; ++frame_now)
     {
+        const bool booting = flycast_booting();
         fc_retro_run();
+        if (booting && !flycast_booting())
+            printf("GD-ROM: the game had started after %u frames, %.1f s in\n", frame_now, now() - start);
         if (multiboard)
             fc2_retro_run();
         if (frame_now % every == 0 || frame_now == total)

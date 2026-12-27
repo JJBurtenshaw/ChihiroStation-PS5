@@ -136,6 +136,8 @@ typedef struct
     char name[64];
 } HostControl;
 int host_game_controls(HostControl *out, int max);
+/* A GD-ROM game's machine still starting (its BIOS, the game's first loading), run fast and silent meanwhile */
+bool host_booting(void);
 #endif
 int host_disc_index(void);
 bool host_disc_select(int index);
