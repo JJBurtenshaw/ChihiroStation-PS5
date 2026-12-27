@@ -91,6 +91,7 @@
     {"tduno", "Touchscreen", 0},
     {"tokyobus", "Steering wheel", 0},
     {"totd", "Keyboard", 0},
+    {"totde", "Keyboard", 0},
     {"totdo", "Keyboard", 0},
     {"toukon4", "Joystick, %d buttons", 5},
     {"toyfight", "Joystick, %d buttons", 3},

@@ -94,6 +94,10 @@ COMBINED_VERSIONS = {
 }
 
 
+# the sets that aren't MAME's (tools/flycast-ps5.patch adds them to Flycast's list): the set whose maker and year they take
+OURS = {"totde": "totd"}
+
+
 def combined(rows):
     """The rows with COMBINED's games made one each: its title, its main set as their parent"""
     of = {name: (title, next(iter(sets)), start) for title, sets in COMBINED.items() for name, start in sets.items()}
@@ -127,6 +131,7 @@ def main():
             continue
         info = mame.get(g["name"], {})
         title, version = split_title(info.get("desc") or g["desc"])
+        info = info or mame.get(OURS.get(g["name"]), {})
         parent = g["parent"] or (info.get("parent", "") if info.get("parent", "") not in BIOSES else "")
         if parent and parent not in names:
             parent = ""

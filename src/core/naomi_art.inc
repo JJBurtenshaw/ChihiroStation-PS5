@@ -213,6 +213,7 @@
     {"tetkiwam", 0, "Tetris Kiwamemichi (Japan) (GDL-0020).png", "Tetris Kiwamemichi (Japan) (GDL-0020).png"},
     {"tokyobus", 0, "Tokyo Bus Guide (Japan, Rev A).png", "Tokyo Bus Guide (Japan, Rev A).png"},
     {"totd", 0, "The Typing of the Dead (Rev A).png", "The Typing of the Dead (Rev A).png"},
+    {"totde", 0, "The Typing of the Dead (Rev A).png", "The Typing of the Dead (Rev A).png"},
     {"totdo", 0, "The Typing of the Dead (Rev A).png", "The Typing of the Dead (Rev A).png"},
     {"toukon4", 0, "Shin Nihon Pro Wrestling Toukon Retsuden 4 Arcade Edition (Japan, TRF1 Ver.A).png", "Shin Nihon Pro Wrestling Toukon Retsuden 4 Arcade Edition (Japan, TRF1 Ver.A).png"},
     {"toyfight", 0, "Toy Fighter.png", "Toy Fighter.png"},

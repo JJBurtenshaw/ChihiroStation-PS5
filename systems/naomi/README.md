@@ -71,6 +71,7 @@ Some System SP games (Love and Berry's collections, Dinosaur King) come with a `
 the same way.
 
 The Typing of the Dead, Lupin the Typing and La Keyboard are played with a USB keyboard, plugged into the PS5.
+An English fan translation of The Typing of the Dead goes beside `totd.zip` as `totde.zip`, a version of the same game.
 
 ## Names and pictures
 
