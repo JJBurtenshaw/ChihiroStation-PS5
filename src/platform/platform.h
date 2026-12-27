@@ -46,7 +46,7 @@ void plat_keyboard_close(void);
 bool plat_keyboard_wanted(void); /* open: its keys aren't the controller's (PC) */
 #endif
 #if defined(STATION_WHEEL)
-/* A steering wheel (a Logitech G29, its switch on PS4) as player 1's, for the driving games (src/platform/ps5_wheel.c;
+/* A steering wheel (a Logitech G29, its switch on PS4) as player 1's, for the driving games (src/platform/ps5_wheel_game.c;
  * nothing on a PC). Started as such a game starts, or again with other settings while it runs: the steering's lock to
  * lock in degrees, the force feedback's strength (0 off, 100 full), its push turned round. Stopped as the game ends,
  * before the app closes or starts again (it waits, half a second at most, until the motor is let go of). */
