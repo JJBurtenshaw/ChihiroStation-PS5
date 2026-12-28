@@ -243,6 +243,16 @@ static const char *not_playable(const char *set)
         {"monomedal", "A medal game: its medal hopper isn't emulated for it."},
         {"hopper", "A test board for the medal hopper, not a game."},
         {"anpanman2*", "It runs a popcorn vending machine, whose control board isn't emulated: it stops at error 53."},
+        {"derbyo*", "It runs on a main unit, which runs the races, linked to at least four players' seats."},
+        {"drbyocw*", "It runs on a main unit, which runs the races, linked to at least four players' seats."},
+        {"brickppl", "It is played by stacking real blocks on a tray in front of the screen, which isn't emulated."},
+        {"huhimage", "It is the picture of a real air hockey table, which isn't emulated."},
+        {"oinori", "A medal game: the expansion board it needs isn't emulated."},
+        {"dinoki*", "It is played with collectible cards, and there is no way to scan one here: Insert Card gives a blank card."},
+        {"mushi*", "It is played with collectible cards, and there is no way to scan one here: Insert Card gives a blank card."},
+        {"loveber*", "It is played with collectible cards, and there is no way to scan one here: Insert Card gives a blank card."},
+        {"btlracer", "It is played with collectible cards, and there is no way to scan one here: Insert Card gives a blank card."},
+        {"inunoos", "It is played by walking on a treadmill, with a dog's lead in hand."},
     };
     for (size_t i = 0; i < sizeof(NOT_PLAYABLE) / sizeof(NOT_PLAYABLE[0]); ++i)
     {

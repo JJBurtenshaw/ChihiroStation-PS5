@@ -311,9 +311,10 @@ them: L3 and R3 never reach a game.
 ## Known limitations
 
 - **Beta.** Flycast runs without its JIT memory tricks (fastmem) for now, so some heavier games may be slow.
-- Games that need linked cabinets, satellite seats, a card reader or an online network can't be played, and are hidden
-  by default: Ferrari F355 Challenge, World Club Champion Football, Star Horse, Dragon Treasure, Driving Simulator and
-  others.
+- Games that need linked cabinets, satellite seats, an online network, cards to scan or a cabinet's own hardware can't
+  be played, or not as they were meant to be, and are hidden by default: Ferrari F355 Challenge, World Club Champion
+  Football, Star Horse, Derby Owners Club, Dragon Treasure, Driving Simulator, Mushiking, Dinosaur King, Love and Berry
+  and others.
 - The medal pushers (UNO the Medal, Puyo Puyo! The Medal Edition...) start, but their medals aren't simulated.
 - The controller doesn't rumble: Flycast sends none for these boards.
 
