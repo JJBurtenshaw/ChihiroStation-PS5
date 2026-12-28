@@ -240,6 +240,18 @@ Settings > Controls > Light gun turns the aiming off, or on for any game; the cr
 touchscreen games: touch the touchpad where you want to touch the screen instead.
 When shots land beside the crosshair in an Atomiswave gun game, Move shots left or right corrects it, for each game.
 
+**Gun Survivor 2 Biohazard Code: Veronica** has one mounted gun, slid to walk and turned to look, on the two sticks:
+
+| DualSense | Mounted gun |
+|---|---|
+| Left stick | walk forwards and back, sidestep |
+| Right stick left / right | turn |
+| R2 | trigger |
+| L2, Cross | the gun's button: change weapon, pick up an item |
+| Options, Cross | start |
+
+The arcade game for two players was two linked cabinets; here it is for one. The new layout hasn't been tried on a console yet.
+
 **Adaptive triggers** (Settings > Controls): on, R2 clicks like a gun's trigger in the light gun games, and L2 and R2
 firm up like a brake and a gas pedal in the driving games. Off, they always move freely.
 

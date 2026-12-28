@@ -308,12 +308,30 @@ void app_test_menu_set(bool on)
 static bool game_map_on;
 static int8_t game_map[16];
 static char game_map_id[sizeof(((Game *)0)->id)];
+#if defined(STATION_NAOMI)
+static const int8_t *game_own_buttons; /* the game's own places for its buttons (naomi_game_buttons), or NULL */
+#endif
 static HostControl game_controls[16];
 static int game_control_count;
 
 static const int8_t *button_map_now(void)
 {
-    return game_map_on ? game_map : app.settings.button_map;
+    if (game_map_on)
+        return game_map;
+#if defined(STATION_NAOMI)
+    if (game_own_buttons)
+    {
+        /* the game's own places, for the buttons as Settings maps them */
+        static int8_t map[16];
+        for (int b = 0; b < 16; ++b)
+        {
+            const int to = app.settings.button_map[b];
+            map[b] = to >= 0 && to < 16 ? game_own_buttons[to] : -1;
+        }
+        return map;
+    }
+#endif
+    return app.settings.button_map;
 }
 
 static void game_map_file(char *out, size_t size)
@@ -326,6 +344,9 @@ static void game_map_load(const Game *g)
 {
     char path[SwanStationPS5_PATH_MAX], line[128];
     game_map_on = false;
+#if defined(STATION_NAOMI)
+    game_own_buttons = g ? naomi_game_buttons(g->path) : NULL;
+#endif
     str_copy(game_map_id, sizeof(game_map_id), g ? g->id : "");
     if (!game_map_id[0])
         return;

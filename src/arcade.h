@@ -43,6 +43,15 @@ bool naomi_game_wheel(const char *path);
 bool naomi_game_maracas(const char *path);
 /* its ver. 2000, whose five player heights each have their own middle (naomi_maraca_middle) */
 bool naomi_game_maracas_2000(const char *path);
+/* Gun Survivor 2: a mounted gun, slid to walk and turned to look (naomi_gunstand_pad) */
+bool naomi_game_gunstand(const char *path);
+/* A game's own places for its buttons, for each button the one it presses in the game, NULL for a game without any. Settings'
+ * button mapping comes before it, and the game menu's Buttons page replaces it. */
+const signed char *naomi_game_buttons(const char *path);
+/* The controller as Gun Survivor 2's gun, after the button mapping: the left stick slides it (walks and sidesteps), the
+ * right stick turns it, and Options is its button too, which starts the game. deadzone: Flycast's for the sticks, %, taken
+ * off each stick here, and added again for Flycast to take off. */
+void naomi_gunstand_pad(PadState *p, int deadzone);
 #define NAOMI_DEADZONE 15 /* Flycast's dead zone for the sticks, % (its default) */
 void naomi_game_paddles(const char *path, int *left, int *right);
 /* The force feedback of the cabinet's drive board (src/core/naomi_wheel.c): each effect as Flycast asks for it, from any

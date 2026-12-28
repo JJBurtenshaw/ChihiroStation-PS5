@@ -8,6 +8,8 @@
 - More games that can't really be played on a PS5 are hidden by default, and Details says why: Derby Owners Club, the
   games played with cards (Mushiking, Dinosaur King, Love and Berry, Battle Racer), Block PeePoo, Heat Up Hockey Image,
   Oinori-daimyoujin Matsuri, Inu no Osanpo / Dog Walking and Soreike! Anpanman Popcorn Koujou 2
+- Gun Survivor 2 Biohazard Code: Veronica plays like a first-person shooter: the left stick walks and sidesteps, the right
+  stick turns, R2 fires and L2 changes weapon
 
 ## 0.2.0
 

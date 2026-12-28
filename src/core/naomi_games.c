@@ -8,6 +8,7 @@
 #include "../arcade.h"
 
 #include <ctype.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -185,6 +186,53 @@ bool naomi_game_maracas_2000(const char *path)
     return naomi_game_maracas(path) && arcade_game_info(path, &info) && info.year == 2000;
 }
 
+/* NaomiStation: Gun Survivor 2 */
+bool naomi_game_gunstand(const char *path)
+{
+    ArcadeGame info;
+    return arcade_game_info(path, &info) && !strcmp(info.controls, "Gun controller");
+}
+
+const signed char *naomi_game_buttons(const char *path)
+{
+    /* Gun Survivor 2: its trigger (Circle to Flycast) on R2, and its button (Cross) on L2 too, so both can be pressed with
+     * the thumbs on the sticks. Circle takes R2's, which the cabinet doesn't have. */
+    static signed char gunstand[16];
+    if (!naomi_game_gunstand(path))
+        return NULL;
+    for (int b = 0; b < 16; ++b)
+        gunstand[b] = (signed char)b;
+    gunstand[BTN_R2] = BTN_CIRCLE;
+    gunstand[BTN_CIRCLE] = BTN_R2;
+    gunstand[BTN_L2] = BTN_CROSS;
+    return gunstand;
+}
+
+static int16_t stick_axis(float v)
+{
+    return (int16_t)(v < -1.0f ? -32767 : v > 1.0f ? 32767 : (int)(v * 32767.0f));
+}
+
+void naomi_gunstand_pad(PadState *p, int deadzone)
+{
+    const float dead = (float)deadzone / 100.0f;
+    /* each stick rests on its own: the one that walks never turns the gun, nor the other way round */
+    float x = p->lx / 32767.0f, y = p->ly / 32767.0f, turn = p->rx / 32767.0f;
+    const float walk = sqrtf(x * x + y * y), k = walk > dead ? (walk - dead) / (1.0f - dead) / walk : 0.0f;
+    x *= k;
+    y *= k;
+    turn = fabsf(turn) > dead ? copysignf((fabsf(turn) - dead) / (1.0f - dead), turn) : 0.0f;
+    /* Flycast reads the gun's yaw and pitch (turned, slid forwards or back) from the left stick, and its roll (slid
+     * sideways) from the right stick's X, and takes its dead zone off each pair */
+    const float r = sqrtf(turn * turn + y * y), out = r > 0.0f ? (r * (1.0f - dead) + dead) / r : 0.0f;
+    p->lx = stick_axis(turn * out);
+    p->ly = stick_axis(y * out);
+    p->rx = stick_axis(x != 0.0f ? copysignf(fabsf(x) * (1.0f - dead) + dead, x) : 0.0f);
+    p->ry = 0;
+    if (p->buttons & BIT(BTN_START))
+        p->buttons |= BIT(BTN_CROSS);
+}
+
 /* A steering wheel's paddles, left and right, by the game's main set: the cabinet's gear lever, down and up, on the
  * buttons Flycast reads it from (naomi_roms_input.h, by libretro.cpp's nao_joymap and aw_joymap) */
 void naomi_game_paddles(const char *path, int *left, int *right)
@@ -313,6 +361,10 @@ bool arcade_game_info(const char *path, ArcadeGame *out)
                 str_copy(out->about, sizeof(out->about),
                          "A typing game: plug a USB keyboard into the PS5 to play it, for one player. The controller's "
                          "touchpad still inserts a coin.");
+            if (!strcmp(out->controls, "Gun controller"))
+                str_copy(out->about, sizeof(out->about),
+                         "The cabinet has one mounted gun: slid to walk, turned to look. The left stick walks and sidesteps, the "
+                         "right stick turns, R2 fires, and L2 or Cross changes weapon and picks up items.");
             const char *why = not_playable(GAMES[i].name);
             if (why)
             {

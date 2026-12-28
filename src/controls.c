@@ -395,6 +395,7 @@ static struct
     uint16_t last_x, last_y;
     bool touchpad_aim; /* NaomiStation: a touchscreen game pointed at with the touchpad */
 #if defined(STATION_NAOMI)
+    bool gunstand;     /* Gun Survivor 2: the sticks are its mounted gun */
     bool maracas;      /* a maraca game, played with a controller in each hand when there are two */
     int maraca_hands;  /* the controllers that are maracas now: 0, 2 or 4 */
     Maraca maraca[SwanStationPS5_MAX_PADS];
@@ -468,6 +469,7 @@ void controls_start(const Game *g, const Settings *s)
     C.touchpad_aim = C.gun && s->touchpad_aim && g && naomi_game_touchscreen(g->path);
 #endif
 #if defined(STATION_NAOMI)
+    C.gunstand = !C.gun && g && naomi_game_gunstand(g->path);
     C.maracas = s->maracas && !C.gun && g && naomi_game_maracas(g->path);
     C.maraca_heights = C.maracas && naomi_game_maracas_2000(g->path);
     plat_pad_motion((C.gun != 0 && !C.touchpad_aim) || C.maracas);
@@ -748,6 +750,10 @@ static void update_triggers(int port, const Settings *s)
     }
     else if (s->trigger_effects >= 2)
         l2 = r2 = trigger_feel(s->trigger_effects);
+#if defined(STATION_NAOMI)
+    else if (s->trigger_effects == 1 && C.gunstand)
+        r2 = (PlatTrigger){TRIGGER_WEAPON, {3, 6, 6}}; /* the mounted gun's trigger; L2 is only its button */
+#endif
     else if (s->trigger_effects == 1 && C.gun && port < C.guns)
     {
         PlatTrigger click = {TRIGGER_WEAPON, {3, 6, 6}}; /* a gun's trigger: resists, then gives */
@@ -879,6 +885,10 @@ void controls_apply(PadState pads[SwanStationPS5_MAX_PADS], const Settings *s, f
         }
         if (C.gun && i < C.guns)
             update_gun(p, dt, i);
+#if defined(STATION_NAOMI)
+        if (C.gunstand)
+            naomi_gunstand_pad(p, NAOMI_DEADZONE);
+#endif
         if (C.special == 2 && i == 0)
         {
             /* the touchpad moves the pointer by how far the finger slid; the
