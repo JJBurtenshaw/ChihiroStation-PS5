@@ -71,11 +71,14 @@ index e41336b..13da762 100644
  	if (bootId->country != 0 && (bootId->country & (1 << config::Region)) == 0)
  	{
 diff --git a/core/hw/naomi/gdcartridge.cpp b/core/hw/naomi/gdcartridge.cpp
-index f895ad6ec..25363905f 100644
+index f895ad6ec..21fc1b43f 100644
 --- a/core/hw/naomi/gdcartridge.cpp
 +++ b/core/hw/naomi/gdcartridge.cpp
-@@ -22,7 +22,9 @@
+@@ -20,9 +20,12 @@
+ #include "hw/mem/addrspace.h"
+ #include "serialize.h"
  #include "hw/sh4/sh4_sched.h"
++#include "hw/sh4/sh4_mem.h"
  #include "naomi.h"
  #include "oslib/i18n.h"
 +#include "oslib/oslib.h"
@@ -84,7 +87,7 @@ index f895ad6ec..25363905f 100644
  
  /*
  
-@@ -451,15 +453,84 @@ void GDCartridge::read_gdrom(Disc *gdrom, u32 sector, u8* dst, u32 count, LoadPr
+@@ -451,15 +454,134 @@ void GDCartridge::read_gdrom(Disc *gdrom, u32 sector, u8* dst, u32 count, LoadPr
  	gdrom->ReadSectors(sector + 150, count, dst, 2048, false, progress);
  }
  
@@ -155,6 +158,56 @@ index f895ad6ec..25363905f 100644
 +	return bootPhase != BootOver;
 +}
 +
++// The screen is there while its countdown, in frames from 18000, runs down in the game's memory: no other sign is
++// needed, and Start is let go as soon as it stops, so the title screen never sees a press of its own
++namespace
++{
++constexpr u32 SKIP_COUNTDOWN = 0x0da06d9c;	// Ikaruga's (one version only, GDL-0010)
++constexpr u32 SKIP_FROM = 18000;
++constexpr u32 SKIP_FRAMES = 3000;			// from the machine's start: the screen comes at 1050
++constexpr int SKIP_SEEN = 3;				// times it's seen running down before Start is pressed
++constexpr int SKIP_STILL = 3;				// frames without a change: it has stopped
++constexpr int SKIP_HOLD = 60;				// frames Start is held at most
++std::atomic<bool> skipScreen;
++u32 skipLast, skipFrame;
++int skipSeen, skipStill, skipHeld;
++
++void skipStart(bool on)
++{
++	skipLast = skipFrame = 0;
++	skipSeen = skipStill = skipHeld = 0;
++	skipScreen = on;
++}
++}
++
++bool gdPressStart()
++{
++	if (!skipScreen)
++		return false;
++	const u32 count = *(const u32 *)&mem_b[SKIP_COUNTDOWN & RAM_MASK];
++	if (count >= SKIP_FROM || count < SKIP_FROM - SKIP_FRAMES || count > skipLast || skipLast - count > 4)
++		skipSeen = 0;		// not there, or only just
++	else if (count < skipLast)
++	{
++		skipSeen++;
++		skipStill = 0;
++	}
++	else
++		skipStill++;
++	skipLast = count;
++	const bool there = skipSeen >= SKIP_SEEN && skipStill < SKIP_STILL;
++	if (++skipFrame > SKIP_FRAMES || skipHeld >= SKIP_HOLD || (skipHeld > 0 && !there))
++	{
++		if (skipHeld > 0)
++			NOTICE_LOG(NAOMI, "GD-ROM: the brightness screen %s", there ? "stays: Start didn't end it" : "skipped");
++		skipScreen = false;
++		return false;
++	}
++	if (there)
++		skipHeld++;
++	return there;
++}
++
  void GDCartridge::device_start(LoadProgress *progress, std::vector<u8> *digest)
  {
 +	endReadAhead();
@@ -170,7 +223,7 @@ index f895ad6ec..25363905f 100644
  
  	char name[128];
  	memset(name,'\0',128);
-@@ -522,6 +593,31 @@ void GDCartridge::device_start(LoadProgress *progress, std::vector<u8> *digest)
+@@ -522,6 +644,31 @@ void GDCartridge::device_start(LoadProgress *progress, std::vector<u8> *digest)
  					WARN_LOG(NAOMI, "Opening parent chd failed: %s", e.what());
  				}
  			}
@@ -202,7 +255,7 @@ index f895ad6ec..25363905f 100644
  			if (gdrom == nullptr)
  				throw NaomiCartException(strprintf(i18n::T("Naomi GDROM: Cannot open %s.chd"), gdrom_path.c_str()));
  		}
-@@ -600,11 +696,23 @@ void GDCartridge::device_start(LoadProgress *progress, std::vector<u8> *digest)
+@@ -600,11 +747,24 @@ void GDCartridge::device_start(LoadProgress *progress, std::vector<u8> *digest)
  			if (dimm_data_size != file_rounded_size)
  				memset(dimm_data + file_rounded_size, 0, dimm_data_size - file_rounded_size);
  
@@ -217,6 +270,7 @@ index f895ad6ec..25363905f 100644
  
  			des_generate_subkeys(rev64(key), des_subkeys);
 +			bootStart();
++			skipStart(strcmp(gdrom_name, "gdl-0010") == 0);
 +			waits = 0;
 +			waitedUs = 0;
 +			nextSegment = 0;
@@ -229,7 +283,7 @@ index f895ad6ec..25363905f 100644
  		}
  
  		if (!dimm_data)
-@@ -612,25 +720,86 @@ void GDCartridge::device_start(LoadProgress *progress, std::vector<u8> *digest)
+@@ -612,25 +772,86 @@ void GDCartridge::device_start(LoadProgress *progress, std::vector<u8> *digest)
  	}
  }
  
@@ -256,7 +310,18 @@ index f895ad6ec..25363905f 100644
  	{
 -		if (loadedSegments[segment])
 +		if (loadedSegments[segment].load(std::memory_order_acquire))
-+			continue;
+ 			continue;
+-		DEBUG_LOG(NAOMI, "Loading segment %d", segment);
+-		// load data
+-		read_gdrom(gdrom.get(), file_start + (segment * SEGMENT_SIZE) / 2048,
+-				dimm_data + segment * SEGMENT_SIZE,
+-				SEGMENT_SIZE / 2048,
+-				nullptr);
+-		// decrypt loaded data
+-		u64 *pData = (u64 *)(dimm_data + segment * SEGMENT_SIZE);
+-		for (u32 i = 0; i < SEGMENT_SIZE; i += 8, pData++)
+-			*pData = des_encrypt_decrypt<true>(*pData, des_subkeys);
+-		loadedSegments[segment] = true;
 +		const auto start = std::chrono::steady_clock::now();
 +		nextSegment = segment + 1;
 +		gameWaiting++;	// the thread lets go of the disc after the piece it's at
@@ -293,18 +358,7 @@ index f895ad6ec..25363905f 100644
 +		if (segment >= fileSegments)
 +			segment = 0;
 +		if (loadedSegments[segment].load(std::memory_order_relaxed))
- 			continue;
--		DEBUG_LOG(NAOMI, "Loading segment %d", segment);
--		// load data
--		read_gdrom(gdrom.get(), file_start + (segment * SEGMENT_SIZE) / 2048,
--				dimm_data + segment * SEGMENT_SIZE,
--				SEGMENT_SIZE / 2048,
--				nullptr);
--		// decrypt loaded data
--		u64 *pData = (u64 *)(dimm_data + segment * SEGMENT_SIZE);
--		for (u32 i = 0; i < SEGMENT_SIZE; i += 8, pData++)
--			*pData = des_encrypt_decrypt<true>(*pData, des_subkeys);
--		loadedSegments[segment] = true;
++			continue;
 +		loadSegment(segment);
 +		lock.unlock();	// the game's turn, if it's waiting
 +		lock.lock();
@@ -328,7 +382,7 @@ index f895ad6ec..25363905f 100644
  }
  
  void GDCartridge::device_reset()
-@@ -646,6 +815,7 @@ void *GDCartridge::GetDmaPtr(u32 &size)
+@@ -646,6 +867,7 @@ void *GDCartridge::GetDmaPtr(u32 &size)
  	}
  	dimm_cur_address = DmaOffset & (dimm_data_size-1);
  	size = std::min(size, dimm_data_size - dimm_cur_address);
@@ -336,7 +390,7 @@ index f895ad6ec..25363905f 100644
  	loadSegments(dimm_cur_address, size);
  	return dimm_data + dimm_cur_address;
  }
-@@ -659,6 +829,7 @@ bool GDCartridge::Read(u32 offset, u32 size, void *dst)
+@@ -659,6 +881,7 @@ bool GDCartridge::Read(u32 offset, u32 size, void *dst)
  	}
  	u32 addr = offset & (dimm_data_size - 1);
  	size = std::min(size, dimm_data_size - addr);
@@ -344,28 +398,30 @@ index f895ad6ec..25363905f 100644
  	loadSegments(addr, size);
  	memcpy(dst, &dimm_data[addr], size);
  	return true;
-@@ -673,6 +844,8 @@ GDCartridge::GDCartridge(u32 size) : NaomiCartridge(size)
+@@ -673,6 +896,9 @@ GDCartridge::GDCartridge(u32 size) : NaomiCartridge(size)
  
  GDCartridge::~GDCartridge()
  {
 +	endReadAhead();
 +	bootPhase = BootOver;
++	skipScreen = false;
  	free(dimm_data);
  	sh4_sched_unregister(schedId);
  }
-@@ -851,6 +1024,7 @@ void GDCartridge::Serialize(Serializer &ser) const
+@@ -851,6 +1077,8 @@ void GDCartridge::Serialize(Serializer &ser) const
  void GDCartridge::Deserialize(Deserializer &deser)
  {
  	NaomiCartridge::Deserialize(deser);
++	skipScreen = false;
 +	bootPhase = BootOver;	// a saved state is a game already started
  	if (deser.version() >= Deserializer::V53)
  	{
  		deser >> dimm_command;
 diff --git a/core/hw/naomi/gdcartridge.h b/core/hw/naomi/gdcartridge.h
-index a220fd794..67fd4806d 100644
+index a220fd794..f45eb5a4d 100644
 --- a/core/hw/naomi/gdcartridge.h
 +++ b/core/hw/naomi/gdcartridge.h
-@@ -12,6 +12,16 @@
+@@ -12,6 +12,19 @@
  #pragma once
  #include "naomi_cart.h"
  #include "imgread/common.h"
@@ -379,10 +435,13 @@ index a220fd794..67fd4806d 100644
 +// as fast as it can: a frame of it done, with sound in it or not; and whether it's still going on
 +void gdBootFrame(bool sound);
 +bool gdBooting();
++// Start to be pressed for the player in this frame: Ikaruga's screen for setting the cabinet's brightness, which waits
++// five minutes for it at each start
++bool gdPressStart();
  
  class GDCartridge: public NaomiCartridge
  {
-@@ -70,13 +80,26 @@ protected:
+@@ -70,13 +83,26 @@ protected:
  	static constexpr u16 DIMM_STATUS = 0x111;
  	int schedId;
  
@@ -410,7 +469,7 @@ index a220fd794..67fd4806d 100644
  	static constexpr u32 SEGMENT_SIZE = 16_KB;
  	std::unique_ptr<Disc> gdrom;
  	u32 file_start = 0;
-@@ -86,6 +109,8 @@ private:
+@@ -86,6 +112,8 @@ private:
  	void device_reset();
  
  	void read_gdrom(Disc *gdrom, u32 sector, u8* dst, u32 count = 1, LoadProgress *progress = nullptr);
@@ -1162,7 +1221,7 @@ index e618087b7..9891077b1 100644
  #define PAGE_SIZE 4096
  #endif
 diff --git a/shell/libretro/libretro.cpp b/shell/libretro/libretro.cpp
-index 1117ca143..97427f206 100644
+index 1117ca143..bf7c779df 100644
 --- a/shell/libretro/libretro.cpp
 +++ b/shell/libretro/libretro.cpp
 @@ -61,6 +61,8 @@
@@ -1400,6 +1459,15 @@ index 1117ca143..97427f206 100644
  
  			bool force_offscreen = false;
  
+@@ -3579,6 +3728,8 @@ void os_UpdateInputState()
+ 	UpdateInputState(1);
+ 	UpdateInputState(2);
+ 	UpdateInputState(3);
++	if (gdPressStart())	// NaomiStation
++		kcode[0] &= ~NAOMI_START_KEY;
+ }
+ 
+ static void updateVibration(u32 port, float power, float inclination, u32 durationMs)
 diff --git a/shell/libretro/oslib.cpp b/shell/libretro/oslib.cpp
 index 87c41a8f1..61484748d 100644
 --- a/shell/libretro/oslib.cpp
