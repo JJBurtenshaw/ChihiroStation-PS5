@@ -5,7 +5,9 @@
 - The Typing of the Dead, Lupin the Typing and La Keyboard are played with a USB keyboard
 - Separate releases of a game are versions of one: Virtua Fighter 4 and its Version C, Melty Blood Act Cadenza,
   Initial D Ver. 3, Club Kart, Club Kart Prize, Shootout Pool Prize, Shakatto Tambourine and Mushiking 2003 Second
-- Soreike! Anpanman Popcorn Koujou 2 is hidden with the games that can't be played here: it runs a popcorn vending machine
+- More games that can't really be played on a PS5 are hidden by default, and Details says why: Derby Owners Club, the
+  games played with cards (Mushiking, Dinosaur King, Love and Berry, Battle Racer), Block PeePoo, Heat Up Hockey Image,
+  Oinori-daimyoujin Matsuri, Inu no Osanpo / Dog Walking and Soreike! Anpanman Popcorn Koujou 2
 
 ## 0.2.0
 
