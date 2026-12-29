@@ -40,6 +40,7 @@
     {"dybb99", "Bat and joystick", 0},
     {"dybbnao", "Bat and joystick", 0},
     {"f355", "Steering wheel", 0},
+    {"f355p", "Steering wheel", 0},
     {"f355twin", "Steering wheel", 0},
     {"f355twinp", "Steering wheel", 0},
     {"f355twn2", "Steering wheel", 0},

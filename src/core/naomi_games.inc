@@ -88,6 +88,7 @@
     {"dygolf", "", "Virtua Golf / Dynamic Golf", "Rev A, GDS-0009A", "Sega", 2001, "Naomi", "GD-ROM", 0, "", "naomi"},
     {"dygolfp", "dygolf", "Virtua Golf / Dynamic Golf", "prototype", "Sega", 2001, "Naomi", "Cartridge", 0, "dygolf", "naomi"},
     {"f355", "", "Ferrari F355 Challenge", "deluxe, no link", "Sega", 1999, "Naomi", "Cartridge", 0, "", "f355dlx"},
+    {"f355p", "f355", "Ferrari F355 Challenge", "deluxe, no link, prototype", "Sega", 1999, "Naomi", "Cartridge", 0, "", "f355dlx"},
     {"f355twin", "f355", "Ferrari F355 Challenge", "twin/deluxe", "Sega", 1999, "Naomi", "Cartridge", 0, "", "f355bios"},
     {"f355twinp", "f355", "Ferrari F355 Challenge", "twin/deluxe, preview", "Sega", 1999, "Naomi", "Cartridge", 0, "f355twin", "f355bios"},
     {"f355twn2", "", "Ferrari F355 Challenge 2 - International Course Edition", "twin/deluxe", "Sega", 2001, "Naomi", "Cartridge", 0, "", "f355bios"},

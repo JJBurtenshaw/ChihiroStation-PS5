@@ -91,12 +91,32 @@ enum Item
 };
 
 #if defined(STATION_NAOMI)
-/* F355 Challenge Twin's two boards: the screen board's picture (the game), or the main board's (its test menu) */
-static void multiboard_screen_toggle(void)
+/* F355 Challenge: how its three screens are shown (kept: Settings' F355 Challenge screens), or the main board's picture
+ * (its test menu; for this time only). The Twin has one screen: that or the main board's. */
+static const char *multiboard_view_name(void)
 {
-    const int next = host_multiboard_screen() == 2 ? 1 : 2;
-    host_multiboard_screen_set(next);
-    app_toast(next == 2 ? tr("Main board") : tr("Screen board"));
+    static const char *const NAMES[MULTIBOARD_VIEWS] = {"Cabinet",  "Cabinet, closer",    "In a row, with gaps",
+                                                        "In a row", "Middle screen only", "Main board"};
+    const int view = host_multiboard_view();
+    return host_multiboard_screens() < 3 && view != MULTIBOARD_MAIN ? tr("Screen board") : tr(NAMES[view]);
+}
+
+static void multiboard_view_step(int by)
+{
+    const int view = host_multiboard_view();
+    if (host_multiboard_screens() < 3)
+        host_multiboard_view_set(view == MULTIBOARD_MAIN ? app.settings.f355_view : MULTIBOARD_MAIN);
+    else
+    {
+        const int next = (view + by + MULTIBOARD_VIEWS) % MULTIBOARD_VIEWS;
+        host_multiboard_view_set(next);
+        if (next != MULTIBOARD_MAIN)
+        {
+            app.settings.f355_view = app.global.f355_view = next;
+            app_save_settings();
+        }
+    }
+    app_toast(multiboard_view_name());
     sfx_play(SFX_CLICK);
 }
 #endif
@@ -224,8 +244,10 @@ static bool item_shown_now(int i)
         return app.game != NULL;
 #endif
 #if defined(STATION_NAOMI)
-    if (i == MI_SCREENS) /* F355 Challenge Twin: the screen board's picture, or the main board's */
-        return host_multiboard_screen() > 0;
+    if (i == MI_SCREENS) /* F355 Challenge: its three screens' layout, or the main board's picture */
+        return host_multiboard_screens() > 0;
+    if ((i == MI_SAVE || i == MI_LOAD) && host_multiboard_screens() > 0) /* (several linked boards: no states) */
+        return false;
 #endif
     if (i == MI_COIN || i == MI_TEST || i == MI_BUTTONS || i == MI_SCREENS)
         return false;
@@ -625,8 +647,8 @@ void menu_screen(uint32_t pressed)
     }
 #endif
 #if defined(STATION_NAOMI)
-    if (M.cursor == MI_SCREENS && host_multiboard_screen() > 0 && (left || right))
-        multiboard_screen_toggle();
+    if (M.cursor == MI_SCREENS && host_multiboard_screens() > 0 && (left || right))
+        multiboard_view_step(right ? 1 : -1);
 #endif
     if (M.cursor == MI_TEST_MENU && app_test_menu_offered() && (left || right))
         test_menu_toggle();
@@ -800,7 +822,7 @@ void menu_screen(uint32_t pressed)
         case MI_SCREENS:
         {
 #if defined(STATION_NAOMI)
-            multiboard_screen_toggle();
+            multiboard_view_step(1);
 #else
             const bool both = embedded_screens() != 2;
             embedded_screens_set(both);
@@ -966,7 +988,7 @@ void menu_screen(uint32_t pressed)
 #if defined(STATION_NAOMI)
         else if (i == MI_SCREENS)
         {
-            str_copy(value, sizeof(value), host_multiboard_screen() == 2 ? tr("Main board") : tr("Screen board"));
+            str_copy(value, sizeof(value), multiboard_view_name());
             draw_choice(x + w - 16, y + 12, 42, 22, TH_PILL, TH_TEXT_SOFT, value);
             value[0] = '\0';
         }
