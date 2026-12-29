@@ -280,7 +280,8 @@ static const char *not_playable(const char *set)
         const char *name; /* a set, or with a trailing '*' a family */
         const char *why;
     } NOT_PLAYABLE[] = {
-        {"f355*", "It runs on linked boards (a main board and its screen boards). They start here as two copies of Flycast, but Flycast's multiboard emulation stops before the race, in its own app too."},
+        {"f355twinp", "A preview version of F355 Challenge Twin that waits for other cabinets on its network at start, and goes no further. F355 Challenge Twin itself works."},
+        {"f355p", "A prototype of F355 Challenge Deluxe that Flycast doesn't have in its game list. F355 Challenge Deluxe itself works."},
         {"sgdrvsim", "It needs its networked cabinets and their instructor's station."},
         {"mj1", "It plays against others over Sega's online network, which is gone, with a member card."},
         {"wccf*", "It needs its card reader and printer, and the satellite seats linked to its main unit."},

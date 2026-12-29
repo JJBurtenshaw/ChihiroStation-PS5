@@ -171,19 +171,21 @@ sed 's/.*/& fc_&/' "$work/api.txt" >"$work/rename.txt"
 # board and shared memory; a second copy's use of the first copy's Vulkan device; the name of a control; a light gun moved;
 # a driving game's force feedback; whether a GD-ROM game is still starting
 cp "$work/api.txt" "$work/keep.txt"
-printf '%s\n' flycast_load_progress flycast_multiboard_setup flycast_vulkan_share flycast_control_name \
+printf '%s\n' flycast_load_progress flycast_multiboard_setup flycast_multiboard_stop flycast_vulkan_share flycast_control_name \
     flycast_lightgun_shift flycast_haptic_callback flycast_booting >>"$work/keep.txt"
 "$objcopy" --keep-global-symbols="$work/keep.txt" "$work/flycast.o" "$work/flycast-local.o"
 "$objcopy" --redefine-syms="$work/rename.txt" "$work/flycast-local.o" "$work/flycast-$target.o"
-# A second copy of the whole core, its own globals, for a multiboard game's slave board (F355 Challenge's): its API
-# fc2_retro_*, its own functions fc2_flycast_*
-{ sed 's/.*/& fc2_&/' "$work/api.txt"; printf '%s fc2_%s\n' flycast_load_progress flycast_load_progress \
-    flycast_multiboard_setup flycast_multiboard_setup flycast_vulkan_share flycast_vulkan_share \
-    flycast_control_name flycast_control_name flycast_lightgun_shift flycast_lightgun_shift \
-    flycast_haptic_callback flycast_haptic_callback flycast_booting flycast_booting; } >"$work/rename2.txt"
-"$objcopy" --redefine-syms="$work/rename2.txt" "$work/flycast-local.o" "$work/flycast2-$target.o"
+# Three more copies of the whole core, each its own globals, for a multiboard game's slave boards (F355 Challenge: one
+# for the Twin's screen, three for the Deluxe's): their APIs fc2_retro_* to fc4_retro_*, their own functions
+# fc2_flycast_* to fc4_flycast_*
+copies=("$work/flycast-$target.o")
+for copy in 2 3 4; do
+    sed "s/.*/& fc${copy}_&/" "$work/keep.txt" >"$work/rename$copy.txt"
+    "$objcopy" --redefine-syms="$work/rename$copy.txt" "$work/flycast-local.o" "$work/flycast$copy-$target.o"
+    copies+=("$work/flycast$copy-$target.o")
+done
 rm -f "$out/libflycast.a"
-"$ar" rcs "$out/libflycast.a" "$work/flycast-$target.o" "$work/flycast2-$target.o"
+"$ar" rcs "$out/libflycast.a" "${copies[@]}"
 # What the archive still needs from the app (libc, libm, libstdc++, Vulkan's loader...): listed for the PS5's link
 "$nm" --undefined-only "$work/flycast-$target.o" | awk '{print $NF}' | sort -u >"$out/imports.txt"
 echo "==> [flycast] $(wc -l <"$work/api.txt") libretro functions as fc_retro_*, $(wc -l <"$out/imports.txt") imports"

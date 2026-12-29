@@ -17,6 +17,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#define WALL_TEST 1
+#include "../../../src/platform/vk/vk_wall.c" /* the app's three-screen picture, drawn here too */
 
 void fc_retro_set_environment(retro_environment_t);
 void fc_retro_set_video_refresh(retro_video_refresh_t);
@@ -37,22 +39,27 @@ bool fc_retro_serialize(void *, size_t);
 bool fc_retro_unserialize(const void *, size_t);
 void *fc_retro_get_memory_data(unsigned);
 size_t fc_retro_get_memory_size(unsigned);
-/* the second copy of the core (a multiboard game's slave board) and NaomiStation's own functions */
-void fc2_retro_set_environment(retro_environment_t);
-void fc2_retro_set_video_refresh(retro_video_refresh_t);
-void fc2_retro_set_audio_sample(retro_audio_sample_t);
-void fc2_retro_set_audio_sample_batch(retro_audio_sample_batch_t);
-void fc2_retro_set_input_poll(retro_input_poll_t);
-void fc2_retro_set_input_state(retro_input_state_t);
-void fc2_retro_init(void);
-void fc2_retro_deinit(void);
-bool fc2_retro_load_game(const struct retro_game_info *);
-void fc2_retro_unload_game(void);
-void fc2_retro_run(void);
-void flycast_multiboard_setup(void *(*shared)(size_t), int board);
+/* the other copies of the core (a multiboard game's slave boards) and NaomiStation's own functions */
+#define SLAVE_COPY(n)                                                                                                  \
+    void fc##n##_retro_set_environment(retro_environment_t);                                                           \
+    void fc##n##_retro_set_video_refresh(retro_video_refresh_t);                                                       \
+    void fc##n##_retro_set_audio_sample(retro_audio_sample_t);                                                         \
+    void fc##n##_retro_set_audio_sample_batch(retro_audio_sample_batch_t);                                             \
+    void fc##n##_retro_set_input_poll(retro_input_poll_t);                                                             \
+    void fc##n##_retro_set_input_state(retro_input_state_t);                                                           \
+    void fc##n##_retro_init(void);                                                                                     \
+    void fc##n##_retro_deinit(void);                                                                                   \
+    bool fc##n##_retro_load_game(const struct retro_game_info *);                                                      \
+    void fc##n##_retro_unload_game(void);                                                                              \
+    void fc##n##_retro_run(void);                                                                                      \
+    void fc##n##_flycast_multiboard_setup(void *(*shared)(size_t), int board, int slaves);                             \
+    void fc##n##_flycast_vulkan_share(PFN_vkGetInstanceProcAddr, VkInstance, VkDevice);
+SLAVE_COPY(2)
+SLAVE_COPY(3)
+SLAVE_COPY(4)
+void flycast_multiboard_setup(void *(*shared)(size_t), int board, int slaves);
+void flycast_multiboard_stop(void);
 bool flycast_booting(void);
-void fc2_flycast_multiboard_setup(void *(*shared)(size_t), int board);
-void fc2_flycast_vulkan_share(PFN_vkGetInstanceProcAddr, VkInstance, VkDevice);
 
 static const char *sysdir = ".", *savedir = ".";
 static unsigned frames, hw_frames, dupes, fw, fh;
@@ -73,8 +80,9 @@ typedef struct
     VkImageLayout layout;
     VkFormat format;
     uint32_t width, height;
+    struct retro_vulkan_image whole;
 } Shown;
-static Shown shown, shown2; /* the master's (the core's), and a multiboard slave's */
+static Shown shown, slave_shown[3]; /* the master's (the core's), and the multiboard slaves' */
 
 static void hw_set_image(void *handle, const struct retro_vulkan_image *image, uint32_t n, const VkSemaphore *s,
                          uint32_t family)
@@ -84,6 +92,10 @@ static void hw_set_image(void *handle, const struct retro_vulkan_image *image, u
     to->image = image ? image->create_info.image : VK_NULL_HANDLE;
     to->layout = image ? image->image_layout : VK_IMAGE_LAYOUT_UNDEFINED;
     to->format = image ? image->create_info.format : VK_FORMAT_UNDEFINED;
+    if (image)
+        to->whole = *image;
+    else
+        memset(&to->whole, 0, sizeof(to->whole));
 }
 static uint32_t hw_get_sync_index(void *handle) { (void)handle; return 0; }
 static uint32_t hw_get_sync_index_mask(void *handle) { (void)handle; return 1; }
@@ -323,11 +335,12 @@ static bool env(unsigned cmd, void *data)
     }
 }
 
-/* A multiboard game's slave board (FC_MULTIBOARD=1): the second copy of the core, its board 1, its "game" its BIOS set
- * beside the game (f355bios). It draws with the master's device (the app has one screen); its own environment keeps
- * its renderer's callbacks apart and gives it an interface whose set_image is its own. */
-static struct retro_hw_render_callback hw2;
-static struct retro_hw_render_interface_vulkan hw_interface2;
+/* A multiboard game's slave boards (FC_MULTIBOARD=1, a twin cabinet's one, or 3, a deluxe one's): each another copy of
+ * the core, its "game" its BIOS set beside the game (f355bios). They draw with the master's device (the app has one
+ * screen); each one's own environment keeps its renderer's callbacks apart and gives it an interface whose set_image
+ * is its own. */
+static struct retro_hw_render_callback slave_hw[3];
+static struct retro_hw_render_interface_vulkan slave_interface[3];
 static void *shared_block;
 static void *shared_memory(size_t size)
 {
@@ -335,22 +348,26 @@ static void *shared_memory(size_t size)
         shared_block = calloc(1, size);
     return shared_block;
 }
-static bool env2(unsigned cmd, void *data)
+static bool slave_env(int slave, unsigned cmd, void *data)
 {
     switch (cmd)
     {
     case RETRO_ENVIRONMENT_SET_HW_RENDER:
-        hw2 = *(struct retro_hw_render_callback *)data;
+        slave_hw[slave] = *(struct retro_hw_render_callback *)data;
         return true;
     case RETRO_ENVIRONMENT_SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE:
         return true;
     case RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE:
-        *(const struct retro_hw_render_interface **)data = (const struct retro_hw_render_interface *)&hw_interface2;
+        *(const struct retro_hw_render_interface **)data =
+            (const struct retro_hw_render_interface *)&slave_interface[slave];
         return true;
     default:
         return env(cmd, data);
     }
 }
+static bool slave_env0(unsigned cmd, void *data) { return slave_env(0, cmd, data); }
+static bool slave_env1(unsigned cmd, void *data) { return slave_env(1, cmd, data); }
+static bool slave_env2(unsigned cmd, void *data) { return slave_env(2, cmd, data); }
 static void video2(const void *d, unsigned w, unsigned h, size_t pitch) { (void)d, (void)w, (void)h, (void)pitch; }
 static void sample2(int16_t l, int16_t r) { (void)l, (void)r; }
 static size_t batch2(const int16_t *d, size_t n) { (void)d; return n; }
@@ -372,37 +389,63 @@ static void video(const void *d, unsigned w, unsigned h, size_t pitch)
 static void sample(int16_t l, int16_t r) { (void)l, (void)r; ++samples; }
 static size_t batch(const int16_t *d, size_t n) { (void)d; samples += n; return n; }
 static void poll(void) {}
-static bool slave_start(const char *game)
+static const struct
 {
-    hw_interface2 = hw_interface;
-    hw_interface2.handle = &shown2;
-    fc2_retro_set_environment(env2);
-    fc2_retro_set_video_refresh(video2);
-    fc2_retro_set_audio_sample(sample2);
-    fc2_retro_set_audio_sample_batch(batch2);
-    fc2_retro_set_input_poll(poll);
-    fc2_retro_set_input_state(state2);
-    fc2_flycast_multiboard_setup(shared_memory, 1);
-    fc2_retro_init();
+    retro_environment_t environment;
+    void (*set_environment)(retro_environment_t);
+    void (*set_video_refresh)(retro_video_refresh_t);
+    void (*set_audio_sample)(retro_audio_sample_t);
+    void (*set_audio_sample_batch)(retro_audio_sample_batch_t);
+    void (*set_input_poll)(retro_input_poll_t);
+    void (*set_input_state)(retro_input_state_t);
+    void (*init)(void);
+    void (*deinit)(void);
+    bool (*load_game)(const struct retro_game_info *);
+    void (*unload_game)(void);
+    void (*run)(void);
+    void (*multiboard_setup)(void *(*shared)(size_t), int board, int slaves);
+    void (*vulkan_share)(PFN_vkGetInstanceProcAddr, VkInstance, VkDevice);
+} slave_core[3] = {
+#define SLAVE_API(env, n)                                                                                              \
+    {env, fc##n##_retro_set_environment, fc##n##_retro_set_video_refresh, fc##n##_retro_set_audio_sample,              \
+     fc##n##_retro_set_audio_sample_batch, fc##n##_retro_set_input_poll, fc##n##_retro_set_input_state,                \
+     fc##n##_retro_init, fc##n##_retro_deinit, fc##n##_retro_load_game, fc##n##_retro_unload_game, fc##n##_retro_run,  \
+     fc##n##_flycast_multiboard_setup, fc##n##_flycast_vulkan_share}
+    SLAVE_API(slave_env0, 2), SLAVE_API(slave_env1, 3), SLAVE_API(slave_env2, 4)};
+
+static bool slave_start(int slave, int slaves, const char *game)
+{
+    slave_interface[slave] = hw_interface;
+    slave_interface[slave].handle = &slave_shown[slave];
+    slave_core[slave].set_environment(slave_core[slave].environment);
+    slave_core[slave].set_video_refresh(video2);
+    slave_core[slave].set_audio_sample(sample2);
+    slave_core[slave].set_audio_sample_batch(batch2);
+    slave_core[slave].set_input_poll(poll);
+    slave_core[slave].set_input_state(state2);
+    slave_core[slave].multiboard_setup(shared_memory, slave + 1, slaves);
+    slave_core[slave].init();
     static char path[1024];
     snprintf(path, sizeof(path), "%s", game);
     char *slash = strrchr(path, '/');
-    snprintf(slash ? slash + 1 : path, sizeof(path) - (slash ? (size_t)(slash + 1 - path) : 0), "%s",
-             getenv("FC_SLAVE_BIOS") ? getenv("FC_SLAVE_BIOS") : "f355bios");
+    char *name = slash ? slash + 1 : path;
+    const bool deluxe = !strcmp(name, "f355.zip"); /* (its BIOS set is its own) */
+    snprintf(name, sizeof(path) - (size_t)(name - path), "%s",
+             getenv("FC_SLAVE_BIOS") ? getenv("FC_SLAVE_BIOS") : deluxe ? "f355dlx" : "f355bios");
     struct retro_game_info gi = {path, NULL, 0, NULL};
-    if (!fc2_retro_load_game(&gi))
+    if (!slave_core[slave].load_game(&gi))
     {
-        printf("FAIL: the slave board's load (%s)\n", path);
+        printf("FAIL: slave board %d's load (%s)\n", slave + 1, path);
         return false;
     }
-    fc2_flycast_vulkan_share(vkGetInstanceProcAddr, instance, vk.device);
-    if (!hw2.context_reset)
+    slave_core[slave].vulkan_share(vkGetInstanceProcAddr, instance, vk.device);
+    if (!slave_hw[slave].context_reset)
     {
-        printf("FAIL: the slave board has no renderer\n");
+        printf("FAIL: slave board %d has no renderer\n", slave + 1);
         return false;
     }
-    hw2.context_reset();
-    printf("slave board started (%s)\n", path);
+    slave_hw[slave].context_reset();
+    printf("slave board %d started (%s)\n", slave + 1, path);
     return true;
 }
 static unsigned frame_now;
@@ -479,9 +522,9 @@ int main(int argc, char **argv)
     fc_retro_init();
     if (getenv("FC_WHEEL"))
         flycast_haptic_callback(haptic);
-    const bool multiboard = getenv("FC_MULTIBOARD") != NULL;
+    const int multiboard = getenv("FC_MULTIBOARD") ? atoi(getenv("FC_MULTIBOARD")) >= 3 ? 3 : 1 : 0; /* slaves */
     if (multiboard)
-        flycast_multiboard_setup(shared_memory, 0);
+        flycast_multiboard_setup(shared_memory, 0, multiboard);
     struct retro_game_info gi = {game, NULL, 0, NULL};
     if (!fc_retro_load_game(&gi))
     {
@@ -493,8 +536,9 @@ int main(int argc, char **argv)
         printf("FAIL: no Vulkan renderer\n");
         return 1;
     }
-    if (multiboard && !slave_start(game))
-        return 1;
+    for (int i = 0; i < multiboard; ++i)
+        if (!slave_start(i, multiboard, game))
+            return 1;
     fc_retro_set_controller_port_device(0, RETRO_DEVICE_JOYPAD);
     struct retro_system_av_info av;
     fc_retro_get_system_av_info(&av);
@@ -510,8 +554,8 @@ int main(int argc, char **argv)
         fc_retro_run();
         if (booting && !flycast_booting())
             printf("GD-ROM: the game had started after %u frames, %.1f s in\n", frame_now, now() - start);
-        if (multiboard)
-            fc2_retro_run();
+        for (int i = 0; i < multiboard; ++i)
+            slave_core[i].run();
         if (frame_now % every == 0 || frame_now == total)
         {
             char path[64];
@@ -521,10 +565,33 @@ int main(int argc, char **argv)
             if (multiboard)
                 printf(", boards' status %04x\n", shared_block ? *(volatile uint16_t *)shared_block : 0);
             picture = write_picture(path) || picture;
-            if (multiboard)
+            for (int i = 0; i < multiboard; ++i)
             {
-                snprintf(path, sizeof(path), "slave-%05u.ppm", frame_now);
-                picture = write_picture_of(&shown2, path) || picture;
+                snprintf(path, sizeof(path), "slave%d-%05u.ppm", i + 1, frame_now);
+                picture = write_picture_of(&slave_shown[i], path) || picture;
+            }
+            /* a deluxe cabinet's three screens in one picture, each view of the app's (wall<view>-<n>.ppm) */
+            for (int view = 0; multiboard == 3 && view < WALL_VIEWS; ++view)
+            {
+                struct retro_vulkan_image screens[3];
+                bool ready = true;
+                for (int i = 0; i < 3; ++i)
+                {
+                    screens[i] = slave_shown[i].whole;
+                    ready = ready && screens[i].image_view;
+                }
+                const struct retro_vulkan_image *wall =
+                    ready ? wall_draw(&hw_interface, screens, (int)fw, (int)fh, view, 1920, 1080) : NULL;
+                if (!wall)
+                    break;
+                const Shown all = {.image = wall->create_info.image,
+                                   .layout = wall->image_layout,
+                                   .format = wall->create_info.format};
+                const unsigned w = fw, h = fh;
+                snprintf(path, sizeof(path), "wall%d-%05u.ppm", view, frame_now);
+                fw = 1920, fh = 1080;
+                write_picture_of(&all, path);
+                fw = w, fh = h;
             }
         }
     }
@@ -538,12 +605,22 @@ int main(int argc, char **argv)
     bool ok = ss && fc_retro_serialize(st, ss) && fc_retro_unserialize(st, ss);
     printf("state %zu bytes: %s\n", ss, ok ? "saved and restored" : "FAIL");
     for (unsigned i = 0; i < 10; ++i)
-        fc_retro_run();
-    printf("save RAM %zu bytes\n", fc_retro_get_memory_size(RETRO_MEMORY_SAVE_RAM));
-    if (multiboard)
     {
-        fc2_retro_unload_game();
-        fc2_retro_deinit();
+        fc_retro_run();
+        for (int j = 0; j < multiboard; ++j)
+            slave_core[j].run();
+    }
+    printf("save RAM %zu bytes\n", fc_retro_get_memory_size(RETRO_MEMORY_SAVE_RAM));
+    wall_close();
+    if (multiboard)
+        flycast_multiboard_stop();
+    /* the last made first: each copy's fault handler passes on to the one made before it */
+    for (int i = multiboard - 1; i >= 0; --i)
+    {
+        slave_core[i].unload_game();
+        if (slave_hw[i].context_destroy)
+            slave_hw[i].context_destroy();
+        slave_core[i].deinit();
     }
     fc_retro_unload_game();
     fc_retro_deinit();

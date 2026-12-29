@@ -96,6 +96,8 @@ COMBINED_VERSIONS = {
 
 # the sets that aren't MAME's (tools/flycast-ps5.patch adds them to Flycast's list): the set whose maker and year they take
 OURS = {"totde": "totd"}
+# MAME's sets that Flycast can't start, listed so that the shelf knows (and hides) them: src/core/naomi_games.c says why
+NOT_FLYCASTS = [{"name": "f355p", "parent": "", "bios": "f355dlx", "cart": "M2", "chd": "", "desc": ""}]
 
 
 def combined(rows):
@@ -121,7 +123,7 @@ def c_quote(s):
 def main():
     if len(sys.argv) < 3:
         sys.exit(__doc__ or "usage: make-naomi-games.py naomi_roms.cpp <MAME drivers...>")
-    flycast = flycast_games(sys.argv[1])
+    flycast = flycast_games(sys.argv[1]) + NOT_FLYCASTS
     mame = mame_games(sys.argv[2:])
     names = {g["name"] for g in flycast}
     out = []
