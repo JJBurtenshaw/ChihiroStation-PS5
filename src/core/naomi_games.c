@@ -193,19 +193,77 @@ bool naomi_game_gunstand(const char *path)
     return arcade_game_info(path, &info) && !strcmp(info.controls, "Gun controller");
 }
 
+/* A steering wheel's paddles, left and right, by the game's main set: the cabinet's gear lever (or shift paddles), down and
+ * up, on the buttons Flycast reads it from (naomi_roms_input.h, by libretro.cpp's nao_joymap and aw_joymap). True when
+ * they are gears. */
+static bool paddles_of(const char *path, int *left, int *right)
+{
+    static const struct
+    {
+        const char *set; /* a main set, or with a trailing '*' a family */
+        int left, right;
+        bool gears;
+    } PADDLES[] = {
+        {"initd*", BTN_CIRCLE, BTN_CROSS, true},       /* gear down, gear up */
+        {"inidv3c*", BTN_CIRCLE, BTN_CROSS, true},
+        {"f355*", BTN_CROSS, BTN_CIRCLE, true},        /* the cabinet's own paddles, left and right */
+        {"crzytaxi", BTN_DOWN, BTN_UP, true},          /* reverse, drive */
+        {"ftspeed", BTN_DOWN, BTN_UP, true},           /* low, high */
+        {"maxspeed", BTN_DOWN, BTN_UP, true},
+        {"18wheel*", BTN_SQUARE, BTN_CIRCLE, true},    /* reverse, low / high */
+        {"kingrt66*", BTN_SQUARE, BTN_TRIANGLE, true}, /* low, high */
+        {"tokyobus", BTN_CIRCLE, BTN_SQUARE, true},    /* reverse, front */
+        {"jambo", BTN_CROSS, BTN_CIRCLE, true},        /* the lever down, up */
+        {"alienfnt*", BTN_CROSS, BTN_SQUARE, false},   /* left shot, right shot */
+    };
+    *left = BTN_L1;
+    *right = BTN_R1;
+    const char *slash = strrchr(path ? path : "", '/');
+    const char *name = slash ? slash + 1 : path ? path : "";
+    const size_t length = strcspn(name, ".");
+    for (size_t i = 0; i < sizeof(PADDLES) / sizeof(PADDLES[0]); ++i)
+    {
+        const size_t n = strlen(PADDLES[i].set);
+        const bool family = PADDLES[i].set[n - 1] == '*';
+        if (family ? !strncasecmp(name, PADDLES[i].set, n - 1) : length == n && !strncasecmp(name, PADDLES[i].set, n))
+        {
+            *left = PADDLES[i].left;
+            *right = PADDLES[i].right;
+            return PADDLES[i].gears;
+        }
+    }
+    return false;
+}
+
+void naomi_game_paddles(const char *path, int *left, int *right)
+{
+    paddles_of(path, left, right);
+}
+
 const signed char *naomi_game_buttons(const char *path)
 {
-    /* Gun Survivor 2: its trigger (Circle to Flycast) on R2, and its button (Cross) on L2 too, so both can be pressed with
-     * the thumbs on the sticks. Circle takes R2's, which the cabinet doesn't have. */
-    static signed char gunstand[16];
+    static signed char own[16];
+    for (int b = 0; b < 16; ++b)
+        own[b] = (signed char)b;
+    int down, up;
+    if (paddles_of(path, &down, &up))
+    {
+        /* the driving games' gears on L1 (down) and R1 (up), whatever button the cabinet's are; what L1 and R1 did goes to
+         * the buttons the gears were on, so no control is lost */
+        own[BTN_L1] = (signed char)down;
+        own[down] = BTN_L1;
+        own[BTN_R1] = (signed char)up;
+        own[up] = BTN_R1;
+        return own;
+    }
     if (!naomi_game_gunstand(path))
         return NULL;
-    for (int b = 0; b < 16; ++b)
-        gunstand[b] = (signed char)b;
-    gunstand[BTN_R2] = BTN_CIRCLE;
-    gunstand[BTN_CIRCLE] = BTN_R2;
-    gunstand[BTN_L2] = BTN_CROSS;
-    return gunstand;
+    /* Gun Survivor 2: its trigger (Circle to Flycast) on R2, and its button (Cross) on L2 too, so both can be pressed with
+     * the thumbs on the sticks. Circle takes R2's, which the cabinet doesn't have. */
+    own[BTN_R2] = BTN_CIRCLE;
+    own[BTN_CIRCLE] = BTN_R2;
+    own[BTN_L2] = BTN_CROSS;
+    return own;
 }
 
 static int16_t stick_axis(float v)
@@ -231,44 +289,6 @@ void naomi_gunstand_pad(PadState *p, int deadzone)
     p->ry = 0;
     if (p->buttons & BIT(BTN_START))
         p->buttons |= BIT(BTN_CROSS);
-}
-
-/* A steering wheel's paddles, left and right, by the game's main set: the cabinet's gear lever, down and up, on the
- * buttons Flycast reads it from (naomi_roms_input.h, by libretro.cpp's nao_joymap and aw_joymap) */
-void naomi_game_paddles(const char *path, int *left, int *right)
-{
-    static const struct
-    {
-        const char *set; /* a main set, or with a trailing '*' a family */
-        int left, right;
-    } PADDLES[] = {
-        {"initd*", BTN_CIRCLE, BTN_CROSS},     /* gear down, gear up */
-        {"inidv3c*", BTN_CIRCLE, BTN_CROSS},
-        {"crzytaxi", BTN_DOWN, BTN_UP},        /* reverse, drive */
-        {"ftspeed", BTN_DOWN, BTN_UP},         /* low, high */
-        {"maxspeed", BTN_DOWN, BTN_UP},
-        {"18wheel*", BTN_SQUARE, BTN_CIRCLE},  /* reverse, low / high */
-        {"kingrt66*", BTN_SQUARE, BTN_TRIANGLE}, /* low, high */
-        {"tokyobus", BTN_CIRCLE, BTN_SQUARE},  /* reverse, front */
-        {"jambo", BTN_CROSS, BTN_CIRCLE},      /* the lever down, up */
-        {"alienfnt*", BTN_CROSS, BTN_SQUARE},  /* left shot, right shot */
-    };
-    *left = BTN_L1;
-    *right = BTN_R1;
-    const char *slash = strrchr(path ? path : "", '/');
-    const char *name = slash ? slash + 1 : path ? path : "";
-    const size_t length = strcspn(name, ".");
-    for (size_t i = 0; i < sizeof(PADDLES) / sizeof(PADDLES[0]); ++i)
-    {
-        const size_t n = strlen(PADDLES[i].set);
-        const bool family = PADDLES[i].set[n - 1] == '*';
-        if (family ? !strncasecmp(name, PADDLES[i].set, n - 1) : length == n && !strncasecmp(name, PADDLES[i].set, n))
-        {
-            *left = PADDLES[i].left;
-            *right = PADDLES[i].right;
-            return;
-        }
-    }
 }
 
 /* The sets that can't be played on one cabinet here, and why (Details): Settings > Library > Hide non-working games

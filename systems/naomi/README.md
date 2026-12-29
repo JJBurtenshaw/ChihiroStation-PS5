@@ -216,6 +216,7 @@ Each game's buttons are named on the game menu's Buttons page, and can be moved 
 | R1, L1, R2, L2 | buttons 5 to 8 |
 | Left stick | a trackball or dial (Dynamic Golf, Shootout Pool, Kick '4' Cash), as far as it is pushed |
 | Left stick up / down, right stick up / down | Crackin' DJ's left and right turntables |
+| L1 / R1 | gear down / up in the driving games (L1 reverse, R1 drive in Crazy Taxi) |
 | L2 / R2 | Crackin' DJ's fader: L2 slides it left, R2 right, as far as each is pressed |
 | D-pad up, with **Enable Test Menu** on | the board's Test button |
 | D-pad down, with **Enable Test Menu** on | the board's Service button |
@@ -304,8 +305,8 @@ Controls > Player order says which controller is which player.
 **Buttons** in the game menu lists the game's own controls by the names on its cabinet (Light Punch, Gear Up, Trigger).
 Left and Right move one to another button of the controller, and the control that was there takes its old button. It
 applies to every player, is kept for that game and is used instead of Settings > Controls > Button mapping there;
-**Reset to defaults** goes back to it. In a driving game a pedal moved to L2 or R2 stays analog, and the gears on the
-D-pad can be moved too.
+**Reset to defaults** goes back to it. In a driving game a pedal moved to L2 or R2 stays analog, and the gears
+(L1 and R1 at first) can be moved too.
 
 **Enable Test Menu** in the game menu (off for every game at first, kept for each game) turns the D-pad into the
 cabinet's test and service buttons: a press of up is test, a press of down is service. Off, nothing presses
