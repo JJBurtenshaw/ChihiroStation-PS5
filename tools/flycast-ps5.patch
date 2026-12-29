@@ -988,6 +988,113 @@ index 128f818..0b153ec 100644
  	}
  	return true;
  }
+diff --git a/core/hw/pvr/Renderer_if.cpp b/core/hw/pvr/Renderer_if.cpp
+index 09e5e24..e4e227a 100644
+--- a/core/hw/pvr/Renderer_if.cpp
++++ b/core/hw/pvr/Renderer_if.cpp
+@@ -12,8 +12,10 @@
+ #include "profiler/fc_profiler.h"
+ #include "network/ggpo.h"
+ 
++#include <chrono>
+ #include <mutex>
+ #include <deque>
++#include <thread>
+ 
+ #ifdef LIBRETRO
+ void retro_rend_present();
+@@ -288,12 +290,80 @@ private:
+ 
+ static PvrMessageQueue pvrQueue;
+ 
++#ifdef NAOMI_MULTIBOARD
++// NaomiStation: the boards of a multiboard game (F355 Challenge) are run one after the other by the app's thread, and
++// their link keeps them in step: while one is waited for, another may be stopped until its own picture is drawn, and
++// holds them all. So whoever waits also does what the others have queued (multiboardIdle: every copy's rend_service),
++// and what a board has shown early counts for its next frame.
++void (*multiboardIdle)();
++static bool rendBusy;		// in rend_single_frame or rend_service
++static int earlyVblanks;
++static bool earlyPresent;
++
++void rend_service()
++{
++	if (rendBusy)
++		return;
++	rendBusy = true;
++	bool more = true;
++	while (more)
++	{
++		vblankSeen = false;
++		presented = false;
++		try {
++			more = pvrQueue.waitAndExecute(0);
++		} catch (const FlycastException& e) {
++			ERROR_LOG(PVR, "rend_service: %s", e.what());
++			more = false;
++		}
++		earlyVblanks += vblankSeen;
++		earlyPresent = earlyPresent || presented;
++	}
++	rendBusy = false;
++}
++
++static bool rendMultiboardFrame(int timeout)
++{
++	using Clock = std::chrono::steady_clock;
++	struct Busy {
++		Busy() { rendBusy = true; }
++		~Busy() { rendBusy = false; }
++	} busy;
++	bool shown = earlyPresent;
++	earlyPresent = false;
++	if (earlyVblanks > 0)
++		earlyVblanks--;
++	else
++	{
++		vblankSeen = false;
++		auto last = Clock::now();
++		while (!vblankSeen)
++		{
++			if (pvrQueue.waitAndExecute(0)) {
++				last = Clock::now();
++				continue;
++			}
++			multiboardIdle();
++			if (Clock::now() - last > std::chrono::milliseconds(timeout))
++				break;
++			std::this_thread::sleep_for(std::chrono::microseconds(200));
++		}
++		shown = shown || presented;
++	}
++	return shown;
++}
++#endif
++
+ bool rend_single_frame(const bool& enabled)
+ {
+ 	FC_PROFILE_SCOPE;
+ 
+ 	const int timeout = SPG_CONTROL.isPAL() ? 23 : 20;
+ 	presented = false;
++#ifdef NAOMI_MULTIBOARD
++	if (config::VblankPacing && settings.naomi.multiboard && multiboardIdle != nullptr && enabled)
++		return rendMultiboardFrame(timeout);
++#endif
+ 	if (config::VblankPacing)
+ 	{
+ 		// One vblank per call, drawn or not
+@@ -518,6 +588,10 @@ void rend_reset()
+ 	fbAddrHistory[0] = 1;
+ 	fbAddrHistory[1] = 1;
+ 	swapIntervalDetector.reset();
++#ifdef NAOMI_MULTIBOARD
++	earlyVblanks = 0;
++	earlyPresent = false;
++#endif
+ }
+ 
+ void rend_start_render()
 diff --git a/core/hw/pvr/spg.cpp b/core/hw/pvr/spg.cpp
 index bd27b9c..9e1ec1f 100755
 --- a/core/hw/pvr/spg.cpp
@@ -1495,7 +1602,7 @@ index e618087..9891077 100644
  #define PAGE_SIZE 4096
  #endif
 diff --git a/shell/libretro/libretro.cpp b/shell/libretro/libretro.cpp
-index 1117ca1..39a0f3a 100644
+index 1117ca1..a058d2f 100644
 --- a/shell/libretro/libretro.cpp
 +++ b/shell/libretro/libretro.cpp
 @@ -61,6 +61,9 @@
@@ -1572,7 +1679,7 @@ index 1117ca1..39a0f3a 100644
  	bool updated = false;
  	if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &updated) && updated)
  		update_variables(false);
-@@ -1344,20 +1377,123 @@ void retro_run()
+@@ -1344,20 +1377,135 @@ void retro_run()
  		environ_cb(RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO, &avinfo);
  	}
  
@@ -1674,6 +1781,18 @@ index 1117ca1..39a0f3a 100644
 +{
 +	multiboardStop();
 +}
++// what this board waits to have drawn is drawn now, by the thread that runs the boards' frames; idle: called while a
++// board's frame is waited for, to do so for every board (Renderer_if.cpp)
++extern void (*multiboardIdle)();
++void rend_service();
++extern "C" void flycast_multiboard_service()
++{
++	rend_service();
++}
++extern "C" void flycast_multiboard_idle(void (*idle)(void))
++{
++	multiboardIdle = idle;
++}
 +#endif
 +#ifdef HAVE_VULKAN
 +// NaomiStation: a second copy of the core draws with the first copy's Vulkan device (the app's one screen), which it
@@ -1697,7 +1816,7 @@ index 1117ca1..39a0f3a 100644
  	} catch (const FlycastException& e) {
  		ERROR_LOG(BOOT, "%s", e.what());
  		os_notify(e.what(), 5000);
-@@ -1378,7 +1514,9 @@ void retro_reset()
+@@ -1378,7 +1526,9 @@ void retro_reset()
  	loadGame();
  	if (rotate_game)
  		config::Widescreen.override(false);
@@ -1707,7 +1826,7 @@ index 1117ca1..39a0f3a 100644
  
  	retro_game_geometry geometry;
  	setGameGeometry(geometry);
-@@ -2340,6 +2478,18 @@ bool retro_load_game(const struct retro_game_info *game)
+@@ -2340,6 +2490,18 @@ bool retro_load_game(const struct retro_game_info *game)
  
  		game_data = game->path;
  	}
@@ -1726,7 +1845,7 @@ index 1117ca1..39a0f3a 100644
  
  	{
  		char data_dir[1024];
-@@ -2424,7 +2574,14 @@ bool retro_load_game(const struct retro_game_info *game)
+@@ -2424,7 +2586,14 @@ bool retro_load_game(const struct retro_game_info *game)
  	rotate_game = config::Rotate90;
  	if (rotate_game)
  		config::Widescreen.override(false);
@@ -1741,7 +1860,7 @@ index 1117ca1..39a0f3a 100644
  
  	setRotation();
  
-@@ -2447,6 +2604,12 @@ void retro_unload_game()
+@@ -2447,6 +2616,12 @@ void retro_unload_game()
  {
  	INFO_LOG(COMMON, "Flycast unloading game");
  	emu.unloadGame();
@@ -1754,7 +1873,7 @@ index 1117ca1..39a0f3a 100644
  	dreampotato::term();
  	game_data.clear();
  	disk_paths.clear();
-@@ -2922,6 +3085,13 @@ static void UpdateInputStateNaomi(u32 port)
+@@ -2922,6 +3097,13 @@ static void UpdateInputStateNaomi(u32 port)
  			setDeviceButtonState(port, RETRO_DEVICE_LIGHTGUN, RETRO_DEVICE_ID_LIGHTGUN_DPAD_DOWN);
  			setDeviceButtonState(port, RETRO_DEVICE_LIGHTGUN, RETRO_DEVICE_ID_LIGHTGUN_DPAD_LEFT);
  			setDeviceButtonState(port, RETRO_DEVICE_LIGHTGUN, RETRO_DEVICE_ID_LIGHTGUN_DPAD_RIGHT);
@@ -1768,7 +1887,7 @@ index 1117ca1..39a0f3a 100644
  
  			bool force_offscreen = false;
  
-@@ -3579,6 +3749,8 @@ void os_UpdateInputState()
+@@ -3579,6 +3761,8 @@ void os_UpdateInputState()
  	UpdateInputState(1);
  	UpdateInputState(2);
  	UpdateInputState(3);

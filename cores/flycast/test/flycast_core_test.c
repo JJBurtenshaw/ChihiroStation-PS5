@@ -53,12 +53,16 @@ size_t fc_retro_get_memory_size(unsigned);
     void fc##n##_retro_unload_game(void);                                                                              \
     void fc##n##_retro_run(void);                                                                                      \
     void fc##n##_flycast_multiboard_setup(void *(*shared)(size_t), int board, int slaves);                             \
+    void fc##n##_flycast_multiboard_service(void);                                                                     \
+    void fc##n##_flycast_multiboard_idle(void (*idle)(void));                                                          \
     void fc##n##_flycast_vulkan_share(PFN_vkGetInstanceProcAddr, VkInstance, VkDevice);
 SLAVE_COPY(2)
 SLAVE_COPY(3)
 SLAVE_COPY(4)
 void flycast_multiboard_setup(void *(*shared)(size_t), int board, int slaves);
 void flycast_multiboard_stop(void);
+void flycast_multiboard_service(void);
+void flycast_multiboard_idle(void (*idle)(void));
 bool flycast_booting(void);
 
 static const char *sysdir = ".", *savedir = ".";
@@ -369,8 +373,22 @@ static bool slave_env0(unsigned cmd, void *data) { return slave_env(0, cmd, data
 static bool slave_env1(unsigned cmd, void *data) { return slave_env(1, cmd, data); }
 static bool slave_env2(unsigned cmd, void *data) { return slave_env(2, cmd, data); }
 static void video2(const void *d, unsigned w, unsigned h, size_t pitch) { (void)d, (void)w, (void)h, (void)pitch; }
+/* FC_AUDIO=1: each board's sound to board<0-3>.raw (16-bit stereo, 44100 Hz) */
+static void board_sound(int board, const int16_t *data, size_t count)
+{
+    static FILE *file[4];
+    if (!getenv("FC_AUDIO"))
+        return;
+    char name[32];
+    snprintf(name, sizeof(name), "board%d.raw", board);
+    if (file[board] || (file[board] = fopen(name, "wb")))
+        fwrite(data, 4, count, file[board]);
+}
 static void sample2(int16_t l, int16_t r) { (void)l, (void)r; }
-static size_t batch2(const int16_t *d, size_t n) { (void)d; return n; }
+static size_t slave_batch0(const int16_t *d, size_t n) { board_sound(1, d, n); return n; }
+static size_t slave_batch1(const int16_t *d, size_t n) { board_sound(2, d, n); return n; }
+static size_t slave_batch2(const int16_t *d, size_t n) { board_sound(3, d, n); return n; }
+static size_t (*const slave_batch[3])(const int16_t *, size_t) = {slave_batch0, slave_batch1, slave_batch2};
 static int16_t state2(unsigned port, unsigned dev, unsigned idx, unsigned id) { (void)port, (void)dev, (void)idx, (void)id; return 0; }
 
 static void video(const void *d, unsigned w, unsigned h, size_t pitch)
@@ -387,7 +405,7 @@ static void video(const void *d, unsigned w, unsigned h, size_t pitch)
         ++hw_frames;
 }
 static void sample(int16_t l, int16_t r) { (void)l, (void)r; ++samples; }
-static size_t batch(const int16_t *d, size_t n) { (void)d; samples += n; return n; }
+static size_t batch(const int16_t *d, size_t n) { board_sound(0, d, n); samples += n; return n; }
 static void poll(void) {}
 static const struct
 {
@@ -413,6 +431,20 @@ static const struct
      fc##n##_flycast_multiboard_setup, fc##n##_flycast_vulkan_share}
     SLAVE_API(slave_env0, 2), SLAVE_API(slave_env1, 3), SLAVE_API(slave_env2, 4)};
 
+/* while one board's frame is waited for, what the others have to draw is drawn, as in the app (mb_idle) */
+static int slaves_running;
+static void idle(void)
+{
+    flycast_multiboard_service();
+    if (slaves_running > 0)
+        fc2_flycast_multiboard_service();
+    if (slaves_running > 1)
+    {
+        fc3_flycast_multiboard_service();
+        fc4_flycast_multiboard_service();
+    }
+}
+
 static bool slave_start(int slave, int slaves, const char *game)
 {
     slave_interface[slave] = hw_interface;
@@ -420,7 +452,7 @@ static bool slave_start(int slave, int slaves, const char *game)
     slave_core[slave].set_environment(slave_core[slave].environment);
     slave_core[slave].set_video_refresh(video2);
     slave_core[slave].set_audio_sample(sample2);
-    slave_core[slave].set_audio_sample_batch(batch2);
+    slave_core[slave].set_audio_sample_batch(slave_batch[slave]);
     slave_core[slave].set_input_poll(poll);
     slave_core[slave].set_input_state(state2);
     slave_core[slave].multiboard_setup(shared_memory, slave + 1, slaves);
@@ -539,6 +571,14 @@ int main(int argc, char **argv)
     for (int i = 0; i < multiboard; ++i)
         if (!slave_start(i, multiboard, game))
             return 1;
+    slaves_running = multiboard;
+    if (multiboard && !getenv("FC_NOIDLE")) /* (FC_NOIDLE=1: each board served in its own turn only) */
+    {
+        flycast_multiboard_idle(idle);
+        fc2_flycast_multiboard_idle(idle);
+        fc3_flycast_multiboard_idle(idle);
+        fc4_flycast_multiboard_idle(idle);
+    }
     fc_retro_set_controller_port_device(0, RETRO_DEVICE_JOYPAD);
     struct retro_system_av_info av;
     fc_retro_get_system_av_info(&av);
@@ -613,7 +653,13 @@ int main(int argc, char **argv)
     printf("save RAM %zu bytes\n", fc_retro_get_memory_size(RETRO_MEMORY_SAVE_RAM));
     wall_close();
     if (multiboard)
+    {
         flycast_multiboard_stop();
+        flycast_multiboard_idle(NULL);
+        fc2_flycast_multiboard_idle(NULL);
+        fc3_flycast_multiboard_idle(NULL);
+        fc4_flycast_multiboard_idle(NULL);
+    }
     /* the last made first: each copy's fault handler passes on to the one made before it */
     for (int i = multiboard - 1; i >= 0; --i)
     {
