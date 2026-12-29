@@ -5,7 +5,7 @@
 - The wheel's red dial: a press inserts a coin, and turning it changes the force feedback's strength
 - The wheel's D-pad and buttons work the shelf, the settings and the game menu (L3 + R3 held opens it)
 - Settings > Controls > Steering wheel: on or off, rotation, force feedback strength and direction
-- Wangan Midnight Maximum Tune no longer stops at "Please clean the card R/W" some days after its first start
+- Wangan Midnight Maximum Tune 1 and 2 no longer stop at "Please clean the card R/W" some days after their first start
 - Test (Enable Test Menu, D-pad up) opens a game's test menu, and its Exit goes back to the game: the game stopped there
 
 ## 0.1.0

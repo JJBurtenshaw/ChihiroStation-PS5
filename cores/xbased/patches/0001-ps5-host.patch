@@ -246,7 +246,7 @@ index 347dbad..2e883ad 100644
  bool hle_vk_ready(void);
  
 diff --git a/native/arcade/baseboard.c b/native/arcade/baseboard.c
-index 0b0aaa9..0c99fa3 100644
+index 0b0aaa9..0bc998a 100644
 --- a/native/arcade/baseboard.c
 +++ b/native/arcade/baseboard.c
 @@ -30,6 +30,7 @@
@@ -277,7 +277,7 @@ index 0b0aaa9..0c99fa3 100644
          if (k[6] != 10 || k[7] != 1) {
              /* setting 10: free play, a coin a credit at every slot */
              k[6] = 10, k[7] = 1, k[8] = 1, k[9] = 1, k[10] = 0, k[11] = 1;
-@@ -181,6 +195,63 @@ static void wheel_rest(Board *b, bool made)
+@@ -181,6 +195,72 @@ static void wheel_rest(Board *b, bool made)
      }
  }
  
@@ -288,23 +288,32 @@ index 0b0aaa9..0c99fa3 100644
 + * reader has no heads to clean: the day becomes today as the game starts.
 + * Where the day is in the settings (after their size: a year, a month, two
 + * bytes each, a day, one), by the game's id: Maximum Tune's, known from its
-+ * Ver.B; Maximum Tune 2's isn't known yet. */
++ * Ver.B, and Maximum Tune 2's, from its Ver.B EXP. */
 +static void card_cleaned(Board *b)
 +{
-+    static const char k_name[] = "SBHQ0000";
-+    enum { DAY = 0x90 };
++    static const struct {
++        char name[9];
++        uint32_t day;
++    } k_games[] = {{"SBHQ0000", 0x90}, {"SBKD0000", 0xF4}};
 +    const NcChihiroBootId *id = nc_chihiro_game();
-+    if (!id || memcmp(id->game_id, k_name, 4)) {
++    const char *name = NULL;
++    uint32_t day_at = 0;
++    for (size_t i = 0; id && i < sizeof(k_games) / sizeof(k_games[0]); i++) {
++        if (!memcmp(id->game_id, k_games[i].name, 4)) {
++            name = k_games[i].name, day_at = k_games[i].day;
++        }
++    }
++    if (!name) {
 +        return;
 +    }
 +    uint8_t *m = b->nv + NV_MEM;
-+    for (uint32_t a = 0; a + 12 + DAY + 5 <= 0x10000; a += 4) {
-+        if (memcmp(m + a, k_name, 8)) {
++    for (uint32_t a = 0; a + 12 + day_at + 5 <= 0x10000; a += 4) {
++        if (memcmp(m + a, name, 8)) {
 +            continue;
 +        }
 +        const uint32_t size = (nc_rd32(m + a + 8) & 0xFFFF) * 4u;
-+        uint8_t *s = m + a + 12, *d = s + DAY;
-+        if (size < DAY + 5 || size > 0x10000 - (a + 12)) {
++        uint8_t *s = m + a + 12, *d = s + day_at;
++        if (size < day_at + 5 || size > 0x10000 - (a + 12)) {
 +            return;
 +        }
 +        uint32_t sum = 0;
@@ -331,7 +340,7 @@ index 0b0aaa9..0c99fa3 100644
 +            sum += d[i];
 +        }
 +        nc_wr32(s, sum);
-+        nv_wrote(b, NV_MEM + a + 12, DAY + 5);
++        nv_wrote(b, NV_MEM + a + 12, day_at + 5);
 +        nc_log("xbased-arcade", "base board: the card reader last cleaned %04u-%02u-%02u, today now", year, month,
 +               day);
 +        return;
@@ -341,7 +350,7 @@ index 0b0aaa9..0c99fa3 100644
  /* The board's identity in its first EEPROM, as the factory left it (MAME's
   * ic10 dump): a 1 and 0xFE at 0x1F00, its serial number at 0x1F10, the
   * rest 0xFF. The library reads it as it starts, for the test mode's board
-@@ -233,6 +304,7 @@ static void nv_load(Board *b)
+@@ -233,6 +313,7 @@ static void nv_load(Board *b)
      }
      free_play(b);
      wheel_rest(b, false);
