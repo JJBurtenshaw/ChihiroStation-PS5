@@ -4258,10 +4258,14 @@ static void restart_for_clean_memory(void)
 /* A Chihiro state loads only as its game boots, and a game boots once in a process: the title starts again, and the
  * "load-state" file (the game's path, then the state's) has it start that game into the state. */
 void xbased_retro_chihiro_state_at_boot(const char *path);
+bool xbased_retro_chihiro_relaunch_wanted(void);
+void xbased_retro_chihiro_relaunch_at_boot(void);
+#define RELAUNCH_STATE "*relaunch" /* in the state's place: the program the game asked for (relaunch_tick) */
 
 void app_restart_into_state(const char *state_path)
 {
 #if defined(__PROSPERO__)
+    const bool relaunch = state_path && !strcmp(state_path, RELAUNCH_STATE);
     if (!app.game)
         return;
     const char *game_path = app.game->path;
@@ -4275,12 +4279,24 @@ void app_restart_into_state(const char *state_path)
     fclose(f);
     SwanStationPS5_log("%s: the title starts again, %s%s%s", state_path ? "load state" : "reset", game_path,
                        state_path ? " into " : "", state_path ? state_path : "");
-    app_toast(state_path ? tr("Loading the state...") : tr("Resetting..."));
+    if (!relaunch)
+        app_toast(state_path ? tr("Loading the state...") : tr("Resetting..."));
     restart_for_clean_memory();
     remove(marker); /* (the restart was refused) */
 #else
     (void)state_path;
 #endif
+}
+
+/* A Chihiro board starts again to change programs: a press of Test runs the disc's test program, leaving that the game.
+ * xbased stops for it (retro_chihiro_relaunch_wanted) and the title starts again into that program. */
+static void relaunch_tick(void)
+{
+    static bool asked;
+    if (asked || !app.game || !xbased_retro_chihiro_relaunch_wanted())
+        return;
+    asked = true; /* (once: a refused restart would ask each frame) */
+    app_restart_into_state(RELAUNCH_STATE);
 }
 
 /* At the start: the game and state app_restart_into_state left, once */
@@ -4304,7 +4320,9 @@ static void take_load_state(void)
     if (!game[0] || launch_rom[0])
         return;
     str_copy(launch_rom, sizeof(launch_rom), game);
-    if (state[0])
+    if (!strcmp(state, RELAUNCH_STATE))
+        xbased_retro_chihiro_relaunch_at_boot();
+    else if (state[0])
         xbased_retro_chihiro_state_at_boot(state);
     SwanStationPS5_log("%s: %s starts%s%s", state[0] ? "load state" : "reset", game, state[0] ? " into " : "", state);
 }
@@ -5292,6 +5310,9 @@ static void game_screen(PadState *pads)
         ahead_size = host_state_size();
         ahead_state = ahead_size ? malloc(ahead_size) : NULL;
     }
+#if defined(STATION_XBASED)
+    relaunch_tick();
+#endif
     for (int i = 0; i < runs && !host_core_stopped(); ++i)
     {
         host_run_frame();
