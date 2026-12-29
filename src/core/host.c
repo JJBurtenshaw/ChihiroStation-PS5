@@ -3567,6 +3567,10 @@ static int16_t RETRO_CALLCONV input_state_cb(unsigned port, unsigned device, uns
                 return (int16_t)(p->r2 * 128 + (p->r2 >> 1));
             if (id == RETRO_DEVICE_ID_JOYPAD_L2)
                 return (int16_t)(p->l2 * 128 + (p->l2 >> 1));
+#if defined(STATION_WHEEL) && defined(STATION_NAOMI)
+            if (id == RETRO_DEVICE_ID_JOYPAD_R3) /* F355 Challenge's clutch (tools/flycast-ps5.patch): the wheel's */
+                return port == 0 ? (int16_t)(plat_wheel_clutch() >> 1) : 0;
+#endif
             return id < 16 && ((p->buttons >> id) & 1) ? 0x7fff : 0;
         }
         return 0;
@@ -5033,6 +5037,9 @@ int host_game_controls(HostControl *out, int max)
         const char *name = flycast_control_name(gun, (unsigned)id, 0);
         const char *pedal = gun ? NULL : flycast_control_name(0, (unsigned)id, 1);
         const bool dpad = button >= BTN_UP && button <= BTN_RIGHT;
+        if (!gun && naomi_game_gearbox(naomi_set) &&
+            (button == BTN_SQUARE || button == BTN_TRIANGLE || button == BTN_L1 || button == BTN_R1))
+            continue; /* F355 Challenge's lever, which the paddles move (naomi_gearbox_buttons) */
         if (dpad && name && !name[0])
             name = NULL; /* a joystick's own direction, not a control to move */
         if (!name && !pedal)

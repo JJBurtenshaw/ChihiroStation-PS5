@@ -56,6 +56,7 @@ void plat_wheel_stop(void);
 /* steer -32768 (left) to 32767, the pedals 0 to 65535; false with no wheel. Its buttons (BTN_* bits) are also in
  * player 1's pad (plat_poll). */
 bool plat_wheel_read(int *steer, int *gas, int *brake);
+int plat_wheel_clutch(void); /* its third pedal, 0 to 65535; 0 without one */
 uint32_t plat_wheel_buttons(void);
 bool plat_wheel_active(void); /* started: the menus' reader (ps5_wheel.h) leaves the wheel to this one */
 /* The red dial since the last call: clicks (+ clockwise), and presses let go. Asked each frame in play; what it did

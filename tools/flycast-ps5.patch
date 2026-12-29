@@ -1602,7 +1602,7 @@ index e618087..9891077 100644
  #define PAGE_SIZE 4096
  #endif
 diff --git a/shell/libretro/libretro.cpp b/shell/libretro/libretro.cpp
-index 1117ca1..a058d2f 100644
+index 1117ca1..8982cd0 100644
 --- a/shell/libretro/libretro.cpp
 +++ b/shell/libretro/libretro.cpp
 @@ -61,6 +61,9 @@
@@ -1887,7 +1887,19 @@ index 1117ca1..a058d2f 100644
  
  			bool force_offscreen = false;
  
-@@ -3579,6 +3761,8 @@ void os_UpdateInputState()
+@@ -3084,6 +3266,11 @@ static void UpdateInputStateNaomi(u32 port)
+ 							/* Right stick Y: [-32768, 32767] */
+ 							joyry[port] = std::max((int)joyry[port], 0) * 2;
+ 						break;
++						case 6:
++							/* NaomiStation: F355 Challenge's clutch: R3, as far as it's pressed (the app gives it the
++							 * wheel's clutch pedal or a button). [0, 65535] */
++							rt2[port] = get_analog_trigger(ret, input_cb, port, RETRO_DEVICE_ID_JOYPAD_R3) * 2;
++							break;
+ 							/* Case 4/5 correspond to right/left trigger.
+ 							 * These inputs are always classified as 'Half',
+ 							 * and already have the correct range - so no
+@@ -3579,6 +3766,8 @@ void os_UpdateInputState()
  	UpdateInputState(1);
  	UpdateInputState(2);
  	UpdateInputState(3);
