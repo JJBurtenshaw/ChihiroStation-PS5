@@ -171,7 +171,7 @@ sed 's/.*/& fc_&/' "$work/api.txt" >"$work/rename.txt"
 # board and shared memory; a second copy's use of the first copy's Vulkan device; the name of a control; a light gun moved;
 # a driving game's force feedback; whether a GD-ROM game is still starting
 cp "$work/api.txt" "$work/keep.txt"
-printf '%s\n' flycast_load_progress flycast_multiboard_setup flycast_multiboard_stop flycast_vulkan_share flycast_control_name \
+printf '%s\n' flycast_load_progress flycast_multiboard_setup flycast_multiboard_stop flycast_multiboard_service flycast_multiboard_idle flycast_vulkan_share flycast_control_name \
     flycast_lightgun_shift flycast_haptic_callback flycast_booting >>"$work/keep.txt"
 "$objcopy" --keep-global-symbols="$work/keep.txt" "$work/flycast.o" "$work/flycast-local.o"
 "$objcopy" --redefine-syms="$work/rename.txt" "$work/flycast-local.o" "$work/flycast-$target.o"

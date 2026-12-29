@@ -4063,11 +4063,14 @@ void host_set_arcade_set(const char *path)
  * of Flycast: the app links the core four times (tools/build-flycast.sh: the other copies' APIs are fc2_retro_* to
  * fc4_retro_*), and the boards' link is a block of memory every copy is given (flycast_multiboard_setup,
  * tools/flycast-ps5.patch). The slaves run after the master in each frame, draw with the master's Vulkan device, and
- * are heard and played through nothing: the master has the sound and the controls. Every board's last picture is kept,
+ * are played through nothing: the master has the controls. All the boards are heard together, as from the cabinet's
+ * speakers: the master has the music and the voices, the middle screen's board the engine. Every board's last picture is kept,
  * and after the frame one is shown: the Deluxe's three screens together (src/platform/vk/vk_wall.c), a slave's, or
  * the master's (its boot, its errors and its test menu), as the game menu's Screen picks (host_multiboard_view_set). */
 void flycast_multiboard_setup(void *(*shared)(size_t size), int board, int slaves);
 void flycast_multiboard_stop(void);
+void flycast_multiboard_service(void);
+void flycast_multiboard_idle(void (*idle)(void));
 
 #define MB_SLAVES 3
 #define MB_MASTER MB_SLAVES /* the master's place in mb_picture, after the slaves' */
@@ -4086,6 +4089,8 @@ typedef struct
     void (*unload_game)(void);
     void (*run)(void);
     void (*setup)(void *(*shared)(size_t size), int board, int slaves);
+    void (*service)(void);
+    void (*idle)(void (*idle)(void));
     void (*vulkan_share)(PFN_vkGetInstanceProcAddr gipa, VkInstance instance, VkDevice device);
 } SlaveCore;
 
@@ -4102,6 +4107,8 @@ typedef struct
     void fc##n##_retro_unload_game(void);                                                                              \
     void fc##n##_retro_run(void);                                                                                      \
     void fc##n##_flycast_multiboard_setup(void *(*shared)(size_t size), int board, int slaves);                        \
+    void fc##n##_flycast_multiboard_service(void);                                                                     \
+    void fc##n##_flycast_multiboard_idle(void (*idle)(void));                                                          \
     void fc##n##_flycast_vulkan_share(PFN_vkGetInstanceProcAddr gipa, VkInstance instance, VkDevice device);
 SLAVE_COPY(2)
 SLAVE_COPY(3)
@@ -4112,7 +4119,8 @@ SLAVE_COPY(4)
     {fc##n##_retro_set_environment, fc##n##_retro_set_video_refresh, fc##n##_retro_set_audio_sample,                   \
      fc##n##_retro_set_audio_sample_batch, fc##n##_retro_set_input_poll, fc##n##_retro_set_input_state,                \
      fc##n##_retro_init, fc##n##_retro_deinit, fc##n##_retro_load_game, fc##n##_retro_unload_game, fc##n##_retro_run,  \
-     fc##n##_flycast_multiboard_setup, fc##n##_flycast_vulkan_share}
+     fc##n##_flycast_multiboard_setup, fc##n##_flycast_multiboard_service,                                             \
+     fc##n##_flycast_multiboard_idle, fc##n##_flycast_vulkan_share}
 static const SlaveCore MB_CORES[MB_SLAVES] = {SLAVE_CORE(2), SLAVE_CORE(3), SLAVE_CORE(4)};
 #undef SLAVE_CORE
 
@@ -4176,14 +4184,61 @@ static void RETRO_CALLCONV mb_video_master(const void *data, unsigned width, uns
     (void)pitch;
     mb_video(MB_MASTER, data, width, height);
 }
+
+/* The boards' sound, added up and given to the audio output once they have all run their frame (mb_sound_out). They make
+ * the same number of samples in a frame; should one ever be short, what it has is heard, and one ahead keeps the rest
+ * for the next frame. All on the thread that runs the frame. */
+#define MB_SOUND_MAX 8192
+static int32_t mb_sound[MB_SOUND_MAX][2];
+static size_t mb_sound_has[MB_SLAVES + 1]; /* how much of mb_sound each board has added to */
+
+static size_t mb_sound_add(int board, const int16_t *data, size_t frames)
+{
+    const size_t at = mb_sound_has[board], room = MB_SOUND_MAX - at, n = frames < room ? frames : room;
+    for (size_t i = 0; i < n; ++i)
+    {
+        mb_sound[at + i][0] += data[i * 2];
+        mb_sound[at + i][1] += data[i * 2 + 1];
+    }
+    mb_sound_has[board] = at + n;
+    return frames;
+}
+
+static void mb_sound_clear(void)
+{
+    memset(mb_sound, 0, sizeof(mb_sound));
+    memset(mb_sound_has, 0, sizeof(mb_sound_has));
+}
+
+static void mb_sound_out(void)
+{
+    const size_t frames = mb_sound_has[MB_MASTER];
+    int16_t out[2 * 1024];
+    for (size_t done = 0; done < frames;)
+    {
+        const size_t n = frames - done < 1024 ? frames - done : 1024;
+        for (size_t i = 0; i < n * 2; ++i)
+        {
+            const int32_t v = mb_sound[done + i / 2][i & 1];
+            out[i] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+        }
+        audio_batch_cb(out, n);
+        done += n;
+    }
+    memmove(mb_sound, mb_sound + frames, (MB_SOUND_MAX - frames) * sizeof(mb_sound[0]));
+    memset(mb_sound + (MB_SOUND_MAX - frames), 0, frames * sizeof(mb_sound[0]));
+    for (int i = 0; i <= MB_SLAVES; ++i)
+        mb_sound_has[i] = mb_sound_has[i] > frames ? mb_sound_has[i] - frames : 0;
+}
+
+static size_t RETRO_CALLCONV mb_audio_master(const int16_t *data, size_t frames)
+{
+    return mb_sound_add(MB_MASTER, data, frames);
+}
+/* (Flycast gives its sound in batches only) */
 static void RETRO_CALLCONV mb_audio(int16_t left, int16_t right)
 {
     (void)left, (void)right;
-}
-static size_t RETRO_CALLCONV mb_audio_batch(const int16_t *data, size_t frames)
-{
-    (void)data;
-    return frames;
 }
 static void RETRO_CALLCONV mb_poll(void)
 {
@@ -4252,6 +4307,10 @@ static bool mb_environment(int slave, unsigned cmd, void *data)
     {                                                                                                                  \
         (void)pitch;                                                                                                   \
         mb_video(i, data, width, height);                                                                              \
+    }                                                                                                                  \
+    static size_t RETRO_CALLCONV mb_audio_batch##i(const int16_t *data, size_t frames)                                 \
+    {                                                                                                                  \
+        return mb_sound_add(i, data, frames);                                                                          \
     }
 SLAVE_CALLBACKS(0)
 SLAVE_CALLBACKS(1)
@@ -4259,6 +4318,7 @@ SLAVE_CALLBACKS(2)
 #undef SLAVE_CALLBACKS
 static const retro_environment_t MB_ENVIRONMENT[MB_SLAVES] = {mb_environment0, mb_environment1, mb_environment2};
 static const retro_video_refresh_t MB_VIDEO[MB_SLAVES] = {mb_video0, mb_video1, mb_video2};
+static const retro_audio_sample_batch_t MB_AUDIO[MB_SLAVES] = {mb_audio_batch0, mb_audio_batch1, mb_audio_batch2};
 
 static void mb_renderer_start(void)
 {
@@ -4296,11 +4356,24 @@ static void mb_renderer_stop(void)
     mb_rendering = false;
 }
 
+/* Called by the board whose frame is waited for: what every board has to draw is drawn meanwhile. The boards are kept in
+ * step by their link, so one stopped until its picture is drawn stops them all, the one waited for with them (each
+ * frame's wait then ran out: 80 ms with four boards, and the sound with it) */
+static void mb_idle(void)
+{
+    flycast_multiboard_service();
+    for (int i = 0; i < mb_slaves; ++i)
+        MB_CORES[i].service();
+}
+
 /* The slaves' cores, the last made first: each copy's fault handler passes on the faults that aren't its own to the
  * copy made before it (tools/flycast-ps5.patch) */
 static void mb_slaves_end(int count)
 {
     flycast_multiboard_stop(); /* none waits for the others from here */
+    flycast_multiboard_idle(NULL);
+    for (int i = 0; i < count; ++i)
+        MB_CORES[i].idle(NULL);
     for (int i = count - 1; i >= 0; --i)
         MB_CORES[i].unload_game();
     mb_renderer_stop();
@@ -4324,7 +4397,7 @@ static bool mb_start(const char *game_path, int slaves, char *error, size_t erro
         c->set_environment(MB_ENVIRONMENT[i]);
         c->set_video_refresh(MB_VIDEO[i]);
         c->set_audio_sample(mb_audio);
-        c->set_audio_sample_batch(mb_audio_batch);
+        c->set_audio_sample_batch(MB_AUDIO[i]);
         c->set_input_poll(mb_poll);
         c->set_input_state(mb_input);
         c->setup(mb_shared, i + 1, slaves);
@@ -4340,7 +4413,12 @@ static bool mb_start(const char *game_path, int slaves, char *error, size_t erro
         }
     }
     mb_slaves = slaves;
+    flycast_multiboard_idle(mb_idle);
+    for (int i = 0; i < slaves; ++i)
+        MB_CORES[i].idle(mb_idle);
     core->set_video_refresh(mb_video_master);
+    mb_sound_clear();
+    core->set_audio_sample_batch(mb_audio_master);
     mb_renderer_start();
     SwanStationPS5_log("host: multiboard: %d boards running", slaves + 1);
     return true;
@@ -4405,6 +4483,7 @@ static void mb_run(void)
         return;
     for (int i = 0; i < mb_slaves; ++i)
         MB_CORES[i].run();
+    mb_sound_out();
     mb_show(false);
     for (int i = 0; i <= MB_SLAVES; ++i)
         mb_picture[i].fresh = false;
@@ -4420,6 +4499,7 @@ static void mb_stop(void)
     hw_interface.set_image = hw_set_image;
     hw_interface.handle = NULL;
     core->set_video_refresh(video_cb);
+    core->set_audio_sample_batch(audio_batch_cb);
     SwanStationPS5_log("host: multiboard: the slave boards stopped");
 }
 
