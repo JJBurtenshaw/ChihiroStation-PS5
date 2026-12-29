@@ -153,6 +153,18 @@ static int peek(const int *what)
     return v;
 }
 
+/* a driving game's gears on the controller: L1 down, R1 up, and every control still on one button */
+static void shoulders(const char *path, int down, int up)
+{
+    const signed char *map = naomi_game_buttons(path);
+    unsigned pressed = 0;
+    for (int b = 0; map && b < 16; ++b)
+        pressed |= 1u << map[b];
+    if (!map || map[BTN_L1] != down || map[BTN_R1] != up || pressed != 0xffff)
+        ++failures, printf("%s: the gears aren't on L1 and R1\n", path);
+    CHECK(map && map[BTN_L2] == BTN_L2 && map[BTN_R2] == BTN_R2); /* the pedals */
+}
+
 static void paddles(const char *path, int left, int right)
 {
     int l, r;
@@ -298,7 +310,20 @@ int main(void)
     paddles("18wheelu.zip", BTN_SQUARE, BTN_CIRCLE);
     paddles("KINGRT66.zip", BTN_SQUARE, BTN_TRIANGLE);
     paddles("clubkrt.zip", BTN_L1, BTN_R1);
+    paddles("f355twn2.zip", BTN_CROSS, BTN_CIRCLE);
     paddles(NULL, BTN_L1, BTN_R1);
+    shoulders("/data/NaomiStation/games/initdv3e.zip", BTN_CIRCLE, BTN_CROSS);
+    shoulders("inidv3cy.zip", BTN_CIRCLE, BTN_CROSS);
+    shoulders("f355.zip", BTN_CROSS, BTN_CIRCLE);
+    shoulders("f355twin.zip", BTN_CROSS, BTN_CIRCLE);
+    shoulders("crzytaxi.zip", BTN_DOWN, BTN_UP);
+    shoulders("ftspeed.zip", BTN_DOWN, BTN_UP);
+    shoulders("maxspeed.zip", BTN_DOWN, BTN_UP);
+    shoulders("18wheelr.zip", BTN_SQUARE, BTN_CIRCLE);
+    shoulders("kingrt66.zip", BTN_SQUARE, BTN_TRIANGLE);
+    shoulders("tokyobus.zip", BTN_CIRCLE, BTN_SQUARE);
+    shoulders("jambo.zip", BTN_CROSS, BTN_CIRCLE);
+    CHECK(!naomi_game_buttons("clubkrt.zip") && !naomi_game_buttons("alienfnt.zip")); /* no gears */
     CHECK(naomi_game_wheel("crzytaxi.zip") && naomi_game_wheel("wrungp.zip") && !naomi_game_wheel("ikaruga.zip"));
 
     if (!failures)

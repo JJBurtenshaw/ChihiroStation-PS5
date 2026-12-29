@@ -45,8 +45,9 @@ bool naomi_game_maracas(const char *path);
 bool naomi_game_maracas_2000(const char *path);
 /* Gun Survivor 2: a mounted gun, slid to walk and turned to look (naomi_gunstand_pad) */
 bool naomi_game_gunstand(const char *path);
-/* A game's own places for its buttons, for each button the one it presses in the game, NULL for a game without any. Settings'
- * button mapping comes before it, and the game menu's Buttons page replaces it. */
+/* A game's own places for its buttons (a driving game's gears on L1 and R1, Gun Survivor 2's trigger on R2): for each
+ * button the one it presses in the game, NULL for a game without any. Settings' button mapping comes before it, and the
+ * game menu's Buttons page replaces it. */
 const signed char *naomi_game_buttons(const char *path);
 /* The controller as Gun Survivor 2's gun, after the button mapping: the left stick slides it (walks and sidesteps), the
  * right stick turns it, and Options is its button too, which starts the game. deadzone: Flycast's for the sticks, %, taken
