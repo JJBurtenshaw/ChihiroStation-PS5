@@ -38,8 +38,23 @@ index 6ea5355..bea7f19 100755
  
  // TARGET PLATFORM
  #define GD_CLOCK 33868800						//GDROM XTAL -- 768fs
+diff --git a/core/hw/maple/maple_devs.h b/core/hw/maple/maple_devs.h
+index a57e2fc..4f1f45c 100755
+--- a/core/hw/maple/maple_devs.h
++++ b/core/hw/maple/maple_devs.h
+@@ -97,6 +97,10 @@ enum NAOMI_KEYS
+ 	NAOMI_TEST_KEY = 1 << 18,
+ 	NAOMI_COIN_KEY = 1 << 19,
+ 	NAOMI_RELOAD_KEY = 1 << 17,
++	// NaomiStation: Sega Driving Simulator has more switches than a player's buttons
++	NAOMI_SIM_SHIFT1_KEY = 1 << 20,
++	NAOMI_SIM_HAZARD_KEY = 1 << 21,
++	NAOMI_SIM_WIPER_KEY = 1 << 22,
+ };
+ 
+ enum AWAVE_KEYS
 diff --git a/core/hw/maple/maple_jvs.cpp b/core/hw/maple/maple_jvs.cpp
-index d01240f..d7dd678 100644
+index d01240f..e98cb55 100644
 --- a/core/hw/maple/maple_jvs.cpp
 +++ b/core/hw/maple/maple_jvs.cpp
 @@ -1594,7 +1594,8 @@ MIEImpl::MIEImpl()
@@ -52,6 +67,15 @@ index d01240f..d7dd678 100644
  		{
  			io_boards.push_back(std::make_unique<jvs_837_13844_samba>(1, this));
  		}
+@@ -1893,7 +1894,7 @@ void MIEImpl::handle_86_subcommand()
+ 			memcpy(eeprom + address, dma_buffer_in + 4, size);
+ 
+ 			std::string eeprom_file = getEepromPath();
+-			if (!eeprom_file.empty())
++			if (!eeprom_file.empty() && settings.naomi.drivingSimSlave == 0) // NaomiStation: (one file for the three)
+ 			{
+ 				FILE* f = nowide::fopen(eeprom_file.c_str(), "wb");
+ 				if (f)
 diff --git a/core/hw/naomi/gdcartridge.cpp b/core/hw/naomi/gdcartridge.cpp
 index f895ad6..21fc1b4 100644
 --- a/core/hw/naomi/gdcartridge.cpp
@@ -846,10 +870,18 @@ index 5c3b3d6..e91e956 100644
  
  class Multiboard
 diff --git a/core/hw/naomi/naomi.cpp b/core/hw/naomi/naomi.cpp
-index 45005d7..4de61c7 100644
+index 45005d7..79e5786 100644
 --- a/core/hw/naomi/naomi.cpp
 +++ b/core/hw/naomi/naomi.cpp
-@@ -234,6 +234,12 @@ const u8 *getGameSerialId()
+@@ -36,6 +36,7 @@
+ #include "atomiswave.h"
+ #include "oslib/i18n.h"
+ 
++#include <atomic>
+ #include <memory>
+ #include <algorithm>
+ 
+@@ -234,6 +235,12 @@ const u8 *getGameSerialId()
  	return romSerialId.getProtectedData();
  }
  
@@ -862,6 +894,32 @@ index 45005d7..4de61c7 100644
  void naomi_reg_Term()
  {
  	multiboard.reset();
+@@ -329,6 +336,8 @@ void naomi_Deserialize(Deserializer& deser)
+ 		sh4_sched_deserialize(deser, dmaSchedId);
+ }
+ 
++std::atomic<int> driveSimSpeed { -1 }, driveSimTacho { -1 };	// km/h, rpm
++
+ struct DriveSimPipe : public SerialPort::Pipe
+ {
+ 	void write(u8 data) override
+@@ -354,11 +363,16 @@ struct DriveSimPipe : public SerialPort::Pipe
+ 					speed = newSpeed;
+ 					networkOutput.output("speedometer", speed);
+ 				}
++#ifdef LIBRETRO
++				driveSimSpeed = std::max(speed, 0);	// NaomiStation: the app draws the dashboard's two gauges
++				driveSimTacho = std::max(tacho, 0);
++#else
+ 				if (!config::NetworkOutput)
+ 				{
+ 					std::string message = strprintf(i18n::T("Speed: %3d"), speed);
+ 					os_notify(message.c_str(), 1000);
+ 				}
++#endif
+ 			}
+ 			buffer.clear();
+ 		}
 diff --git a/core/hw/naomi/naomi.h b/core/hw/naomi/naomi.h
 index b848e8a..cdcb8d1 100644
 --- a/core/hw/naomi/naomi.h
@@ -875,18 +933,51 @@ index b848e8a..cdcb8d1 100644
  void naomi_Serialize(Serializer& ser);
  void naomi_Deserialize(Deserializer& deser);
 diff --git a/core/hw/naomi/naomi_cart.cpp b/core/hw/naomi/naomi_cart.cpp
-index 85fda83..cb037c0 100644
+index 85fda83..31f1233 100644
 --- a/core/hw/naomi/naomi_cart.cpp
 +++ b/core/hw/naomi/naomi_cart.cpp
-@@ -21,6 +21,7 @@
+@@ -21,6 +21,8 @@
  
  #include <memory>
  #include "naomi_cart.h"
 +#include "multiboard.h"
++#include "network/naomi_network.h"
  #include "naomi_regs.h"
  #include "naomi.h"
  #include "decrypt.h"
-@@ -622,6 +623,9 @@ void naomi_cart_LoadRom(const std::string& path, const std::string& fileName, Lo
+@@ -267,6 +269,12 @@ static void loadMameRom(const std::string& path, const std::string& fileName, Lo
+ 				CurrentCartridge = spcart;
+ 			}
+ 			else {
++#ifdef LIBRETRO
++				// (the board only ever reads these)
++				Cartridge::nextRom = naomiLinkTakeRom(game->name, game->size);
++				if (Cartridge::nextRom != nullptr)
++					NOTICE_LOG(NAOMI, "Link: the ROM is there already, from another cabinet");
++#endif
+ 				CurrentCartridge = new M4Cartridge(game->size);
+ 			}
+ 			break;
+@@ -316,6 +324,9 @@ static void loadMameRom(const std::string& path, const std::string& fileName, Lo
+ 
+ 			u32 len = game->blobs[romid].length;
+ 
++			if (CurrentCartridge->hasSharedRom() && (game->blobs[romid].blob_type == Normal
++					|| game->blobs[romid].blob_type == InterleavedWord || game->blobs[romid].blob_type == Copy))
++				continue;	// NaomiStation
+ 			if (game->blobs[romid].blob_type == Copy)
+ 			{
+ 				u8 *dst = (u8 *)CurrentCartridge->GetPtr(game->blobs[romid].offset, len);
+@@ -445,6 +456,8 @@ static void loadMameRom(const std::string& path, const std::string& fileName, Lo
+ 		}
+ 		// Default game name if ROM boot id isn't found
+ 		settings.content.gameId = game->name;
++		if (game->cart_type == M4 && (game->bios == nullptr || strcmp(game->bios, "segasp") != 0))
++			CurrentCartridge->shareRom();	// NaomiStation
+ 
+ 	} catch (...) {
+ 		delete CurrentCartridge;
+@@ -622,6 +635,9 @@ void naomi_cart_LoadRom(const std::string& path, const std::string& fileName, Lo
  			CurrentCartridge = new NaomiCartridge(0);
  #ifndef LIBRETRO
  			settings.content.gameId = config::loadStr("naomi", "gameId", "");
@@ -896,15 +987,96 @@ index 85fda83..cb037c0 100644
  #endif
  			return;
  		}
-@@ -720,7 +724,7 @@ void naomi_cart_LoadRom(const std::string& path, const std::string& fileName, Lo
+@@ -720,7 +736,11 @@ void naomi_cart_LoadRom(const std::string& path, const std::string& fileName, Lo
  		}
  		Naomi_setDmaDelay();
  
 -#ifdef NAOMI_MULTIBOARD
-+#if defined(NAOMI_MULTIBOARD) && !defined(LIBRETRO)
++#if defined(NAOMI_MULTIBOARD) && defined(LIBRETRO)
++		// NaomiStation: its three screens' boards are copies of the core, linked by the app
++		if (gameId == "SEGA DRIVING SIMULATOR")
++			initDriveSimSerialPipe();
++#elif defined(NAOMI_MULTIBOARD)
  		// Not a multiboard game but needs the same desktop environment
  		if (gameId == "SEGA DRIVING SIMULATOR")
  		{
+@@ -830,8 +850,20 @@ int naomi_cart_GetPlatform(const char *path)
+ 	}
+ }
+ 
++SharedRom *Cartridge::nextRom;
++
+ Cartridge::Cartridge(u32 size)
+ {
++#ifdef LIBRETRO
++	if (nextRom != nullptr)
++	{
++		sharedRom = nextRom;
++		nextRom = nullptr;
++		RomPtr = sharedRom->data;
++		RomSize = sharedRom->size;
++		return;
++	}
++#endif
+ 	RomPtr = (u8 *)malloc(size);
+ 	if (RomPtr == nullptr)
+ 		throw NaomiCartException(Ts("Memory allocation failed"));
+@@ -840,8 +872,24 @@ Cartridge::Cartridge(u32 size)
+ 		memset(RomPtr, 0xFF, RomSize);
+ }
+ 
++bool Cartridge::shareRom()
++{
++#ifdef LIBRETRO
++	if (sharedRom == nullptr)
++		sharedRom = naomiLinkGiveRom(game->name, RomSize, RomPtr);
++#endif
++	return sharedRom != nullptr;
++}
++
+ Cartridge::~Cartridge()
+ {
++#ifdef LIBRETRO
++	if (sharedRom != nullptr)
++	{
++		naomiLinkLeaveRom(sharedRom);
++		return;
++	}
++#endif
+ 	if (RomPtr != NULL)
+ 		free(RomPtr);
+ }
+diff --git a/core/hw/naomi/naomi_cart.h b/core/hw/naomi/naomi_cart.h
+index 4011837..c75117c 100644
+--- a/core/hw/naomi/naomi_cart.h
++++ b/core/hw/naomi/naomi_cart.h
+@@ -51,6 +51,9 @@ class Cartridge
+ {
+ public:
+ 	Cartridge(u32 size);
++	bool shareRom();	// NaomiStation: gives the ROM, loaded, to the other linked cabinets
++	static struct SharedRom *nextRom;	// NaomiStation: the next cartridge's ROM, there already
++	bool hasSharedRom() const { return sharedRom != nullptr; }
+ 	virtual ~Cartridge();
+ 
+ 	virtual void Init(LoadProgress *progress = nullptr, std::vector<u8> *digest = nullptr) {
+@@ -76,6 +79,7 @@ public:
+ 
+ protected:
+ 	u8* RomPtr;
++	struct SharedRom *sharedRom = nullptr;	// NaomiStation: RomPtr is that one's, shared by linked cabinets
+ 	u32 RomSize;
+ };
+ 
+@@ -171,7 +175,7 @@ struct AxisDescriptor
+ 
+ struct InputDescriptors
+ {
+-   ButtonDescriptor buttons[18];
++   ButtonDescriptor buttons[24];
+    AxisDescriptor axes[16];
+ };
+ 
 diff --git a/core/hw/naomi/naomi_flashrom.cpp b/core/hw/naomi/naomi_flashrom.cpp
 index e41336b..89a3200 100644
 --- a/core/hw/naomi/naomi_flashrom.cpp
@@ -1019,7 +1191,7 @@ index e5e2618..a3af350 100644
  void configure_naomi_eeprom(const RomBootID *bootId);
  void configure_maxspeed_flash(bool enableNetwork, bool master);
 diff --git a/core/hw/naomi/naomi_m3comm.cpp b/core/hw/naomi/naomi_m3comm.cpp
-index 61c66ba..703ff44 100644
+index 61c66ba..b870866 100644
 --- a/core/hw/naomi/naomi_m3comm.cpp
 +++ b/core/hw/naomi/naomi_m3comm.cpp
 @@ -68,6 +68,10 @@ static void vblankCallback(Event event, void *param) {
@@ -1050,7 +1222,7 @@ index 61c66ba..703ff44 100644
 +	{
 +		// (the board may be reset again without its network being closed)
 +		EventManager::unlisten(Event::VBlank, vblankCallback, this);
-+		slot_count = 2;
++		slot_count = naomiLinkCount();
 +		slot_id = naomiLinkNode();
 +		naomiLinkConnect(true);
 +		// As the real ring, it comes up once both cabinets are on it (vblank): each game checks the other's ID from
@@ -1108,7 +1280,7 @@ index 61c66ba..703ff44 100644
  	naomiNetwork.send(&comm_ram[0x100], packet_size, packet_number);
  	packet_number++;
  }
-@@ -283,9 +329,26 @@ bool NaomiM3Comm::DmaStart(u32 addr, u32 data)
+@@ -283,9 +329,27 @@ bool NaomiM3Comm::DmaStart(u32 addr, u32 data)
  
  void NaomiM3Comm::vblank()
  {
@@ -1116,6 +1288,7 @@ index 61c66ba..703ff44 100644
 +	if (linkWaiting && naomiLinkPeerUp())
 +	{
 +		linkWaiting = false;
++		NOTICE_LOG(NAOMI, "Link: up");
 +		connectedState();
 +	}
 +#endif
@@ -1196,6 +1369,21 @@ index 84f00d3..d0ecc47 100644
      // The Typing of the Dead
      {
          "totdo",
+diff --git a/core/hw/naomi/naomi_roms_input.h b/core/hw/naomi/naomi_roms_input.h
+index 14e80c2..bd77693 100644
+--- a/core/hw/naomi/naomi_roms_input.h
++++ b/core/hw/naomi/naomi_roms_input.h
+@@ -867,6 +867,10 @@ static InputDescriptors drvsim_inputs = {
+ 			// always on unmappable buttons
+ 			{ NAOMI_BTN8_KEY, "BELT", 0xffffffff, NAOMI_BTN2_KEY },
+ 			{ NAOMI_RELOAD_KEY, "IG-ON", 0xffffffff, NAOMI_DOWN_KEY },
++			// NaomiStation: see driveSimPanel() in shell/libretro/libretro.cpp
++			{ NAOMI_SIM_SHIFT1_KEY, "Shift 1", 0, NAOMI_BTN1_KEY },
++			{ NAOMI_SIM_HAZARD_KEY, "Hazard", 0, NAOMI_RIGHT_KEY },
++			{ NAOMI_SIM_WIPER_KEY, "Wiper", 0, NAOMI_START_KEY },
+ 
+ 			NAO_START_DESC
+ 			NAO_BASE_BTN_DESC
 diff --git a/core/hw/naomi/netdimm.cpp b/core/hw/naomi/netdimm.cpp
 index 128f818..0b153ec 100644
 --- a/core/hw/naomi/netdimm.cpp
@@ -1709,10 +1897,10 @@ index 0000000..8d2ff8d
 +	return NULL;
 +}
 diff --git a/core/network/naomi_network.cpp b/core/network/naomi_network.cpp
-index 172daf8..28ed6c3 100644
+index 172daf8..ebfc886 100644
 --- a/core/network/naomi_network.cpp
 +++ b/core/network/naomi_network.cpp
-@@ -30,6 +30,133 @@ using namespace i18n;
+@@ -30,6 +30,210 @@ using namespace i18n;
  
  NaomiNetwork naomiNetwork;
  
@@ -1720,8 +1908,9 @@ index 172daf8..28ed6c3 100644
 +#include <condition_variable>
 +#include <mutex>
 +
-+// NaomiStation: what each cabinet has sent the other. A cabinet sends once a frame and takes once a frame what the other
-+// sent, waiting for it: so the two run in step, a frame's data apart at most.
++// NaomiStation: the cabinets' ring: each sends to the next one and takes what the one before it sent, the last's next the
++// first. A cabinet sends once a frame and takes once a frame, waiting for it: so they run in step, a frame's data apart
++// at most.
 +struct LinkMemory
 +{
 +	struct Packet {
@@ -1731,23 +1920,30 @@ index 172daf8..28ed6c3 100644
 +	};
 +	struct Cabinet {
 +		bool up;			// its network board runs
++		bool silent;		// it waited in vain for the one before it, and doesn't wait again until that one sends
 +		unsigned count;		// packets waiting for it, the oldest first
 +		Packet packets[2];
 +	};
 +	std::mutex mutex;
 +	std::condition_variable cond;
-+	std::atomic<int> framesRunning;	// retro_run()s in progress, of either
++	std::atomic<int> framesRunning;	// retro_run()s in progress, of any
 +	bool exit;
-+	Cabinet cabinets[2];
++	Cabinet cabinets[4];
++	SharedRom *rom;					// the game's, once one has loaded it
++	u32 joined, joins;				// three or more: which have started their network board since the ring last came up, how often it has
 +};
 +static LinkMemory *linkMemory;
 +static int linkNode = -1;
++static int linkCount;
++static u32 linkJoins;	// as this cabinet's network board started
 +
 +// node 0 makes the block's contents, and is set up first
-+void naomiLinkSetup(void *(*shared)(size_t size), int node)
++void naomiLinkSetup(void *(*shared)(size_t size), int node, int count)
 +{
 +	linkMemory = shared != nullptr ? (LinkMemory *)shared(sizeof(LinkMemory)) : nullptr;
 +	linkNode = linkMemory != nullptr ? node : -1;
++	linkCount = linkMemory != nullptr ? count : 0;
++	verify(linkCount <= (int)std::size(LinkMemory{}.cabinets));
 +	if (linkNode == 0)
 +		new (linkMemory) LinkMemory();
 +}
@@ -1756,7 +1952,54 @@ index 172daf8..28ed6c3 100644
 +	return linkNode;
 +}
 +
-+// Neither waits for the other from here, so the app can stop them one by one
++int naomiLinkCount() {
++	return linkCount;
++}
++
++// The linked cabinets run the same game: its ROM is read once and kept once (Sega Driving Simulator's is 512 MB). The
++// copies of the core are one process with one heap, so the last to let go of it frees it, whichever that is.
++SharedRom *naomiLinkTakeRom(const char *game, u32 size)
++{
++	if (linkNode < 0)
++		return nullptr;
++	std::lock_guard<std::mutex> lock(linkMemory->mutex);
++	SharedRom *rom = linkMemory->rom;
++	if (rom == nullptr || rom->size != size || strcmp(rom->game, game) != 0)
++		return nullptr;
++	rom->users++;
++	return rom;
++}
++
++SharedRom *naomiLinkGiveRom(const char *game, u32 size, u8 *data)
++{
++	if (linkNode < 0)
++		return nullptr;
++	std::lock_guard<std::mutex> lock(linkMemory->mutex);
++	if (linkMemory->rom != nullptr)
++		return nullptr;
++	SharedRom *rom = new SharedRom();
++	rom->users = 1;
++	rom->size = size;
++	rom->data = data;
++	strncpy(rom->game, game, sizeof(rom->game) - 1);
++	linkMemory->rom = rom;
++	return rom;
++}
++
++void naomiLinkLeaveRom(SharedRom *rom)
++{
++	std::unique_lock<std::mutex> lock;
++	if (linkMemory != nullptr)
++		lock = std::unique_lock<std::mutex>(linkMemory->mutex);
++	if (--rom->users > 0)
++		return;
++	if (linkMemory != nullptr && linkMemory->rom == rom)
++		linkMemory->rom = nullptr;
++	free(rom->data);
++	delete rom;
++}
++
++// None waits for another from here, so the app can stop them one by one
 +void naomiLinkStop()
 +{
 +	if (linkNode < 0)
@@ -1782,6 +2025,19 @@ index 172daf8..28ed6c3 100644
 +		if (up)
 +			linkMemory->exit = false;	// (after a Reset)
 +		linkMemory->cabinets[linkNode].count = 0;
++		linkMemory->cabinets[linkNode].silent = false;
++		if (up && linkCount > 2)
++		{
++			linkJoins = linkMemory->joins;
++			linkMemory->joined |= 1 << linkNode;
++			if (linkMemory->joined == (1u << linkCount) - 1)
++			{
++				linkMemory->joins++;
++				linkMemory->joined = 0;
++				for (LinkMemory::Cabinet& cabinet : linkMemory->cabinets)
++					cabinet.count = 0;
++			}
++		}
 +	}
 +	linkMemory->cond.notify_all();
 +	NOTICE_LOG(NETWORK, "Link: cabinet %d %s", linkNode + 1, up ? "connected" : "disconnected");
@@ -1790,18 +2046,25 @@ index 172daf8..28ed6c3 100644
 +bool naomiLinkPeerUp()
 +{
 +	std::lock_guard<std::mutex> lock(linkMemory->mutex);
-+	return linkMemory->cabinets[linkNode ^ 1].up;
++	// A ring of three comes up once all have started their boards again: Sega Driving Simulator's middle one does so by
++	// itself, and going on with the other two before they have too, its lessons never loaded
++	if (linkCount > 2)
++		return linkMemory->joins != linkJoins;
++	for (int i = 0; i < linkCount; i++)
++		if (i != linkNode && !linkMemory->cabinets[i].up)
++			return false;
++	return true;
 +}
 +
 +bool naomiLinkReceive(u8 *data, u32 size, u16 *packetNumber)
 +{
 +	std::unique_lock<std::mutex> lock(linkMemory->mutex);
 +	LinkMemory::Cabinet& cabinet = linkMemory->cabinets[linkNode];
-+	const LinkMemory::Cabinet& peer = linkMemory->cabinets[linkNode ^ 1];
++	const LinkMemory::Cabinet& peer = linkMemory->cabinets[(linkNode + linkCount - 1) % linkCount];
 +	int waits = 0;
 +	while (cabinet.count == 0)
 +	{
-+		if (!peer.up || linkMemory->exit)
++		if (!peer.up || linkMemory->exit || cabinet.silent)
 +			return false;
 +		if (linkMemory->cond.wait_for(lock, std::chrono::milliseconds(100)) == std::cv_status::no_timeout)
 +			continue;
@@ -1810,7 +2073,8 @@ index 172daf8..28ed6c3 100644
 +			waits = 0;
 +		else if (++waits == 20)
 +		{
-+			WARN_LOG(NETWORK, "Link: cabinet %d had nothing from the other", linkNode + 1);
++			WARN_LOG(NETWORK, "Link: cabinet %d had nothing from the one before it", linkNode + 1);
++			cabinet.silent = linkCount > 2;
 +			return false;
 +		}
 +	}
@@ -1826,7 +2090,7 @@ index 172daf8..28ed6c3 100644
 +{
 +	{
 +		std::lock_guard<std::mutex> lock(linkMemory->mutex);
-+		LinkMemory::Cabinet& peer = linkMemory->cabinets[linkNode ^ 1];
++		LinkMemory::Cabinet& peer = linkMemory->cabinets[(linkNode + 1) % linkCount];
 +		if (!peer.up)
 +			return;
 +		if (peer.count == std::size(peer.packets)) {
@@ -1834,6 +2098,7 @@ index 172daf8..28ed6c3 100644
 +			peer.packets[0] = peer.packets[1];
 +			peer.count--;
 +		}
++		peer.silent = false;
 +		LinkMemory::Packet& packet = peer.packets[peer.count++];
 +		packet.number = packetNumber;
 +		packet.size = std::min<u32>(size, sizeof(packet.data));
@@ -1847,22 +2112,34 @@ index 172daf8..28ed6c3 100644
  {
  	if (!config::NetworkEnable)
 diff --git a/core/network/naomi_network.h b/core/network/naomi_network.h
-index d3bc70d..556d3e4 100644
+index d3bc70d..a066f1a 100644
 --- a/core/network/naomi_network.h
 +++ b/core/network/naomi_network.h
-@@ -29,6 +29,19 @@
+@@ -29,6 +29,31 @@
  #include <future>
  #include <vector>
  
 +#ifdef LIBRETRO
-+// NaomiStation: two cabinets joined by their network boards (F355 Challenge Twin's two seats), each a copy of the core
-+// in one process: the ring is a block of memory the app gives to both (flycast_link_setup, libretro.cpp), not a socket
-+void naomiLinkSetup(void *(*shared)(size_t size), int node);
++// NaomiStation: cabinets joined by their network boards (F355 Challenge Twin's two seats, Sega Driving Simulator's three
++// screens), each a copy of the core in one process: the ring is a block of memory the app gives to all
++// (flycast_link_setup, libretro.cpp), not a socket
++void naomiLinkSetup(void *(*shared)(size_t size), int node, int count);
++int naomiLinkCount();	// how many are linked, 0: none
++struct SharedRom
++{
++	int users;
++	u32 size;
++	char game[32];
++	u8 *data;
++};
++SharedRom *naomiLinkTakeRom(const char *game, u32 size);	// the one another cabinet has loaded, or nullptr
++SharedRom *naomiLinkGiveRom(const char *game, u32 size, u8 *data);
++void naomiLinkLeaveRom(SharedRom *rom);
 +void naomiLinkStop();
 +int naomiLinkNode();	// this cabinet's place, 0 the first; -1: not linked
 +void naomiLinkFrame(bool running);
 +void naomiLinkConnect(bool up);
-+bool naomiLinkPeerUp();	// the other cabinet's network board runs
++bool naomiLinkPeerUp();	// the other cabinets' network boards run
 +bool naomiLinkReceive(u8 *data, u32 size, u16 *packetNumber);
 +void naomiLinkSend(const u8 *data, u32 size, u16 packetNumber);
 +#endif
@@ -1871,7 +2148,7 @@ index d3bc70d..556d3e4 100644
  {
  public:
 diff --git a/core/network/net_handshake.cpp b/core/network/net_handshake.cpp
-index 7a20103..8c23bc9 100644
+index 7a20103..b3c6307 100644
 --- a/core/network/net_handshake.cpp
 +++ b/core/network/net_handshake.cpp
 @@ -68,7 +68,18 @@ public:
@@ -1884,7 +2161,7 @@ index 7a20103..8c23bc9 100644
 +		if (naomiLinkNode() >= 0 && !settings.naomi.slave)
 +		{
 +			naomi_eeprom_link_record();
-+			setNaomiNetworkConfig(naomiLinkNode(), 2);
++			setNaomiNetworkConfig(naomiLinkNode(), naomiLinkCount());
 +		}
 +		else
 +#endif
@@ -2012,7 +2289,7 @@ index e618087..9891077 100644
  #define PAGE_SIZE 4096
  #endif
 diff --git a/shell/libretro/libretro.cpp b/shell/libretro/libretro.cpp
-index 1117ca1..e4b3a28 100644
+index 1117ca1..dfd5030 100644
 --- a/shell/libretro/libretro.cpp
 +++ b/shell/libretro/libretro.cpp
 @@ -61,6 +61,10 @@
@@ -2076,8 +2353,12 @@ index 1117ca1..e4b3a28 100644
  }
  
  bool setAVInfo(retro_system_av_info& avinfo)
-@@ -1261,6 +1288,13 @@ static void update_variables(bool first_startup)
+@@ -1259,8 +1286,17 @@ static void update_variables(bool first_startup)
+ 	}
+ }
  
++static bool driveSimBoard();
++static void driveSimWait();
  void retro_run()
  {
 +#ifdef NAOMI_MULTIBOARD
@@ -2090,7 +2371,16 @@ index 1117ca1..e4b3a28 100644
  	bool updated = false;
  	if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &updated) && updated)
  		update_variables(false);
-@@ -1344,20 +1378,146 @@ void retro_run()
+@@ -1299,6 +1335,8 @@ void retro_run()
+ 
+ 	poll_cb();
+ 	os_UpdateInputState();
++	if (driveSimBoard())
++		driveSimWait();
+ 	bool fastforward = false;
+ 	if (environ_cb(RETRO_ENVIRONMENT_GET_FASTFORWARDING, &fastforward))
+ 		settings.input.fastForwardMode = fastforward;
+@@ -1344,20 +1382,288 @@ void retro_run()
  		environ_cb(RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO, &avinfo);
  	}
  
@@ -2140,8 +2430,11 @@ index 1117ca1..e4b3a28 100644
 +// menu's Buttons page: "" for a control without a name, NULL when the game has none there. pedal: the analog control on
 +// a pad's trigger instead (R2, L2). The names a libretro core sends (set_input_descriptors) come before the game's are
 +// known, and not for the app's kind of pad.
++static const char *driveSimControl(unsigned id);
 +extern "C" const char *flycast_control_name(int lightgun, unsigned id, int pedal)
 +{
++	if (!pedal && !lightgun && driveSimBoard())
++		return driveSimControl(id);
 +	if (pedal)
 +	{
 +		const unsigned axis = id == RETRO_DEVICE_ID_JOYPAD_R2 ? 4 : id == RETRO_DEVICE_ID_JOYPAD_L2 ? 5 : ~0u;
@@ -2194,9 +2487,148 @@ index 1117ca1..e4b3a28 100644
 +}
 +// two linked cabinets (F355 Challenge Twin's two seats), each a master with its own slave board and its own multiboard
 +// memory: the memory their network boards share, and this one's place (0, set up first, or 1; -1: none), before its load
-+extern "C" void flycast_link_setup(void *(*shared)(size_t size), int node)
++extern "C" void flycast_link_setup(void *(*shared)(size_t size), int node, int count)
 +{
-+	naomiLinkSetup(shared, node);
++	naomiLinkSetup(shared, node, count);
++}
++// Sega Driving Simulator's dashboard, off its screens: a car's switches stay as they are put, so a pad's buttons move
++// them. The gear lever and the lights are combinations of switches, as the game's own I/O check reads them.
++enum { DrivePark, DriveReverse, DriveNeutral, DriveDrive, DriveSecond, DriveLow, DriveGears };
++static struct
++{
++	bool on;			// this board has the car's controls
++	int gear, lights;	// DrivePark...; off, side lights, dipped, full beam
++	int turn;			// -1 left, 1 right
++	bool turned;		// the wheel has been turned that way: it puts the indicator off as it comes back
++	bool brake, hazard, wiper, overdriveOff;
++	uint32_t held;
++} drivePanel;
++
++static void driveSimReset(bool on)
++{
++	drivePanel = {};
++	drivePanel.on = on;
++	drivePanel.brake = true;	// parked
++}
++static bool driveSimBoard()
++{
++	return drivePanel.on || settings.naomi.drivingSimSlave != 0;
++}
++
++static const char *driveSimControl(unsigned id)
++{
++	switch (id)
++	{
++	case RETRO_DEVICE_ID_JOYPAD_B: return "STARTER";
++	case RETRO_DEVICE_ID_JOYPAD_A: return "HORN";
++	case RETRO_DEVICE_ID_JOYPAD_Y: return "HANDBRAKE";
++	case RETRO_DEVICE_ID_JOYPAD_X: return "HAZARD LIGHTS";
++	case RETRO_DEVICE_ID_JOYPAD_L: return "GEAR LEVER UP (TOWARDS P)";
++	case RETRO_DEVICE_ID_JOYPAD_R: return "GEAR LEVER DOWN (TOWARDS D)";
++	case RETRO_DEVICE_ID_JOYPAD_UP: return "LIGHTS";
++	case RETRO_DEVICE_ID_JOYPAD_DOWN: return "WIPERS";
++	case RETRO_DEVICE_ID_JOYPAD_LEFT: return "LEFT INDICATOR";
++	case RETRO_DEVICE_ID_JOYPAD_RIGHT: return "RIGHT INDICATOR";
++	case RETRO_DEVICE_ID_JOYPAD_SELECT: return "OVERDRIVE";
++	default: return NULL;
++	}
++}
++
++// buttons: the RetroPad's; steer: -32768 to 32767. The board's switches that are on
++static uint32_t driveSimPanel(uint32_t buttons, int steer)
++{
++	auto& p = drivePanel;
++	const uint32_t pressed = buttons & ~p.held;
++	p.held = buttons;
++	auto hit = [pressed](int id) { return (pressed & (1 << id)) != 0; };
++	if (hit(RETRO_DEVICE_ID_JOYPAD_L) && p.gear > DrivePark)
++		p.gear--;
++	if (hit(RETRO_DEVICE_ID_JOYPAD_R) && p.gear < DriveGears - 1)
++		p.gear++;
++	if (hit(RETRO_DEVICE_ID_JOYPAD_Y))
++		p.brake = !p.brake;
++	if (hit(RETRO_DEVICE_ID_JOYPAD_X))
++		p.hazard = !p.hazard;
++	if (hit(RETRO_DEVICE_ID_JOYPAD_UP))
++		p.lights = (p.lights + 1) % 4;
++	if (hit(RETRO_DEVICE_ID_JOYPAD_DOWN))
++		p.wiper = !p.wiper;
++	if (hit(RETRO_DEVICE_ID_JOYPAD_SELECT))
++		p.overdriveOff = !p.overdriveOff;
++	for (int side : { -1, 1 })
++		if (hit(side < 0 ? RETRO_DEVICE_ID_JOYPAD_LEFT : RETRO_DEVICE_ID_JOYPAD_RIGHT))
++		{
++			p.turn = p.turn == side ? 0 : side;
++			p.turned = false;
++		}
++	if (p.turn != 0 && steer * p.turn > 32767 / 5)
++		p.turned = true;
++	else if (p.turned && steer * p.turn < 32767 / 20)
++	{
++		p.turn = 0;
++		p.turned = false;
++	}
++	static const uint32_t gears[DriveGears] {
++			NAOMI_BTN7_KEY,
++			NAOMI_BTN7_KEY | NAOMI_SIM_SHIFT1_KEY,
++			NAOMI_BTN7_KEY | NAOMI_SIM_SHIFT1_KEY | NAOMI_BTN2_KEY,
++			NAOMI_SIM_SHIFT1_KEY | NAOMI_BTN2_KEY,
++			NAOMI_BTN2_KEY,
++			NAOMI_BTN7_KEY | NAOMI_BTN2_KEY,
++	};
++	static const uint32_t lights[4] {
++			0,
++			NAOMI_DOWN_KEY,
++			NAOMI_DOWN_KEY | NAOMI_LEFT_KEY | NAOMI_RIGHT_KEY,
++			NAOMI_DOWN_KEY | NAOMI_LEFT_KEY,
++	};
++	uint32_t on = gears[p.gear] | lights[p.lights];
++	if (p.brake)
++		on |= NAOMI_BTN5_KEY;
++	if (p.hazard)
++		on |= NAOMI_SIM_HAZARD_KEY;
++	if (p.wiper)
++		on |= NAOMI_SIM_WIPER_KEY;
++	if (p.overdriveOff)
++		on |= NAOMI_BTN4_KEY;
++	if (p.turn != 0)
++		on |= p.turn < 0 ? NAOMI_BTN1_KEY : NAOMI_BTN0_KEY;
++	if (buttons & (1 << RETRO_DEVICE_ID_JOYPAD_B))
++		on |= NAOMI_BTN6_KEY;	// the starter
++	if (buttons & (1 << RETRO_DEVICE_ID_JOYPAD_A))
++		on |= NAOMI_UP_KEY;		// the horn
++	if (buttons & (1 << RETRO_DEVICE_ID_JOYPAD_START))
++		on |= NAOMI_START_KEY;
++	if (buttons & (1 << RETRO_DEVICE_ID_JOYPAD_L3))
++		on |= NAOMI_TEST_KEY;
++	if (buttons & (1 << RETRO_DEVICE_ID_JOYPAD_R3))
++		on |= NAOMI_SERVICE_KEY;
++	return on;
++}
++
++// The licence lessons' program shows "Please Wait" for 90 seconds before each drive, a wait and nothing more: 3 will do.
++// Every board counts for itself. Its counter is known by the program's own references to it.
++static void driveSimWait()
++{
++	constexpr u32 Counter = 0x0d7d45d0, Step = 0x0d7d45c4;
++	if (ReadMem32_nommu(0x0c034700) != Counter || ReadMem32_nommu(0x0c037ee0) != Step)
++		return;
++	const u32 left = ReadMem32_nommu(Counter);
++	if (ReadMem16_nommu(Step) == 0xd && left > 180 && left <= 90 * 60)
++		WriteMem32_nommu(Counter, 180);
++}
++
++// for the app to draw: the speed (km/h) and the engine's turns (rpm), -1 before the game tells them, and the switches
++struct flycast_drive_panel
++{
++	int speed, rpm, gear, lights, turn, brake, hazard, wiper, overdrive_off;
++};
++extern std::atomic<int> driveSimSpeed, driveSimTacho;
++extern "C" bool flycast_drive_panel(struct flycast_drive_panel *panel)
++{
++	const auto& p = drivePanel;
++	*panel = { driveSimSpeed, driveSimTacho, p.gear, p.lights, p.turn, p.brake, p.hazard, p.wiper, p.overdriveOff };
++	return p.on;
 +}
 +// before the app stops them, one after the other
 +extern "C" void flycast_link_stop()
@@ -2238,7 +2670,7 @@ index 1117ca1..e4b3a28 100644
  	} catch (const FlycastException& e) {
  		ERROR_LOG(BOOT, "%s", e.what());
  		os_notify(e.what(), 5000);
-@@ -1378,7 +1538,9 @@ void retro_reset()
+@@ -1378,7 +1684,9 @@ void retro_reset()
  	loadGame();
  	if (rotate_game)
  		config::Widescreen.override(false);
@@ -2248,7 +2680,7 @@ index 1117ca1..e4b3a28 100644
  
  	retro_game_geometry geometry;
  	setGameGeometry(geometry);
-@@ -2340,6 +2502,18 @@ bool retro_load_game(const struct retro_game_info *game)
+@@ -2340,6 +2648,21 @@ bool retro_load_game(const struct retro_game_info *game)
  
  		game_data = game->path;
  	}
@@ -2263,11 +2695,14 @@ index 1117ca1..e4b3a28 100644
 +		game_data = path_basename(game->path);
 +		NOTICE_LOG(BOOT, "retro_load_game: multiboard slave %d, BIOS %s", multiboardBoard, game_data.c_str());
 +	}
++	// Sega Driving Simulator's three screens: a board each, the middle one the first, then the right one and the left one
++	settings.naomi.drivingSimSlave = !strcmp(content_name, "sgdrvsim") && naomiLinkNode() > 0 ? naomiLinkNode() : 0;
++	driveSimReset(!strcmp(content_name, "sgdrvsim") && naomiLinkNode() <= 0);
 +#endif
  
  	{
  		char data_dir[1024];
-@@ -2424,7 +2598,14 @@ bool retro_load_game(const struct retro_game_info *game)
+@@ -2424,7 +2747,14 @@ bool retro_load_game(const struct retro_game_info *game)
  	rotate_game = config::Rotate90;
  	if (rotate_game)
  		config::Widescreen.override(false);
@@ -2282,7 +2717,7 @@ index 1117ca1..e4b3a28 100644
  
  	setRotation();
  
-@@ -2447,6 +2628,12 @@ void retro_unload_game()
+@@ -2447,6 +2777,12 @@ void retro_unload_game()
  {
  	INFO_LOG(COMMON, "Flycast unloading game");
  	emu.unloadGame();
@@ -2295,7 +2730,7 @@ index 1117ca1..e4b3a28 100644
  	dreampotato::term();
  	game_data.clear();
  	disk_paths.clear();
-@@ -2922,6 +3109,13 @@ static void UpdateInputStateNaomi(u32 port)
+@@ -2922,6 +3258,13 @@ static void UpdateInputStateNaomi(u32 port)
  			setDeviceButtonState(port, RETRO_DEVICE_LIGHTGUN, RETRO_DEVICE_ID_LIGHTGUN_DPAD_DOWN);
  			setDeviceButtonState(port, RETRO_DEVICE_LIGHTGUN, RETRO_DEVICE_ID_LIGHTGUN_DPAD_LEFT);
  			setDeviceButtonState(port, RETRO_DEVICE_LIGHTGUN, RETRO_DEVICE_ID_LIGHTGUN_DPAD_RIGHT);
@@ -2309,7 +2744,25 @@ index 1117ca1..e4b3a28 100644
  
  			bool force_offscreen = false;
  
-@@ -3579,6 +3773,8 @@ void os_UpdateInputState()
+@@ -3056,6 +3399,8 @@ static void UpdateInputStateNaomi(u32 port)
+ 			get_analog_stick(input_cb, port, RETRO_DEVICE_INDEX_ANALOG_RIGHT, &joyrx[port], &joyry[port]);
+ 			lt[port] = get_analog_trigger(ret, input_cb, port, RETRO_DEVICE_ID_JOYPAD_L2) * 2;
+ 			rt[port] = get_analog_trigger(ret, input_cb, port, RETRO_DEVICE_ID_JOYPAD_R2) * 2;
++			if (drivePanel.on && port == 0)
++				kcode[port] = ~driveSimPanel((uint16_t)ret, joyx[port]);
+ 
+ 			if (NaomiGameInputs != NULL)
+ 			{
+@@ -3136,7 +3481,7 @@ static void UpdateInputStateNaomi(u32 port)
+ 		if ((kcode[port] & (AWAVE_LEFT_KEY|AWAVE_RIGHT_KEY)) == 0)
+ 			kcode[port] |= AWAVE_LEFT_KEY|AWAVE_RIGHT_KEY;
+ 	}
+-	else
++	else if (!drivePanel.on || port != 0)
+ 	{
+ 		if ((kcode[port] & (NAOMI_UP_KEY|NAOMI_DOWN_KEY)) == 0)
+ 			kcode[port] |= NAOMI_UP_KEY|NAOMI_DOWN_KEY;
+@@ -3579,6 +3924,8 @@ void os_UpdateInputState()
  	UpdateInputState(1);
  	UpdateInputState(2);
  	UpdateInputState(3);
@@ -2332,7 +2785,7 @@ index d86dd89..c24912a 100644
  	void override(T v) {
  		overriddenDefault = v;
 diff --git a/shell/libretro/oslib.cpp b/shell/libretro/oslib.cpp
-index 87c41a8..1234872 100644
+index 87c41a8..0ef1821 100644
 --- a/shell/libretro/oslib.cpp
 +++ b/shell/libretro/oslib.cpp
 @@ -20,6 +20,7 @@
@@ -2343,17 +2796,18 @@ index 87c41a8..1234872 100644
  #ifndef _WIN32
  #include <unistd.h>
  #endif
-@@ -70,7 +71,8 @@ std::string getVmuPath(const std::string& port, bool save)
+@@ -70,7 +71,9 @@ std::string getVmuPath(const std::string& port, bool save)
  
  std::string getArcadeFlashPath()
  {
 -	return arcadeFlashPath;
 +	// NaomiStation: the second of two linked cabinets keeps its own (naomi_network.cpp)
-+	return naomiLinkNode() > 0 ? arcadeFlashPath + ".seat2" : arcadeFlashPath;
++	// (Sega Driving Simulator's three boards are one cabinet's: the first one's is read by all)
++	return naomiLinkNode() > 0 && settings.naomi.drivingSimSlave == 0 ? arcadeFlashPath + ".seat2" : arcadeFlashPath;
  }
  
  std::string findFlash(const std::string& prefix, const std::string& names_ro)
-@@ -124,7 +126,26 @@ std::string findNaomiBios(const std::string& name)
+@@ -124,7 +127,26 @@ std::string findNaomiBios(const std::string& name)
  		// File not found in system dir, try game dir instead
  		basepath = g_roms_dir + name;
  		if (!path_is_valid(basepath.c_str()))

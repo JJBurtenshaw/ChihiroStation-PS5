@@ -4745,6 +4745,53 @@ static void clock_wait(void)
     }
     clock_last = now;
 }
+
+#if defined(STATION_NAOMI)
+/* Sega Driving Simulator: the cabinet's dashboard, which isn't on its screens, at the bottom of the picture */
+static void draw_dashboard(void)
+{
+    HostCar car;
+    if (!host_car(&car))
+        return;
+    const float w = 1000, h = 112, x = (plat_width() - w) / 2, y = plat_height() - h - 28;
+    const uint32_t off = argb_alpha(TH_TEXT, 0.28f), green = 0xff35d07fu, red = 0xffff5a4du, blue = 0xff4da3ffu;
+    const bool blink = plat_ticks_us() / 350000 % 2 == 0;
+    char text[16];
+    draw_rrect(x, y, w, h, 24, 0xb0000000u);
+    /* the indicators, at both ends */
+    text_draw(x + 24, y + 30, 40, FONT_BOLD, blink && (car.hazard || car.turn < 0) ? green : off, ALIGN_LEFT, "<");
+    text_draw(x + w - 24, y + 30, 40, FONT_BOLD, blink && (car.hazard || car.turn > 0) ? green : off, ALIGN_RIGHT, ">");
+    /* the speed, and the engine's turns as a bar up to 7000 */
+    snprintf(text, sizeof(text), car.speed < 0 ? "-" : "%d", car.speed);
+    text_draw(x + 176, y + 20, 54, FONT_BOLD, TH_TEXT, ALIGN_RIGHT, text);
+    text_draw(x + 186, y + 46, 22, FONT_REGULAR, TH_TEXT_DIM, ALIGN_LEFT, "km/h");
+    const float bar = 190, turns = car.rpm < 0 ? 0.0f : car.rpm > 7000 ? 1.0f : (float)car.rpm / 7000.0f;
+    draw_rrect(x + 64, y + 86, bar, 8, 4, off);
+    if (turns * bar >= 8)
+        draw_rrect(x + 64, y + 86, turns * bar, 8, 4, turns > 0.85f ? red : TH_TEXT);
+    /* the lever */
+    static const char *const GEARS[] = {"P", "R", "N", "D", "2", "L"};
+    for (int i = 0; i < 6; ++i)
+    {
+        const float gx = x + 310 + 46 * i;
+        if (car.gear == i)
+            draw_rrect(gx - 21, y + 32, 42, 50, 10, TH_TEXT);
+        text_draw(gx, y + 40, 32, FONT_BOLD, car.gear == i ? 0xff000000u : off, ALIGN_CENTER, GEARS[i]);
+    }
+    /* the lamps */
+    static const char *const LIGHTS[] = {"Lights", "Side lights", "Dipped", "Full beam"};
+    const struct
+    {
+        const char *name;
+        uint32_t color;
+    } LAMPS[] = {{"Handbrake", car.brake ? red : off},
+                 {LIGHTS[car.lights & 3], car.lights == 3 ? blue : car.lights ? green : off},
+                 {"Wipers", car.wiper ? green : off},
+                 {"Overdrive off", car.overdrive_off ? 0xffffb020u : off}};
+    for (int i = 0; i < 4; ++i)
+        text_draw(x + 600 + 170 * (i % 2), y + 26 + 34 * (i / 2), 20, FONT_BOLD, LAMPS[i].color, ALIGN_LEFT, tr(LAMPS[i].name));
+}
+#endif
 #endif
 
 static void game_screen(PadState *pads)
@@ -5551,6 +5598,9 @@ static void game_screen(PadState *pads)
         draw_rrect(24, 24, w, 52, 26, 0xb0000000u);
         text_draw(44, 36, 26, FONT_BOLD, TH_GOOD, ALIGN_LEFT, f);
     }
+#if defined(STATION_NAOMI)
+    draw_dashboard();
+#endif
     speed_icon = (fast || back) ? (back ? ICON_HISTORY : ICON_PLAYER_TRACK_NEXT) : 0; /* drawn by draw_speed_icon, over everything */
     app_draw_toast();
 }

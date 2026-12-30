@@ -326,12 +326,17 @@ them: L3 and R3 never reach a game.
 - **Beta.** Flycast runs without its JIT memory tricks (fastmem) for now, so some heavier games may be slow.
 - Games that need linked cabinets, satellite seats, an online network, cards to scan or a cabinet's own hardware can't
   be played, or not as they were meant to be, and are hidden by default: World Club Champion Football,
-  Star Horse, Derby Owners Club, Dragon Treasure, Driving Simulator, Mushiking, Dinosaur King, Love and Berry
+  Star Horse, Derby Owners Club, Dragon Treasure, Mushiking, Dinosaur King, Love and Berry
   and others.
 - **Ferrari F355 Challenge** (Deluxe) and **F355 Challenge 2** run on their four linked boards and three screens. **F355
   Challenge Twin** is for one player on one screen, or for two in split screen. They have no save states, and take about a
   minute to start, as in the arcade. **Screens** in the game menu picks how the three are shown. f355.zip needs f355dlx.zip beside it, the others
   f355bios.zip.
+- **Sega Driving Simulator** runs on its three linked boards, one for each screen, as one car: a wheel or the left stick
+  steers, R2 and L2 are the pedals, and the accelerator picks in the menus. Cross is the starter, L1 and R1 (or a wheel's
+  paddles) move the gear lever, Square the handbrake, Circle the horn, left and right the indicators, up the lights, down
+  the wipers and Triangle the hazard lights. The dashboard is drawn under the screens. It is in Japanese, and has no save
+  states.
 - **Split screen** for two players, each with their own controller: F355 Challenge Twin, **Virtual-On Oratorio Tangram**,
   **Spikers Battle** and **OutTrigger** against each other (in Virtual-On one presses Start, then the other joins),
   **SlashOut** together, **Spawn** against each other or as a team. A second

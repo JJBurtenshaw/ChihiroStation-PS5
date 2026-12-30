@@ -91,7 +91,7 @@ enum Item
 };
 
 #if defined(STATION_NAOMI)
-/* F355 Challenge: how its three screens are shown (kept: Settings' F355 Challenge screens), or the main board's picture
+/* F355 Challenge, Sega Driving Simulator: how the three screens are shown (kept: Settings' Three-screen games), or the main board's picture
  * (its test menu; for this time only). The Twin has one screen, or two
  * players': those or the main boards'. */
 static const char *multiboard_view_name(void)
