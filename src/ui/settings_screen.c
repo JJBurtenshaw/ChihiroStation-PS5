@@ -389,7 +389,11 @@ static const Row LIBRARY[] = {
      APPLY_NOW, SP_STATS, true, NO_FIELD, NULL, 0, 0},
     {NULL, "Memory cards", "Every game's memory card: see the saves, export a card, import one.", K_ACTION,
      APPLY_NOW, SP_MEMCARDS, true, NO_FIELD, NULL, 0, 0},
-#if defined(STATION_NON_GAMES)
+#if defined(STATION_NON_GAMES) && defined(STATION_NAOMI)
+    {NULL, "Hide non-working games and non-games",
+     "Games that can't be played on one cabinet here (they need linked cabinets or satellite seats, an online network, a card reader or a keyboard), and sets that aren't games: test boards and the satellite units of linked cabinets. On hides them (from every category and from search). A hidden game's Details says why. Nothing is deleted.",
+     K_TOGGLE, APPLY_NOW, SP_NONE, true, BOOL_FIELD(hide_unlicensed), SHOWN_HIDDEN, 2, 0},
+#elif defined(STATION_NON_GAMES)
     {NULL, "Hide non-games",
      "Sets that aren't games to play: firmware and update discs, setup and test utilities, the satellite units of linked cabinets. On hides them (from every category and from search). Nothing is deleted.",
      K_TOGGLE, APPLY_NOW, SP_NONE, true, BOOL_FIELD(hide_unlicensed), SHOWN_HIDDEN, 2, 0},
@@ -1084,7 +1088,7 @@ static void station_rows(Tab *tab)
 
 #if defined(STATION_EMBEDDED)
 /* The host's settings (embed_setting) whose tab is this one's, after its own rows: each a choice the host reads and
- * writes itself (SP_HOST), the same for every game */
+ * writes itself (SP_HOST), the same for every game unless the host keeps it per game (embed_setting_per_game) */
 static void host_rows(Tab *tab)
 {
     const int total = embed_setting_count();
@@ -1110,8 +1114,9 @@ static void host_rows(Tab *tab)
         /* an Off/On choice is a toggle, as the shelf's own (any other on/off pair is drawn as one: row_is_switch) */
         const bool toggle = e.count == 2 && e.labels && !strcmp(e.labels[0], "Off") && !strcmp(e.labels[1], "On");
         const bool action = e.count == 1;
+        const bool per_game = !action && embed_setting_per_game && embed_setting_per_game(i);
         const Row r = {e.group, e.name, e.help, action ? K_ACTION : toggle ? K_TOGGLE : K_CHOICE, APPLY_NOW,
-                       action ? SP_HOST_ACTION : SP_HOST, true, NO_FIELD, e.labels, e.count, i};
+                       action ? SP_HOST_ACTION : SP_HOST, !per_game, NO_FIELD, e.labels, e.count, i};
         rows[n++] = r;
     }
     tab->rows = rows;
@@ -1532,7 +1537,9 @@ static int read_value(const Row *r)
 #if defined(STATION_EMBEDDED)
     case SP_HOST:
     {
-        const int v = embed_setting_get(r->base);
+        /* this game's own (or the one for all games while it has none), on the "This game" side */
+        const bool own = !r->global_only && S.game_scope && scope_game() && embed_setting_get_game;
+        const int v = own ? embed_setting_get_game(r->base, scope_game()->path) : embed_setting_get(r->base);
         return v < 0 ? 0 : v >= r->count ? r->count - 1 : v;
     }
 #endif
@@ -1649,7 +1656,8 @@ static void write_value(const Row *r, int v)
 #if defined(STATION_EMBEDDED)
     case SP_HOST:
     {
-        const char *note = embed_setting_set(r->base, v);
+        const bool own = !r->global_only && S.game_scope && scope_game() && embed_setting_set_game;
+        const char *note = own ? embed_setting_set_game(r->base, scope_game()->path, v) : embed_setting_set(r->base, v);
         if (note && note[0])
             app_toast(note);
         if (embed_games_changed())
@@ -2419,7 +2427,7 @@ static void folder_new_start(char *out, size_t size)
 }
 
 /* What a new share starts as, typed or on the phone page (remote.html): the last share's address up to its last folder
- * (nfs://server/path/), or with none the Synology NAS's first volume */
+ * (nfs://server/path/), or with none the example address the help shows */
 static void nfs_new_start(char *out, size_t size)
 {
     static char shares[LIST_MAX][NFS_PATH_MAX];
@@ -2435,7 +2443,7 @@ static void nfs_new_start(char *out, size_t size)
     if (slash && slash - out > 6) /* past nfs:// */
         slash[1] = '\0';
     else
-        str_copy(out, size, "nfs://192.168.1.171/volume1/STORAGE/"); /* a Synology NAS's first volume */
+        str_copy(out, size, "nfs://192.168.1.85/"); /* the example address the help shows */
 }
 
 static void nfs_edited(const char *text)
@@ -3644,6 +3652,10 @@ void settings_screen(uint32_t pressed)
         char path[SwanStationPS5_PATH_MAX];
         app_game_config_path(path, sizeof(path), scope_game());
         remove(path);
+#if defined(STATION_EMBEDDED)
+        if (embed_settings_clear_game)
+            embed_settings_clear_game(scope_game()->path); /* the host's own settings for it too */
+#endif
         app.game_has_own = false;
         app.settings = app.global;
         if (app.game)

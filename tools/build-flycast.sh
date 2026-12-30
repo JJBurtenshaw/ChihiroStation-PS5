@@ -58,7 +58,7 @@ version=$(git -C "$fc" describe --tags --always 2>/dev/null || echo unknown)
 
 # A copy of the source with NaomiStation's changes (tools/flycast-ps5.patch: the recompilers' code in direct memory,
 # the console's own memory and fault handling), made again when the checkout's commit or the patch changes. The PC
-# build compiles the same copy, so the patch is tried there too (its changes are all for __PROSPERO__).
+# build compiles the same copy, so the patch is tried there too (most of its changes are for __PROSPERO__).
 patch_file="$root/tools/flycast-ps5.patch"
 src="$root/build/flycast-src"
 src_stamp="$version $(git -C "$fc" status --porcelain 2>/dev/null | sha256sum | cut -c1-8) $(sha256sum <"$patch_file" | cut -c1-16)"
@@ -116,7 +116,7 @@ options=(-G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER="$out/bin/cc" -D
     -DUSE_ALSA=OFF -DUSE_PULSEAUDIO=OFF -DUSE_LIBAO=OFF -DUSE_OSS=OFF
     -DUSE_HOST_GLSLANG=OFF -DUSE_HOST_LIBZIP=OFF -DUSE_HOST_LIBCHDR=OFF -DWITH_SYSTEM_ZSTD=OFF
     -DCMAKE_C_FLAGS="-DZSTD_TRACE=0 -ffunction-sections -fdata-sections $cpu"
-    -DCMAKE_CXX_FLAGS="-DZSTD_TRACE=0 -DLIBRETRO_ROTATE_IN_CORE -ffunction-sections -fdata-sections -fexceptions -frtti $cpu"
+    -DCMAKE_CXX_FLAGS="-DZSTD_TRACE=0 -DLIBRETRO_ROTATE_IN_CORE -DNAOMISTATION_MULTIBOARD -ffunction-sections -fdata-sections -fexceptions -frtti $cpu"
     "${ps5_options[@]}")
 
 # Configured again when the options or the source's version change
@@ -167,13 +167,25 @@ api_names+='|get_region|get_memory_data|get_memory_size'
     sort -u >"$work/api.txt"
 grep -q '^retro_run$' "$work/api.txt" || { echo "no retro_* symbols in Flycast's libretro core" >&2; exit 1; }
 sed 's/.*/& fc_&/' "$work/api.txt" >"$work/rename.txt"
-# and NaomiStation's own: how far a game's load is (tools/flycast-ps5.patch), for the loading bar
+# and NaomiStation's own (tools/flycast-ps5.patch): how far a game's load is, for the loading bar; a multiboard game's
+# board and shared memory; a second copy's use of the first copy's Vulkan device; the name of a control; a light gun moved;
+# a driving game's force feedback; whether a GD-ROM game is still starting
 cp "$work/api.txt" "$work/keep.txt"
-echo flycast_load_progress >>"$work/keep.txt"
+printf '%s\n' flycast_load_progress flycast_multiboard_setup flycast_multiboard_stop flycast_multiboard_service flycast_multiboard_idle flycast_vulkan_share flycast_control_name \
+    flycast_lightgun_shift flycast_haptic_callback flycast_booting >>"$work/keep.txt"
 "$objcopy" --keep-global-symbols="$work/keep.txt" "$work/flycast.o" "$work/flycast-local.o"
 "$objcopy" --redefine-syms="$work/rename.txt" "$work/flycast-local.o" "$work/flycast-$target.o"
+# Three more copies of the whole core, each its own globals, for a multiboard game's slave boards (F355 Challenge: one
+# for the Twin's screen, three for the Deluxe's): their APIs fc2_retro_* to fc4_retro_*, their own functions
+# fc2_flycast_* to fc4_flycast_*
+copies=("$work/flycast-$target.o")
+for copy in 2 3 4; do
+    sed "s/.*/& fc${copy}_&/" "$work/keep.txt" >"$work/rename$copy.txt"
+    "$objcopy" --redefine-syms="$work/rename$copy.txt" "$work/flycast-local.o" "$work/flycast$copy-$target.o"
+    copies+=("$work/flycast$copy-$target.o")
+done
 rm -f "$out/libflycast.a"
-"$ar" rcs "$out/libflycast.a" "$work/flycast-$target.o"
+"$ar" rcs "$out/libflycast.a" "${copies[@]}"
 # What the archive still needs from the app (libc, libm, libstdc++, Vulkan's loader...): listed for the PS5's link
 "$nm" --undefined-only "$work/flycast-$target.o" | awk '{print $NF}' | sort -u >"$out/imports.txt"
 echo "==> [flycast] $(wc -l <"$work/api.txt") libretro functions as fc_retro_*, $(wc -l <"$out/imports.txt") imports"

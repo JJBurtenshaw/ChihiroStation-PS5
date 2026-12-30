@@ -24,6 +24,9 @@
 #if defined(SwanStationPS5_VULKAN)
 #include "../platform/vk/vk_present.h"
 #include "../platform/vk/vk_present_hw.h" /* before libretro_vulkan.h: no prototypes */
+#if defined(STATION_NAOMI)
+#include "../platform/vk/vk_wall.h"
+#endif
 #include "libretro_vulkan.h"
 #endif
 #include "../platform/ps5_crash.h"
@@ -771,13 +774,86 @@ static void stereo_game_frame(void)
 }
 #endif
 
+#if defined(STATION_NAOMI) && defined(SwanStationPS5_VULKAN)
+static void mb_run(void); /* a multiboard game's slave boards' frame (below host_load) */
+#endif
+
+#if defined(STATION_KEYBOARD)
+/* The typing games' USB keyboard: the keys pressed and let go since the last frame, told to the core */
+static retro_keyboard_event_t keyboard_event; /* the core's (RETRO_ENVIRONMENT_SET_KEYBOARD_CALLBACK) */
+static bool keyboard_game;
+static uint8_t keyboard_held[256]; /* by USB HID usage */
+
+static unsigned keyboard_retrok(int usage)
+{
+    static const uint16_t FROM_1E[] = {/* 1E to 38 */
+        RETROK_1, RETROK_2, RETROK_3, RETROK_4, RETROK_5, RETROK_6, RETROK_7, RETROK_8, RETROK_9, RETROK_0,
+        RETROK_RETURN, RETROK_ESCAPE, RETROK_BACKSPACE, RETROK_TAB, RETROK_SPACE, RETROK_MINUS, RETROK_EQUALS,
+        RETROK_LEFTBRACKET, RETROK_RIGHTBRACKET, RETROK_BACKSLASH, RETROK_BACKSLASH /* 32: the non-US one */,
+        RETROK_SEMICOLON, RETROK_QUOTE, RETROK_BACKQUOTE, RETROK_COMMA, RETROK_PERIOD, RETROK_SLASH, RETROK_CAPSLOCK};
+    static const uint16_t FROM_46[] = {/* 46 to 63 */
+        RETROK_PRINT, RETROK_SCROLLOCK, RETROK_PAUSE, RETROK_INSERT, RETROK_HOME, RETROK_PAGEUP, RETROK_DELETE,
+        RETROK_END, RETROK_PAGEDOWN, RETROK_RIGHT, RETROK_LEFT, RETROK_DOWN, RETROK_UP, RETROK_NUMLOCK,
+        RETROK_KP_DIVIDE, RETROK_KP_MULTIPLY, RETROK_KP_MINUS, RETROK_KP_PLUS, RETROK_KP_ENTER, RETROK_KP1, RETROK_KP2,
+        RETROK_KP3, RETROK_KP4, RETROK_KP5, RETROK_KP6, RETROK_KP7, RETROK_KP8, RETROK_KP9, RETROK_KP0,
+        RETROK_KP_PERIOD};
+    static const uint16_t FROM_E0[] = {RETROK_LCTRL, RETROK_LSHIFT, RETROK_LALT, RETROK_LSUPER,
+                                       RETROK_RCTRL, RETROK_RSHIFT, RETROK_RALT, RETROK_RSUPER};
+    if (usage >= 0x04 && usage <= 0x1D)
+        return RETROK_a + (unsigned)(usage - 0x04);
+    if (usage >= 0x1E && usage < 0x1E + (int)(sizeof(FROM_1E) / sizeof(FROM_1E[0])))
+        return FROM_1E[usage - 0x1E];
+    if (usage >= 0x3A && usage <= 0x45)
+        return RETROK_F1 + (unsigned)(usage - 0x3A);
+    if (usage >= 0x46 && usage < 0x46 + (int)(sizeof(FROM_46) / sizeof(FROM_46[0])))
+        return FROM_46[usage - 0x46];
+    if (usage >= 0xE0 && usage <= 0xE7)
+        return FROM_E0[usage - 0xE0];
+    return RETROK_UNKNOWN;
+}
+
+static void keyboard_frame(void)
+{
+    if (!keyboard_game || !keyboard_event)
+        return;
+    uint8_t held[256];
+    plat_keyboard_read(held); /* (none held with no keyboard: the keys of one pulled out are let go) */
+    uint16_t modifiers = RETROKMOD_NONE;
+    if (held[0xE1] || held[0xE5])
+        modifiers |= RETROKMOD_SHIFT;
+    if (held[0xE0] || held[0xE4])
+        modifiers |= RETROKMOD_CTRL;
+    if (held[0xE2] || held[0xE6])
+        modifiers |= RETROKMOD_ALT;
+    /* the keys let go first: Flycast keeps the six held of a Dreamcast keyboard */
+    for (int down = 0; down < 2; ++down)
+        for (int i = 0; i < 256; ++i)
+            if (held[i] != keyboard_held[i] && held[i] == down)
+            {
+                const unsigned key = keyboard_retrok(i);
+                if (key != RETROK_UNKNOWN)
+                    keyboard_event(down != 0, key, 0, modifiers);
+            }
+    memcpy(keyboard_held, held, sizeof(keyboard_held));
+}
+#endif
+
 /* a frame of the game (StereoStation: its 3D kept on first) */
 static void run_core(void)
 {
+#if defined(STATION_KEYBOARD)
+    keyboard_frame();
+#endif
 #if defined(STATION_STEREO)
     stereo_game_frame();
 #endif
     core->run();
+#if defined(STATION_NAOMI) && defined(STATION_WHEEL)
+    naomi_wheel_frame();
+#endif
+#if defined(STATION_NAOMI) && defined(SwanStationPS5_VULKAN)
+    mb_run();
+#endif
 }
 
 typedef struct
@@ -2216,20 +2292,48 @@ static void snes_prepare_firmware(void)
  * turned upright is 1080 high too). */
 static char naomi_set[64]; /* the game's set (its zip's name), for apply_naomi_options */
 
+/* Where an Atomiswave gun game reads the shot: the game counts the TV's beam to the gun, from a start of its own, and
+ * Flycast gives them all the same one (core/hw/pvr/spg.cpp). Sega Clay Challenge reads it 101 of its 640 pixels too far
+ * to the right (measured on the console, from the game's own cross on its name entry screen). Settings' own shift is added to it. (tools/flycast-ps5.patch) */
+void flycast_lightgun_shift(int pixels);
+static void apply_gun_shift(const Settings *s)
+{
+    static int now;
+    const int shift = (strcasecmp(naomi_set, "claychal") ? 0 : -101) + s->gun_shift;
+    flycast_lightgun_shift(shift);
+    if (shift != now)
+        SwanStationPS5_log("host: light gun shots moved %+d px (%+d of them Settings')", shift, s->gun_shift);
+    now = shift;
+}
+
+#if defined(STATION_WHEEL) && defined(STATION_NAOMI)
+/* the driving games' force feedback (tools/flycast-ps5.patch) */
+void flycast_haptic_callback(void (*callback)(int effect, float a, float b, unsigned ms));
+#endif
+
 static void apply_naomi_options(const Settings *s)
 {
     /* Automatic: a whole 2x for a 2D game, whose sprites and tiles show gaps at 1440x1080's 2.25x */
     static const char *const res[] = {"640x480", "1280x960", "1440x1080", "1920x1440"};
     const int choice = s->flycast_res > 0 && s->flycast_res < 5 ? s->flycast_res - 1 : arcade_game_2d(naomi_set) ? 1 : 2;
     SwanStationPS5_log("host: Flycast at %s (%s)", res[choice], s->flycast_res > 0 ? "chosen" : "automatic");
+    /* AMD's GPUs, the PS5's among them, lose precision between the corners of a polygon that reaches close to the camera
+     * when the shaders divide by its depth themselves: flat water and stripes over the ground in The Typing of the
+     * Dead's intro. With this on, the GPU divides (Flycast's own option for AMD; Naomi 2 games don't use it) */
+    set_option("reicast_native_depth_interpolation", "enabled");
     set_option("reicast_allow_service_buttons", "enabled");
     set_option("reicast_internal_resolution", res[choice]);
     set_option("reicast_threaded_rendering", "enabled");
     set_option("reicast_boot_to_bios", "disabled");
+    char deadzone[8];
+    snprintf(deadzone, sizeof(deadzone), "%d%%", NAOMI_DEADZONE);
+    set_option("reicast_analog_stick_deadzone", deadzone);
     /* one vblank each frame the app runs, drawn or not: the app paces the game by its clock, so a game drawing at
      * 30 fps (King of Route 66) or a loading screen would otherwise hand over two or more frames of sound at once,
      * and the queue grew until it was dropped (chopped voices) */
     set_option("reicast_vblank_pacing", "enabled");
+    apply_gun_shift(s);
+    host_multiboard_view_set(s->f355_view);
 }
 #endif
 
@@ -2417,8 +2521,15 @@ static bool hw_start(char *error, size_t size)
 
 /* The core asked for new geometry (internal resolution...): a new device
  * and renderer, between frames. */
+#if defined(STATION_NAOMI)
+static void mb_renderer_stop(void);
+static void mb_renderer_start(void);
+#endif
 static void hw_restart(void)
 {
+#if defined(STATION_NAOMI)
+    mb_renderer_stop(); /* (the slave boards draw with the device made again here) */
+#endif
     if (hw.context_destroy)
         hw.context_destroy();
     hw_running = false;
@@ -2429,6 +2540,9 @@ static void hw_restart(void)
     else
         SwanStationPS5_log("host: the core's renderer rebuilt for %ux%u", av_info.geometry.max_width,
                   av_info.geometry.max_height);
+#if defined(STATION_NAOMI)
+    mb_renderer_start();
+#endif
 }
 
 static void hw_stop(void)
@@ -2790,6 +2904,11 @@ static bool RETRO_CALLCONV environment(unsigned cmd, void *data)
         memory_map.descriptors = memory_descriptors;
         return true;
     }
+#if defined(STATION_KEYBOARD)
+    case RETRO_ENVIRONMENT_SET_KEYBOARD_CALLBACK:
+        keyboard_event = ((const struct retro_keyboard_callback *)data)->callback;
+        return true;
+#endif
     case RETRO_ENVIRONMENT_SET_PERFORMANCE_LEVEL:
     case RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS:
     case RETRO_ENVIRONMENT_SET_CONTROLLER_INFO:
@@ -3273,8 +3392,16 @@ static void RETRO_CALLCONV audio_cb(int16_t left, int16_t right)
     plat_audio_push(frame, 1);
 }
 
+#if defined(STATION_NAOMI)
+bool flycast_booting(void); /* tools/flycast-ps5.patch: a GD-ROM game's start-up, which runs fast: no sound from it */
+#endif
+
 static size_t RETRO_CALLCONV audio_batch_cb(const int16_t *data, size_t frames)
 {
+#if defined(STATION_NAOMI)
+    if (flycast_booting())
+        return frames;
+#endif
     if (speculative)
         return frames;
 #if defined(STATION_EMU_THREAD)
@@ -3413,6 +3540,21 @@ static int16_t RETRO_CALLCONV input_state_cb(unsigned port, unsigned device, uns
         if (naomi_turntables && index == RETRO_DEVICE_INDEX_ANALOG_LEFT && id == RETRO_DEVICE_ID_ANALOG_X)
             return (int16_t)((p->r2 * 128 + (p->r2 >> 1)) - (p->l2 * 128 + (p->l2 >> 1)));
 #endif
+#if defined(STATION_WHEEL) && defined(STATION_NAOMI)
+        /* a steering wheel is player 1's left stick's X, unless the stick is pushed, and its pedals R2 and L2 */
+        int steer, gas, brake;
+        const bool stick = index == RETRO_DEVICE_INDEX_ANALOG_LEFT && abs(p->lx) < 8000 && abs(p->ly) < 8000;
+        const bool trigger = index == RETRO_DEVICE_INDEX_ANALOG_BUTTON &&
+                             (id == RETRO_DEVICE_ID_JOYPAD_R2 || id == RETRO_DEVICE_ID_JOYPAD_L2);
+        if (port == 0 && (stick || trigger) && plat_wheel_read(&steer, &gas, &brake))
+        {
+            if (stick)
+                return id == RETRO_DEVICE_ID_ANALOG_X ? naomi_wheel_stick(steer, NAOMI_DEADZONE) : 0;
+            const uint8_t pressed = id == RETRO_DEVICE_ID_JOYPAD_R2 ? p->r2 : p->l2;
+            const int pedal = (id == RETRO_DEVICE_ID_JOYPAD_R2 ? gas : brake) >> 1, pull = pressed * 128 + (pressed >> 1);
+            return (int16_t)(pedal > pull ? pedal : pull);
+        }
+#endif
         if (index == RETRO_DEVICE_INDEX_ANALOG_LEFT)
             return id == RETRO_DEVICE_ID_ANALOG_X ? p->lx : p->ly;
         if (index == RETRO_DEVICE_INDEX_ANALOG_RIGHT)
@@ -3472,6 +3614,16 @@ static int16_t RETRO_CALLCONV input_state_cb(unsigned port, unsigned device, uns
         case RETRO_DEVICE_ID_LIGHTGUN_AUX_A: return (p->buttons >> BTN_CROSS) & 1;
         case RETRO_DEVICE_ID_LIGHTGUN_AUX_B: return (p->buttons >> BTN_CIRCLE) & 1;
         case RETRO_DEVICE_ID_LIGHTGUN_START: return (p->buttons >> BTN_START) & 1;
+#if defined(STATION_NAOMI)
+        /* the cabinet's other buttons, read from the gun by Flycast: the coin (a press of the touchpad), a third
+         * button and the D-pad */
+        case RETRO_DEVICE_ID_LIGHTGUN_SELECT: return (p->buttons >> BTN_SELECT) & 1;
+        case RETRO_DEVICE_ID_LIGHTGUN_AUX_C: return (p->buttons >> BTN_TRIANGLE) & 1;
+        case RETRO_DEVICE_ID_LIGHTGUN_DPAD_UP: return (p->buttons >> BTN_UP) & 1;
+        case RETRO_DEVICE_ID_LIGHTGUN_DPAD_DOWN: return (p->buttons >> BTN_DOWN) & 1;
+        case RETRO_DEVICE_ID_LIGHTGUN_DPAD_LEFT: return (p->buttons >> BTN_LEFT) & 1;
+        case RETRO_DEVICE_ID_LIGHTGUN_DPAD_RIGHT: return (p->buttons >> BTN_RIGHT) & 1;
+#endif
         default: return 0;
         }
     default:
@@ -3903,6 +4055,488 @@ void host_set_arcade_set(const char *path)
 }
 #endif
 
+#if defined(STATION_NAOMI) && defined(SwanStationPS5_VULKAN)
+/* ---------------------------------------------------------------- Naomi multiboard (F355 Challenge)
+ * A multiboard game runs on linked boards: the master, with the cartridge, runs the game, and the slave boards, started
+ * with only their BIOS set (f355bios), get their program and each frame's work from the master over the link and draw
+ * the screens: one in a Twin's seat, three in the Deluxe (the middle one, the left and the right). Each board is a copy
+ * of Flycast: the app links the core four times (tools/build-flycast.sh: the other copies' APIs are fc2_retro_* to
+ * fc4_retro_*), and the boards' link is a block of memory every copy is given (flycast_multiboard_setup,
+ * tools/flycast-ps5.patch). The slaves run after the master in each frame, draw with the master's Vulkan device, and
+ * are played through nothing: the master has the controls. All the boards are heard together, as from the cabinet's
+ * speakers: the master has the music and the voices, the middle screen's board the engine. Every board's last picture is kept,
+ * and after the frame one is shown: the Deluxe's three screens together (src/platform/vk/vk_wall.c), a slave's, or
+ * the master's (its boot, its errors and its test menu), as the game menu's Screen picks (host_multiboard_view_set). */
+void flycast_multiboard_setup(void *(*shared)(size_t size), int board, int slaves);
+void flycast_multiboard_stop(void);
+void flycast_multiboard_service(void);
+void flycast_multiboard_idle(void (*idle)(void));
+
+#define MB_SLAVES 3
+#define MB_MASTER MB_SLAVES /* the master's place in mb_picture, after the slaves' */
+
+typedef struct
+{
+    void (*set_environment)(retro_environment_t);
+    void (*set_video_refresh)(retro_video_refresh_t);
+    void (*set_audio_sample)(retro_audio_sample_t);
+    void (*set_audio_sample_batch)(retro_audio_sample_batch_t);
+    void (*set_input_poll)(retro_input_poll_t);
+    void (*set_input_state)(retro_input_state_t);
+    void (*init)(void);
+    void (*deinit)(void);
+    bool (*load_game)(const struct retro_game_info *);
+    void (*unload_game)(void);
+    void (*run)(void);
+    void (*setup)(void *(*shared)(size_t size), int board, int slaves);
+    void (*service)(void);
+    void (*idle)(void (*idle)(void));
+    void (*vulkan_share)(PFN_vkGetInstanceProcAddr gipa, VkInstance instance, VkDevice device);
+} SlaveCore;
+
+#define SLAVE_COPY(n)                                                                                                  \
+    void fc##n##_retro_set_environment(retro_environment_t);                                                           \
+    void fc##n##_retro_set_video_refresh(retro_video_refresh_t);                                                       \
+    void fc##n##_retro_set_audio_sample(retro_audio_sample_t);                                                         \
+    void fc##n##_retro_set_audio_sample_batch(retro_audio_sample_batch_t);                                             \
+    void fc##n##_retro_set_input_poll(retro_input_poll_t);                                                             \
+    void fc##n##_retro_set_input_state(retro_input_state_t);                                                           \
+    void fc##n##_retro_init(void);                                                                                     \
+    void fc##n##_retro_deinit(void);                                                                                   \
+    bool fc##n##_retro_load_game(const struct retro_game_info *);                                                      \
+    void fc##n##_retro_unload_game(void);                                                                              \
+    void fc##n##_retro_run(void);                                                                                      \
+    void fc##n##_flycast_multiboard_setup(void *(*shared)(size_t size), int board, int slaves);                        \
+    void fc##n##_flycast_multiboard_service(void);                                                                     \
+    void fc##n##_flycast_multiboard_idle(void (*idle)(void));                                                          \
+    void fc##n##_flycast_vulkan_share(PFN_vkGetInstanceProcAddr gipa, VkInstance instance, VkDevice device);
+SLAVE_COPY(2)
+SLAVE_COPY(3)
+SLAVE_COPY(4)
+#undef SLAVE_COPY
+
+#define SLAVE_CORE(n)                                                                                                  \
+    {fc##n##_retro_set_environment, fc##n##_retro_set_video_refresh, fc##n##_retro_set_audio_sample,                   \
+     fc##n##_retro_set_audio_sample_batch, fc##n##_retro_set_input_poll, fc##n##_retro_set_input_state,                \
+     fc##n##_retro_init, fc##n##_retro_deinit, fc##n##_retro_load_game, fc##n##_retro_unload_game, fc##n##_retro_run,  \
+     fc##n##_flycast_multiboard_setup, fc##n##_flycast_multiboard_service,                                             \
+     fc##n##_flycast_multiboard_idle, fc##n##_flycast_vulkan_share}
+static const SlaveCore MB_CORES[MB_SLAVES] = {SLAVE_CORE(2), SLAVE_CORE(3), SLAVE_CORE(4)};
+#undef SLAVE_CORE
+
+typedef struct
+{
+    struct retro_vulkan_image image; /* the board's last picture; image_view VK_NULL_HANDLE: none yet */
+    unsigned w, h;
+    bool fresh; /* drawn in this frame */
+} BoardPicture;
+
+static int mb_slaves;     /* the slave boards running: 0, 1 or 3 */
+static bool mb_rendering; /* their renderers made (mb_hw.context_reset) */
+static int mb_view;       /* what is shown: MULTIBOARD_* (host.h) */
+static struct retro_hw_render_callback mb_hw[MB_SLAVES];
+static struct retro_hw_render_interface_vulkan mb_interface[MB_SLAVES];
+static BoardPicture mb_picture[MB_SLAVES + 1];
+static void *mb_block; /* kept for the app's life: the copies' own teardown may still write to it */
+static size_t mb_block_size;
+
+/* the boards' link: one block for every copy (the master makes its contents) */
+static void *mb_shared(size_t size)
+{
+    if (!mb_block)
+    {
+        mb_block = calloc(1, size);
+        mb_block_size = mb_block ? size : 0;
+    }
+    return mb_block;
+}
+
+/* the slave boards of a set: three for the Deluxe and Challenge 2 (its cabinet type set to Deluxe), one for the Twin;
+ * 0: not a multiboard game that runs here (src/core/naomi_games.c) */
+static int mb_set_slaves(const char *set)
+{
+    if (!strcasecmp(set, "f355") || !strcasecmp(set, "f355twn2"))
+        return 3;
+    return !strcasecmp(set, "f355twin") || !strcasecmp(set, "f355twinp") ? 1 : 0;
+}
+
+/* a board's finished picture: handle is its BoardPicture (mb_interface's, and the master's while the slaves run) */
+static void mb_set_image(void *handle, const struct retro_vulkan_image *image, uint32_t n,
+                         const VkSemaphore *semaphores, uint32_t family)
+{
+    (void)n, (void)semaphores, (void)family;
+    BoardPicture *p = handle;
+    if (image)
+        p->image = *image;
+    else
+        memset(&p->image, 0, sizeof(p->image));
+}
+static void mb_video(int board, const void *data, unsigned width, unsigned height)
+{
+    if (!data)
+        return;
+    mb_picture[board].w = width;
+    mb_picture[board].h = height;
+    mb_picture[board].fresh = true;
+}
+static void RETRO_CALLCONV mb_video_master(const void *data, unsigned width, unsigned height, size_t pitch)
+{
+    (void)pitch;
+    mb_video(MB_MASTER, data, width, height);
+}
+
+/* The boards' sound, added up and given to the audio output once they have all run their frame (mb_sound_out). They make
+ * the same number of samples in a frame; should one ever be short, what it has is heard, and one ahead keeps the rest
+ * for the next frame. All on the thread that runs the frame. */
+#define MB_SOUND_MAX 8192
+static int32_t mb_sound[MB_SOUND_MAX][2];
+static size_t mb_sound_has[MB_SLAVES + 1]; /* how much of mb_sound each board has added to */
+
+static size_t mb_sound_add(int board, const int16_t *data, size_t frames)
+{
+    const size_t at = mb_sound_has[board], room = MB_SOUND_MAX - at, n = frames < room ? frames : room;
+    for (size_t i = 0; i < n; ++i)
+    {
+        mb_sound[at + i][0] += data[i * 2];
+        mb_sound[at + i][1] += data[i * 2 + 1];
+    }
+    mb_sound_has[board] = at + n;
+    return frames;
+}
+
+static void mb_sound_clear(void)
+{
+    memset(mb_sound, 0, sizeof(mb_sound));
+    memset(mb_sound_has, 0, sizeof(mb_sound_has));
+}
+
+static void mb_sound_out(void)
+{
+    const size_t frames = mb_sound_has[MB_MASTER];
+    int16_t out[2 * 1024];
+    for (size_t done = 0; done < frames;)
+    {
+        const size_t n = frames - done < 1024 ? frames - done : 1024;
+        for (size_t i = 0; i < n * 2; ++i)
+        {
+            const int32_t v = mb_sound[done + i / 2][i & 1];
+            out[i] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+        }
+        audio_batch_cb(out, n);
+        done += n;
+    }
+    memmove(mb_sound, mb_sound + frames, (MB_SOUND_MAX - frames) * sizeof(mb_sound[0]));
+    memset(mb_sound + (MB_SOUND_MAX - frames), 0, frames * sizeof(mb_sound[0]));
+    for (int i = 0; i <= MB_SLAVES; ++i)
+        mb_sound_has[i] = mb_sound_has[i] > frames ? mb_sound_has[i] - frames : 0;
+}
+
+static size_t RETRO_CALLCONV mb_audio_master(const int16_t *data, size_t frames)
+{
+    return mb_sound_add(MB_MASTER, data, frames);
+}
+/* (Flycast gives its sound in batches only) */
+static void RETRO_CALLCONV mb_audio(int16_t left, int16_t right)
+{
+    (void)left, (void)right;
+}
+static void RETRO_CALLCONV mb_poll(void)
+{
+}
+static int16_t RETRO_CALLCONV mb_input(unsigned port, unsigned device, unsigned index, unsigned id)
+{
+    (void)port, (void)device, (void)index, (void)id;
+    return 0;
+}
+
+/* A slave's environment: the app's settings, folders and log, its own renderer's callbacks, the master's Vulkan
+ * device; what it would set for the app (options, its picture's size, its controllers...) is taken and left */
+static bool mb_environment(int slave, unsigned cmd, void *data)
+{
+    switch (cmd)
+    {
+    case RETRO_ENVIRONMENT_SET_HW_RENDER:
+        mb_hw[slave] = *(const struct retro_hw_render_callback *)data;
+        return mb_hw[slave].context_type == RETRO_HW_CONTEXT_VULKAN;
+    case RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE:
+        if (!hw_running)
+            return false;
+        *(const struct retro_hw_render_interface **)data =
+            (const struct retro_hw_render_interface *)&mb_interface[slave];
+        return true;
+    case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE:
+        *(bool *)data = false;
+        return true;
+    case RETRO_ENVIRONMENT_SHUTDOWN:
+        SwanStationPS5_log("host: multiboard: slave board %d stopped", slave + 1);
+        return true;
+    case RETRO_ENVIRONMENT_GET_VARIABLE:
+    case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY:
+    case RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY:
+    case RETRO_ENVIRONMENT_GET_LOG_INTERFACE:
+    case RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER:
+    case RETRO_ENVIRONMENT_GET_JIT_CAPABLE:
+    case RETRO_ENVIRONMENT_GET_INPUT_BITMASKS:
+    case RETRO_ENVIRONMENT_GET_LANGUAGE:
+    case RETRO_ENVIRONMENT_GET_PERF_INTERFACE:
+    case RETRO_ENVIRONMENT_GET_VFS_INTERFACE:
+    case RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION:
+        return environment(cmd, data);
+    case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT:
+    case RETRO_ENVIRONMENT_SET_GEOMETRY:
+    case RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO:
+    case RETRO_ENVIRONMENT_SET_ROTATION:
+    case RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS:
+    case RETRO_ENVIRONMENT_SET_CONTROLLER_INFO:
+    case RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME:
+    case RETRO_ENVIRONMENT_SET_MESSAGE:
+    case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY:
+        return true; /* taken and left: the master's are the app's */
+    default:
+        return false; /* (its options are the master's, already given; negotiation: the master's device) */
+    }
+}
+
+/* (the libretro callbacks carry no board: each slave has its own) */
+#define SLAVE_CALLBACKS(i)                                                                                             \
+    static bool RETRO_CALLCONV mb_environment##i(unsigned cmd, void *data)                                             \
+    {                                                                                                                  \
+        return mb_environment(i, cmd, data);                                                                           \
+    }                                                                                                                  \
+    static void RETRO_CALLCONV mb_video##i(const void *data, unsigned width, unsigned height, size_t pitch)            \
+    {                                                                                                                  \
+        (void)pitch;                                                                                                   \
+        mb_video(i, data, width, height);                                                                              \
+    }                                                                                                                  \
+    static size_t RETRO_CALLCONV mb_audio_batch##i(const int16_t *data, size_t frames)                                 \
+    {                                                                                                                  \
+        return mb_sound_add(i, data, frames);                                                                          \
+    }
+SLAVE_CALLBACKS(0)
+SLAVE_CALLBACKS(1)
+SLAVE_CALLBACKS(2)
+#undef SLAVE_CALLBACKS
+static const retro_environment_t MB_ENVIRONMENT[MB_SLAVES] = {mb_environment0, mb_environment1, mb_environment2};
+static const retro_video_refresh_t MB_VIDEO[MB_SLAVES] = {mb_video0, mb_video1, mb_video2};
+static const retro_audio_sample_batch_t MB_AUDIO[MB_SLAVES] = {mb_audio_batch0, mb_audio_batch1, mb_audio_batch2};
+
+static void mb_renderer_start(void)
+{
+    if (!mb_slaves || mb_rendering || !hw_running)
+        return;
+    memset(mb_picture, 0, sizeof(mb_picture));
+    for (int i = 0; i < mb_slaves; ++i)
+    {
+        if (!mb_hw[i].context_reset)
+        {
+            SwanStationPS5_log("host: multiboard: slave board %d has no renderer", i + 1);
+            continue;
+        }
+        mb_interface[i] = hw_interface;
+        mb_interface[i].handle = &mb_picture[i];
+        mb_interface[i].set_image = mb_set_image;
+        MB_CORES[i].vulkan_share(hw_interface.get_instance_proc_addr, hw_interface.instance, hw_interface.device);
+        mb_hw[i].context_reset();
+    }
+    hw_interface.handle = &mb_picture[MB_MASTER];
+    hw_interface.set_image = mb_set_image;
+    mb_rendering = true;
+}
+
+static void mb_renderer_stop(void)
+{
+    if (!mb_rendering)
+        return;
+    vkp_set_game_image(VK_NULL_HANDLE, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED);
+    wall_close();
+    for (int i = mb_slaves - 1; i >= 0; --i)
+        if (mb_hw[i].context_destroy)
+            mb_hw[i].context_destroy();
+    memset(mb_picture, 0, sizeof(mb_picture));
+    mb_rendering = false;
+}
+
+/* Called by the board whose frame is waited for: what every board has to draw is drawn meanwhile. The boards are kept in
+ * step by their link, so one stopped until its picture is drawn stops them all, the one waited for with them (each
+ * frame's wait then ran out: 80 ms with four boards, and the sound with it) */
+static void mb_idle(void)
+{
+    flycast_multiboard_service();
+    for (int i = 0; i < mb_slaves; ++i)
+        MB_CORES[i].service();
+}
+
+/* The slaves' cores, the last made first: each copy's fault handler passes on the faults that aren't its own to the
+ * copy made before it (tools/flycast-ps5.patch) */
+static void mb_slaves_end(int count)
+{
+    flycast_multiboard_stop(); /* none waits for the others from here */
+    flycast_multiboard_idle(NULL);
+    for (int i = 0; i < count; ++i)
+        MB_CORES[i].idle(NULL);
+    for (int i = count - 1; i >= 0; --i)
+        MB_CORES[i].unload_game();
+    mb_renderer_stop();
+    for (int i = count - 1; i >= 0; --i)
+        MB_CORES[i].deinit();
+}
+
+/* After the master's load: the slave boards, their BIOS set beside the game (an NFS game's copied with it) */
+static bool mb_start(const char *game_path, int slaves, char *error, size_t error_size)
+{
+    char path[SwanStationPS5_PATH_MAX];
+    snprintf(path, sizeof(path), "%s", game_path);
+    char *slash = strrchr(path, '/'), *name = slash ? slash + 1 : path;
+    const char *bios = strcasecmp(naomi_set, "f355") ? "f355bios" : "f355dlx";
+    snprintf(name, sizeof(path) - (size_t)(name - path), "%s", bios);
+    SwanStationPS5_log("host: multiboard: %d slave board%s, from %s", slaves, slaves == 1 ? "" : "s", path);
+    memset(mb_hw, 0, sizeof(mb_hw));
+    for (int i = 0; i < slaves; ++i)
+    {
+        const SlaveCore *c = &MB_CORES[i];
+        c->set_environment(MB_ENVIRONMENT[i]);
+        c->set_video_refresh(MB_VIDEO[i]);
+        c->set_audio_sample(mb_audio);
+        c->set_audio_sample_batch(MB_AUDIO[i]);
+        c->set_input_poll(mb_poll);
+        c->set_input_state(mb_input);
+        c->setup(mb_shared, i + 1, slaves);
+        c->init();
+        struct retro_game_info info = {path, NULL, 0, NULL};
+        if (!c->load_game(&info))
+        {
+            c->deinit();
+            mb_slaves_end(i);
+            snprintf(error, error_size, "The game's screen boards didn't start: %s.zip is needed beside the game.",
+                     bios);
+            return false;
+        }
+    }
+    mb_slaves = slaves;
+    flycast_multiboard_idle(mb_idle);
+    for (int i = 0; i < slaves; ++i)
+        MB_CORES[i].idle(mb_idle);
+    core->set_video_refresh(mb_video_master);
+    mb_sound_clear();
+    core->set_audio_sample_batch(mb_audio_master);
+    mb_renderer_start();
+    SwanStationPS5_log("host: multiboard: %d boards running", slaves + 1);
+    return true;
+}
+
+/* The board whose picture is shown alone; -1: the three screens together */
+static int mb_shown_board(void)
+{
+    if (mb_view == MULTIBOARD_MAIN)
+        return MB_MASTER;
+    return mb_slaves == MB_SLAVES && mb_view < MULTIBOARD_MIDDLE ? -1 : 0;
+}
+
+/* The view's picture handed to the screen; changed: also when no board has drawn (the view was changed) */
+static void mb_show(bool changed)
+{
+    const int board = mb_shown_board();
+    if (board >= 0)
+    {
+        BoardPicture *p = &mb_picture[board];
+        if ((!p->fresh && !changed) || !p->image.image_view)
+            video_cb(NULL, 0, 0, 0);
+        else
+        {
+            hw_set_image(NULL, &p->image, 0, NULL, VK_QUEUE_FAMILY_IGNORED);
+            video_cb(RETRO_HW_FRAME_BUFFER_VALID, p->w, p->h, 0);
+        }
+        return;
+    }
+    bool fresh = changed, started = true;
+    struct retro_vulkan_image screens[MB_SLAVES];
+    for (int i = 0; i < MB_SLAVES; ++i)
+    {
+        screens[i] = mb_picture[i].image;
+        fresh = fresh || mb_picture[i].fresh;
+        started = started && screens[i].image_view;
+    }
+    if (!fresh || !started) /* (the boards start their screens together, or nearly) */
+    {
+        video_cb(NULL, 0, 0, 0);
+        return;
+    }
+    /* as large as the TV's mode, so that nothing is scaled twice */
+    const int tv = vkp_screen_height(), h = tv >= 2160 ? 2160 : tv >= 1440 ? 1440 : 1080, w = h * 16 / 9;
+    const struct retro_vulkan_image *wall =
+        wall_draw(&hw_interface, screens, (int)mb_picture[0].w, (int)mb_picture[0].h, mb_view, w, h);
+    if (wall)
+    {
+        hw_set_image(NULL, wall, 0, NULL, VK_QUEUE_FAMILY_IGNORED);
+        video_cb(RETRO_HW_FRAME_BUFFER_VALID, (unsigned)w, (unsigned)h, 0);
+        return;
+    }
+    SwanStationPS5_log("host: multiboard: the three screens couldn't be drawn together: the middle one alone");
+    mb_view = MULTIBOARD_MIDDLE;
+    mb_show(true);
+}
+
+/* After the master's frame: the slaves', and the picture */
+static void mb_run(void)
+{
+    if (!mb_slaves)
+        return;
+    for (int i = 0; i < mb_slaves; ++i)
+        MB_CORES[i].run();
+    mb_sound_out();
+    mb_show(false);
+    for (int i = 0; i <= MB_SLAVES; ++i)
+        mb_picture[i].fresh = false;
+}
+
+static void mb_stop(void)
+{
+    if (!mb_slaves)
+        return;
+    const int count = mb_slaves;
+    mb_slaves_end(count);
+    mb_slaves = 0;
+    hw_interface.set_image = hw_set_image;
+    hw_interface.handle = NULL;
+    core->set_video_refresh(video_cb);
+    core->set_audio_sample_batch(audio_batch_cb);
+    SwanStationPS5_log("host: multiboard: the slave boards stopped");
+}
+
+int host_multiboard_screens(void)
+{
+    return mb_slaves;
+}
+
+int host_multiboard_view(void)
+{
+    return mb_view;
+}
+
+void host_multiboard_view_set(int view)
+{
+    if (view < 0 || view >= MULTIBOARD_VIEWS)
+        view = MULTIBOARD_CABINET;
+    const bool changed = view != mb_view;
+    mb_view = view;
+    if (changed && mb_slaves && mb_rendering)
+        mb_show(true);
+}
+#else
+int host_multiboard_screens(void)
+{
+    return 0;
+}
+int host_multiboard_view(void)
+{
+    return 0;
+}
+void host_multiboard_view_set(int view)
+{
+    (void)view;
+}
+#endif
+
 bool host_load(const char *game_path, const char *serial, const Paths *paths, const Settings *settings,
                char *error, size_t error_size)
 {
@@ -4004,6 +4638,14 @@ bool host_load(const char *game_path, const char *serial, const Paths *paths, co
         if (dot)
             *dot = '\0';
     }
+#if defined(SwanStationPS5_VULKAN)
+    if (mb_set_slaves(naomi_set))
+    {
+        if (mb_block) /* a fresh link for each game */
+            memset(mb_block, 0, mb_block_size);
+        flycast_multiboard_setup(mb_shared, 0, mb_set_slaves(naomi_set));
+    }
+#endif
 #endif
     apply_settings_to_options(settings);
 #if defined(STATION_EMU_THREAD)
@@ -4124,11 +4766,31 @@ bool host_load(const char *game_path, const char *serial, const Paths *paths, co
         core->deinit();
         return false;
     }
+#if defined(STATION_NAOMI)
+    if (mb_set_slaves(naomi_set) && !mb_start(game_path, mb_set_slaves(naomi_set), error, error_size))
+    {
+        SwanStationPS5_log("%s", error);
+        core->unload_game();
+        hw_stop();
+        core->deinit();
+        return false;
+    }
+#endif
 #endif
     STEP("retro_get_system_av_info");
     core->get_system_av_info(&av_info);
     apply_devices(settings); /* again, in case loading changed them */
     loaded = true;
+#if defined(STATION_KEYBOARD)
+    keyboard_game = naomi_game_keyboard(loading_path);
+    memset(keyboard_held, 0, sizeof(keyboard_held));
+    if (keyboard_game && !plat_keyboard_open())
+        plat_notify(tr("The PS5 didn't let NaomiStation use a USB keyboard. The log says why."));
+#endif
+#if defined(STATION_WHEEL) && defined(STATION_NAOMI)
+    naomi_wheel_effect(NAOMI_WHEEL_STOP, 0.0f, 0.0f, 0);
+    flycast_haptic_callback(naomi_game_wheel(loading_path) ? naomi_wheel_effect : NULL);
+#endif
     state_size = 0;
 #if defined(STATION_EMU_THREAD)
     slow_logged = 0;
@@ -4306,6 +4968,91 @@ void host_set_load_frame(void (*frame)(float progress))
 /* Flycast loads the game (its ROMs, its GD-ROM decrypted) on a thread of its own, as its own front end does, while the
  * app draws the loading bar from flycast_load_progress (tools/flycast-ps5.patch) */
 float flycast_load_progress(void);
+/* The name of the cabinet control on a pad's button or a light gun's, "" for one without, NULL for none (the same patch) */
+const char *flycast_control_name(int lightgun, unsigned id, int pedal);
+
+bool host_booting(void)
+{
+    return loaded && flycast_booting();
+}
+
+/* Flycast's names are in capitals ("LIGHT PUNCH"): as the app writes its own ("Light Punch"), the short ones left */
+static void control_name_copy(char *out, size_t size, const char *name)
+{
+    static const char *const KEPT[] = {"ABS", "IBS", "IG", "QM", "SC", "SW", "TC"};
+    size_t n = strlen(out);
+    if (n && n + 3 < size)
+    {
+        memcpy(out + n, " / ", 4); /* a button and a pedal on one trigger */
+        n += 3;
+    }
+    while (*name && n + 1 < size)
+    {
+        size_t word = 0;
+        while (isalnum((unsigned char)name[word]))
+            ++word;
+        if (!word)
+        {
+            out[n++] = *name++;
+            continue;
+        }
+        bool kept = false;
+        for (size_t i = 0; i < sizeof(KEPT) / sizeof(KEPT[0]); ++i)
+            kept |= strlen(KEPT[i]) == word && !strncmp(KEPT[i], name, word);
+        for (size_t i = 0; i < word && n + 1 < size; ++i)
+            out[n++] = (char)(i && !kept ? tolower((unsigned char)name[i]) : name[i]);
+        name += word;
+    }
+    out[n] = '\0';
+}
+
+int host_game_controls(HostControl *out, int max)
+{
+    static const struct
+    {
+        int id, button;
+    } PAD[] = {/* in the order of the cabinet's buttons, 1 to 8, then the D-pad (a cabinet's levers and gears) */
+               {RETRO_DEVICE_ID_JOYPAD_B, BTN_CROSS},     {RETRO_DEVICE_ID_JOYPAD_A, BTN_CIRCLE},
+               {RETRO_DEVICE_ID_JOYPAD_Y, BTN_SQUARE},    {RETRO_DEVICE_ID_JOYPAD_X, BTN_TRIANGLE},
+               {RETRO_DEVICE_ID_JOYPAD_R, BTN_R1},        {RETRO_DEVICE_ID_JOYPAD_L, BTN_L1},
+               {RETRO_DEVICE_ID_JOYPAD_R2, BTN_R2},       {RETRO_DEVICE_ID_JOYPAD_L2, BTN_L2},
+               {RETRO_DEVICE_ID_JOYPAD_UP, BTN_UP},       {RETRO_DEVICE_ID_JOYPAD_DOWN, BTN_DOWN},
+               {RETRO_DEVICE_ID_JOYPAD_LEFT, BTN_LEFT},   {RETRO_DEVICE_ID_JOYPAD_RIGHT, BTN_RIGHT}},
+      GUN[] = {{RETRO_DEVICE_ID_LIGHTGUN_TRIGGER, BTN_R2},    {RETRO_DEVICE_ID_LIGHTGUN_AUX_A, BTN_CROSS},
+               {RETRO_DEVICE_ID_LIGHTGUN_AUX_B, BTN_CIRCLE},  {RETRO_DEVICE_ID_LIGHTGUN_AUX_C, BTN_TRIANGLE},
+               {RETRO_DEVICE_ID_LIGHTGUN_DPAD_UP, BTN_UP},    {RETRO_DEVICE_ID_LIGHTGUN_DPAD_DOWN, BTN_DOWN},
+               {RETRO_DEVICE_ID_LIGHTGUN_DPAD_LEFT, BTN_LEFT}, {RETRO_DEVICE_ID_LIGHTGUN_DPAD_RIGHT, BTN_RIGHT}};
+    if (!loaded)
+        return 0;
+    const bool gun = gun_device != 0;
+    const int count = (int)(gun ? sizeof(GUN) / sizeof(GUN[0]) : sizeof(PAD) / sizeof(PAD[0]));
+    int n = 0;
+    for (int i = 0; i < count && n < max; ++i)
+    {
+        const int id = gun ? GUN[i].id : PAD[i].id, button = gun ? GUN[i].button : PAD[i].button;
+        const char *name = flycast_control_name(gun, (unsigned)id, 0);
+        const char *pedal = gun ? NULL : flycast_control_name(0, (unsigned)id, 1);
+        const bool dpad = button >= BTN_UP && button <= BTN_RIGHT;
+        if (dpad && name && !name[0])
+            name = NULL; /* a joystick's own direction, not a control to move */
+        if (!name && !pedal)
+            continue;
+        out[n].button = button;
+        out[n].name[0] = '\0';
+        if (name && name[0])
+            control_name_copy(out[n].name, sizeof(out[n].name), name);
+        else if (name && gun && button == BTN_R2)
+            str_copy(out[n].name, sizeof(out[n].name), tr("Trigger"));
+        else if (name)
+            snprintf(out[n].name, sizeof(out[n].name), tr("Button %d"), i + 1);
+        if (pedal && pedal[0])
+            control_name_copy(out[n].name, sizeof(out[n].name), pedal);
+        if (!out[n].name[0])
+            snprintf(out[n].name, sizeof(out[n].name), tr("Button %d"), i + 1);
+        ++n;
+    }
+    return n;
+}
 static const struct retro_game_info *load_info;
 static SDL_atomic_t load_done;
 static bool load_ok;
@@ -4347,13 +5094,25 @@ void host_unload(void)
 #if defined(STATION_EMU_THREAD)
     emu_stop();
 #endif
+#if defined(STATION_WHEEL) && defined(STATION_NAOMI)
+    flycast_haptic_callback(NULL);
+#endif
     card_flush_now(true); /* written before the game goes */
     disc_remember();
+#if defined(STATION_NAOMI) && defined(SwanStationPS5_VULKAN)
+    mb_stop(); /* the slave boards before the master */
+#endif
     core->unload_game();
 #if defined(SwanStationPS5_VULKAN)
     hw_stop();
 #endif
     core->deinit();
+#if defined(STATION_KEYBOARD)
+    if (keyboard_game)
+        plat_keyboard_close();
+    keyboard_game = false;
+    keyboard_event = NULL; /* (the core gives it again as it is set up) */
+#endif
     loaded = false;
     state_size = 0;
     frame_data = NULL;
@@ -4724,6 +5483,17 @@ static void apply_devices_for(bool analog)
         core->set_controller_port_device(0, RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_MOUSE, 0));
     if (special_device)
         SwanStationPS5_log("host: %s", special_device == 1 ? "NeGcon in each port" : "a mouse in port 1");
+#if defined(STATION_NAOMI)
+    /* Flycast: a light gun in ports 1 and 2 (the cabinet's two guns, or a touchscreen's two players), each aimed by
+     * its player's controller */
+    if (gun_device)
+    {
+        core->set_controller_port_device(0, RETRO_DEVICE_LIGHTGUN);
+        core->set_controller_port_device(1, RETRO_DEVICE_LIGHTGUN);
+        SwanStationPS5_log("host: light guns in ports 1 and 2");
+        return;
+    }
+#endif
     /* a light gun in port 1: GunCon is subclass 0, the Justifier 1, in both cores */
     if (gun_device)
     {
@@ -4787,6 +5557,10 @@ float host_aspect(void)
     if (core == &GEARSYSTEM || stereo_pair)
         eye *= 0.5f;
     return stereo_rgb_view() == 4 ? eye * 2.0f : eye;
+#endif
+#if defined(STATION_NAOMI) && defined(SwanStationPS5_VULKAN)
+    if (mb_slaves && mb_shown_board() < 0) /* the three screens together: the whole TV */
+        return 16.0f / 9.0f;
 #endif
     return av_info.geometry.aspect_ratio > 0.0f ? av_info.geometry.aspect_ratio : 4.0f / 3.0f;
 }
@@ -4860,7 +5634,7 @@ void host_set_patches_dir(const char *dir)
 size_t host_state_size(void)
 {
     emu_sync();
-    if (!loaded)
+    if (!loaded || host_multiboard_screens() > 0) /* (a state would hold only one of the linked boards) */
         return 0;
 #if defined(STATION_PCE)
     /* Geargrafx reads a state's header from its end: a state padded with room to spare isn't one it can load (Continue

@@ -125,6 +125,18 @@ void app_save_settings(void);
 bool app_test_menu_offered(void);
 bool app_test_menu_on(void);
 void app_test_menu_set(bool on);
+#if defined(STATION_GAME_BUTTONS)
+/* The game menu's Buttons page (STATION_GAME_BUTTONS): the running game's cabinet controls and the pad button each is on
+ * (an index into APP_PAD_BUTTONS, -1 for another), kept for the game at once; reset: Settings' button mapping again. The
+ * D-pad is a choice only in a game with a control of its own on it (a gear lever): app_button_pads, how many are. */
+#define APP_PAD_BUTTONS {"Cross", "Circle", "Square", "Triangle", "L1", "R1", "L2", "R2", "None", "Up", "Down", "Left", "Right"}
+int app_buttons_count(void);
+const char *app_button_name(int index);
+int app_button_get(int index);
+void app_button_set(int index, int choice);
+void app_buttons_reset(void);
+int app_button_pads(void);
+#endif
 void app_open_settings(enum Screen back_to);
 void app_open_remap(enum Screen back_to); /* Settings' button mapping alone; Circle goes back to back_to */
 /* Settings from the shelf, with `game` (the one under the cursor) to choose "This game" for. */

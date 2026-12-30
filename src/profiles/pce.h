@@ -26,5 +26,7 @@
 #define STATION_NAME_REGIONS 1
 #define STATION_SAV_SAVES 1
 #define STATION_JEWEL_ONLY 1
+#define STATION_SPLASH 1 /* its wordmark as the app opens, as the arcade apps' (src/ui/coverflow.c) */
+#define STATION_SPLASH_LINE "PC Engine / TurboGrafx-16, CD-ROM² and SuperGrafx" /* under it (SPLASH_LINE in tools/make-turbostation-art.py: the launch screen's) */
 
 #endif

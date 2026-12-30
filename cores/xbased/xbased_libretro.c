@@ -23,6 +23,7 @@
 #include <libretro.h>
 #include <libretro_vulkan.h>
 
+#include "native/arcade/chihiro.h"
 #include "native/arcade/jvs.h"
 #include "native/hle/hle_native.h"
 #include "native/arcade/profiles.h"
@@ -397,6 +398,7 @@ static void *prof_thread(void *arg)
 
 static void buttons_load(const char *game_path);
 static uint64_t g_boot_ns;
+static bool g_relaunch_boot; /* this boot goes on with what the game's last run asked for (retro_chihiro_relaunch_at_boot) */
 static char g_boot_state[1100]; /* the state the game boots into (retro_chihiro_state_at_boot) */ /* when booting began, until the first picture (say) */
 
 static void *core_thread(void *arg)
@@ -653,7 +655,7 @@ bool retro_load_game(const struct retro_game_info *game)
 {
     if (!game || !game->path)
         return false;
-    FILE *log = fopen(XBASED_LOG, "w");
+    FILE *log = fopen(XBASED_LOG, g_relaunch_boot ? "a" : "w"); /* (a relaunch goes on in the same log) */
     if (log)
     {
         /* buffered, flushed twice a second (log_flusher): unbuffered, each line was a write to /data that held the
@@ -688,6 +690,12 @@ bool retro_load_game(const struct retro_game_info *game)
         say("the game boots into the state %s", g_boot_state);
         nc_core_set_loadstate(g_boot_state);
         g_boot_state[0] = '\0';
+    }
+    if (g_relaunch_boot)
+    {
+        say("the game goes on with the program it asked for (its test mode, or the game after it)");
+        nc_core_set_relaunch(true);
+        g_relaunch_boot = false;
     }
     xbased_ps5_name_file(chd);
     g_disc_fd = open(chd, O_RDONLY);
@@ -914,6 +922,10 @@ static int16_t stick(unsigned port, unsigned index, unsigned id, bool flip)
 
 bool controls_gun_active(void); /* the app's (src/controls.c): Gyro aiming on for this game */
 
+/* the app's steering wheel (src/platform/ps5_wheel_game.c) */
+bool plat_wheel_read(int *steer, int *gas, int *brake);
+void plat_wheel_force(bool on, int spring, int center, int damper, int push, int shake, int shake_period);
+
 static void read_pads(void)
 {
     input_poll_cb();
@@ -939,6 +951,20 @@ static void read_pads(void)
         s.ly = stick(p, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_Y, true);
         s.rx = stick(p, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X, false);
         s.ry = stick(p, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_Y, true);
+        if (p == 0 && kind == NC_ARC_DRIVE)
+        {
+            /* a steering wheel: the cabinet's own, unless the stick is held over; the pedal pressed further counts */
+            int steer, gas, brake;
+            if (plat_wheel_read(&steer, &gas, &brake))
+            {
+                if (abs(s.lx) < 8000)
+                    s.lx = (int16_t)steer;
+                if (gas >> 8 > s.analog[7])
+                    s.analog[7] = (uint8_t)(gas >> 8);
+                if (brake >> 8 > s.analog[6])
+                    s.analog[6] = (uint8_t)(brake >> 8);
+            }
+        }
         if (p == 0 && gun_game)
         {
             /* a gun game: where player 1's gun points, in the left stick (y up) with the bit that says it sees the
@@ -1078,6 +1104,9 @@ void retro_run(void)
     show_frame();
     play_sound();
     rumble();
+    NcWheelForce f; /* the game's own wheel motor, on a steering wheel */
+    nc_wheel_force(&f);
+    plat_wheel_force(f.on, f.spring, f.center, f.damper, f.push, f.shake, f.shake_period);
 }
 
 void retro_reset(void) {}
@@ -1142,6 +1171,43 @@ bool retro_chihiro_booting(void)
 void retro_chihiro_state_at_boot(const char *path)
 {
     snprintf(g_boot_state, sizeof(g_boot_state), "%s", path ? path : "");
+}
+
+/* A Chihiro board starts again to change programs: the operator's Test runs the disc's test program, leaving that the
+ * game again (kernel/ex.c, chihiro_next). xbased leaves the program's name in a file and stops, for its front end to
+ * start it again: true when it waits for that. The app starts again with the game (main.c), as for a state. */
+bool retro_chihiro_relaunch_wanted(void)
+{
+    if (__atomic_load_n(&g_core_state, __ATOMIC_ACQUIRE) >= 0 || !g_core.kernel.relaunch)
+        return false;
+    if (g_log)
+        fflush(g_log); /* (the process ends before log_flusher's next look) */
+    return true;
+}
+
+/* that relaunch is into the test program, not back to the game: the file's last byte (kernel/ex.c, chihiro_next) */
+bool retro_chihiro_relaunch_is_test(void)
+{
+    char path[512];
+    nc_kernel_relaunch_file(path, sizeof(path));
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return false;
+    const bool test = fseek(f, -1, SEEK_END) == 0 && fgetc(f) == 1;
+    fclose(f);
+    return test;
+}
+
+/* the program running is the game's test mode */
+bool retro_chihiro_in_test(void)
+{
+    return nc_chihiro_test_run();
+}
+
+/* before retro_load_game: this boot is that relaunch */
+void retro_chihiro_relaunch_at_boot(void)
+{
+    g_relaunch_boot = true;
 }
 
 size_t retro_serialize_size(void) { return 0; }

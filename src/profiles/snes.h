@@ -27,6 +27,8 @@
 #define STATION_JEWEL_ONLY 1           /* no tall cases (their pictures left out) */
 #define STATION_BOXES 1                /* every game in its cardboard box (src/ui/case3d.c, case3d_box) */
 #define STATION_NO_CHD 1               /* the core shares no libchdr (src/ra/chd_reader.c: no .chd hashes) */
+#define STATION_SPLASH 1               /* its wordmark as the app opens, as the arcade apps' (src/ui/coverflow.c) */
+#define STATION_SPLASH_LINE "Super Nintendo and Super Famicom" /* under it (systems= in systems/snes/station.txt: the launch screen's) */
 #define STATION_VRR 1                  /* 120 Hz and VRR: the game's frames by its own clock (src/main.c, clock_wait) */
 #define STATION_EMU_THREAD 1           /* heavy games run on a thread of their own (src/core/host.c, Settings > System) */
 

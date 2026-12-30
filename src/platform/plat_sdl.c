@@ -795,6 +795,7 @@ void plat_poll(PadState pads[SwanStationPS5_MAX_PADS], bool *quit)
             if (scePadReadState(h, &b) == 0)
             {
                 memcpy(p->quat, b.d.quat, sizeof(p->quat));
+                memcpy(p->gyro, b.d.vel, sizeof(p->gyro));
                 p->motion = motion_on && (b.d.quat[0] || b.d.quat[1] || b.d.quat[2] || b.d.quat[3]);
                 /* touch: a finger count, then points of x, y (16 bits each), finger id */
                 p->touching = touch_on && b.d.touch[0] > 0;
@@ -817,12 +818,35 @@ void plat_poll(PadState pads[SwanStationPS5_MAX_PADS], bool *quit)
         }
     }
     order_pads(pads);
+#if defined(STATION_WHEEL)
+    /* the wheel's buttons are player 1's too, whoever holds the controller; its steering and pedals go to the game by
+     * themselves (plat_wheel_read), so a turned wheel doesn't move through the menus */
+    const uint32_t wheel = plat_wheel_buttons();
+    if (wheel)
+    {
+        pads[0].connected = true;
+#if defined(STATION_NAOMI)
+        pads[0].wheel_paddles = wheel & (BIT(BTN_L1) | BIT(BTN_R1)); /* the game's gears (src/main.c) */
+#endif
+        pads[0].buttons |= wheel & ~pads[0].wheel_paddles;
+        if (wheel & BIT(BTN_L2))
+            pads[0].l2 = 255;
+        if (wheel & BIT(BTN_R2))
+            pads[0].r2 = 255;
+    }
+#endif
 }
 
 const char *plat_pad_name(int port)
 {
     int i = physical(port);
     return i >= 0 && joys[i] ? SDL_JoystickName(joys[i]) : NULL;
+}
+
+int plat_pad_user(int port)
+{
+    const int i = physical(port);
+    return i >= 0 && joys[i] ? pad_uid[i] : -1;
 }
 
 void plat_pad_motion(bool on)
@@ -1082,6 +1106,11 @@ void plat_poll(PadState pads[SwanStationPS5_MAX_PADS], bool *quit)
     for (size_t k = 0; k < sizeof(key_map) / sizeof(key_map[0]); ++k)
         if (keys[key_map[k].key])
         {
+#if defined(STATION_KEYBOARD)
+            /* (a typing game has the keyboard: only Escape stays, for the menu) */
+            if (plat_keyboard_wanted() && key_map[k].key != SDL_SCANCODE_ESCAPE)
+                continue;
+#endif
             pads[0].buttons |= BIT(key_map[k].bit);
             pads[0].connected = true;
         }
@@ -1094,6 +1123,12 @@ const char *plat_pad_name(int port)
 {
     int i = physical(port);
     return i >= 0 && controllers[i] ? SDL_GameControllerName(controllers[i]) : NULL;
+}
+
+int plat_pad_user(int port)
+{
+    (void)port;
+    return -1;
 }
 
 void plat_pad_motion(bool on)
