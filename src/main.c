@@ -4042,7 +4042,7 @@ void app_start_game(int index, bool resume)
     host_set_special(controls_special_for(g, &app.settings));
 #if defined(STATION_SPLIT_SCREEN)
     {
-        const int players = controls_split_players(&app.settings, app.pads);
+        const int players = controls_split_players(&app.settings);
         host_set_split_players(players);
         SwanStationPS5_log("start: split screen %s, up to %d player(s)",
                   app.settings.split_screen == SPLIT_AUTO ? "Auto" : app.settings.split_screen == SPLIT_OFF ? "Off" : "set",
