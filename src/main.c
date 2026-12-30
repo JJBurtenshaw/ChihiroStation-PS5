@@ -2400,10 +2400,20 @@ static BlackFramePhase black_frame_phase;
 /* ChihiroStation: from the boot until the game's first picture, a card at the bottom with a moving bar (xbased
  * says nothing of how far along it is: it reads the disc as the game asks) */
 bool xbased_retro_chihiro_booting(void);
+bool xbased_retro_chihiro_in_test(void);
+static const char *relaunch_text; /* the title is about to start again for the game's test menu, or back: what it says */
 
 static void draw_core_loading(void)
 {
     static uint64_t since;
+    if (relaunch_text)
+    {
+        const float rw = text_width(26, FONT_BOLD, tr(relaunch_text)) + 56, rh = 76;
+        const float rx = plat_width() * 0.5f - rw * 0.5f, ry = plat_height() - rh - 72;
+        draw_rrect(rx, ry, rw, rh, TH_RADIUS, TH_CARD_A(0xe8));
+        text_draw(rx + 28, ry + 24, 26, FONT_BOLD, TH_TEXT, ALIGN_LEFT, tr(relaunch_text));
+        return;
+    }
     if (!xbased_retro_chihiro_booting())
     {
         since = 0;
@@ -2419,7 +2429,8 @@ static void draw_core_loading(void)
     const float w = 520, h = 96, x = plat_width() * 0.5f - w * 0.5f, y = plat_height() - h - 72;
     draw_rrect(x, y, w, h, TH_RADIUS, argb_alpha(TH_CARD_A(0xe8), a));
     char line[64];
-    snprintf(line, sizeof(line), "%s  %d s", tr("Loading the game..."), (int)t);
+    snprintf(line, sizeof(line), "%s  %d s",
+             xbased_retro_chihiro_in_test() ? tr("Opening the test menu...") : tr("Loading the game..."), (int)t);
     text_draw(x + 28, y + 22, 26, FONT_BOLD, argb_alpha(TH_TEXT, a), ALIGN_LEFT, line);
     const float bx = x + 28, by = y + h - 30, bw = w - 56, seg = bw * 0.28f;
     draw_rrect(bx, by, bw, 8, 4, argb_alpha(0x40ffffffu, a));
@@ -3650,7 +3661,12 @@ static void game_help_draw(void)
     /* Enable Test Menu on for the game (the game menu): the D-pad's up is Test, its down Service */
     if (app_test_menu_on())
     {
+#if defined(STATION_XBASED)
+        /* (a Chihiro restarts to open its test menu; in it, Test picks) */
+        lines[n][0] = "{Up}", lines[n++][1] = xbased_retro_chihiro_in_test() ? tr("Test") : tr("Test menu (restarts)");
+#else
         lines[n][0] = "{Up}", lines[n++][1] = tr("Test menu");
+#endif
         lines[n][0] = "{Down}", lines[n++][1] = tr("Service");
     }
 #if !defined(STATION_CHIHIRO) && !defined(STATION_NAOMI) /* (theirs is the D-pad's alone: R3 never reaches a game) */
@@ -4258,10 +4274,15 @@ static void restart_for_clean_memory(void)
 /* A Chihiro state loads only as its game boots, and a game boots once in a process: the title starts again, and the
  * "load-state" file (the game's path, then the state's) has it start that game into the state. */
 void xbased_retro_chihiro_state_at_boot(const char *path);
+bool xbased_retro_chihiro_relaunch_wanted(void);
+bool xbased_retro_chihiro_relaunch_is_test(void);
+void xbased_retro_chihiro_relaunch_at_boot(void);
+#define RELAUNCH_STATE "*relaunch" /* in the state's place: the program the game asked for (relaunch_tick) */
 
 void app_restart_into_state(const char *state_path)
 {
 #if defined(__PROSPERO__)
+    const bool relaunch = state_path && !strcmp(state_path, RELAUNCH_STATE);
     if (!app.game)
         return;
     const char *game_path = app.game->path;
@@ -4275,12 +4296,36 @@ void app_restart_into_state(const char *state_path)
     fclose(f);
     SwanStationPS5_log("%s: the title starts again, %s%s%s", state_path ? "load state" : "reset", game_path,
                        state_path ? " into " : "", state_path ? state_path : "");
-    app_toast(state_path ? tr("Loading the state...") : tr("Resetting..."));
+    if (!relaunch)
+        app_toast(state_path ? tr("Loading the state...") : tr("Resetting..."));
     restart_for_clean_memory();
     remove(marker); /* (the restart was refused) */
 #else
     (void)state_path;
 #endif
+}
+
+/* A Chihiro board starts again to change programs: a press of Test runs the disc's test program, leaving that the game.
+ * xbased stops for it (retro_chihiro_relaunch_wanted) and the title starts again into that program, once the screen
+ * has said so for a moment (draw_core_loading). True while it waits: the core has stopped, no frame of it to run. */
+static bool relaunch_tick(void)
+{
+    static bool asked;
+    static uint64_t at;
+    if (asked || !app.game || !xbased_retro_chihiro_relaunch_wanted())
+        return false;
+    if (!at)
+    {
+        at = plat_ticks_us() + 1800000;
+        relaunch_text = xbased_retro_chihiro_relaunch_is_test() ? "Restarting into the test menu..."
+                                                                : "Restarting the game...";
+    }
+    if (plat_ticks_us() < at)
+        return true;
+    asked = true; /* (once: a refused restart would ask each frame) */
+    app_restart_into_state(RELAUNCH_STATE);
+    relaunch_text = NULL; /* (the restart was refused) */
+    return false;
 }
 
 /* At the start: the game and state app_restart_into_state left, once */
@@ -4304,7 +4349,9 @@ static void take_load_state(void)
     if (!game[0] || launch_rom[0])
         return;
     str_copy(launch_rom, sizeof(launch_rom), game);
-    if (state[0])
+    if (!strcmp(state, RELAUNCH_STATE))
+        xbased_retro_chihiro_relaunch_at_boot();
+    else if (state[0])
         xbased_retro_chihiro_state_at_boot(state);
     SwanStationPS5_log("%s: %s starts%s%s", state[0] ? "load state" : "reset", game, state[0] ? " into " : "", state);
 }
@@ -5292,6 +5339,10 @@ static void game_screen(PadState *pads)
         ahead_size = host_state_size();
         ahead_state = ahead_size ? malloc(ahead_size) : NULL;
     }
+#if defined(STATION_XBASED)
+    if (relaunch_tick())
+        runs = 0;
+#endif
     for (int i = 0; i < runs && !host_core_stopped(); ++i)
     {
         host_run_frame();
