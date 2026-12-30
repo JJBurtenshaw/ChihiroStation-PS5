@@ -247,12 +247,9 @@ bool controls_saturn_pad2_automatic(const Settings *s)
 #endif
 
 #if defined(STATION_SPLIT_SCREEN)
-int controls_split_players(const Settings *s, const PadState pads[SwanStationPS5_MAX_PADS])
+int controls_split_players(const Settings *s)
 {
-    int players = s->split_screen;
-    if (players == SPLIT_AUTO)
-        for (int i = 0; i < SwanStationPS5_MAX_PADS; ++i)
-            players += pads[i].connected;
+    const int players = s->split_screen == SPLIT_AUTO ? plat_split_pads() : s->split_screen;
     return players < 1 ? 1 : players > STATION_SPLIT_SCREEN ? STATION_SPLIT_SCREEN : players;
 }
 #endif
@@ -512,6 +509,9 @@ void controls_stop(void)
 {
 #if defined(STATION_WHEEL)
     plat_wheel_stop();
+#endif
+#if defined(STATION_SPLIT_SCREEN)
+    plat_split_pads_end();
 #endif
     pads_stop();
 }
