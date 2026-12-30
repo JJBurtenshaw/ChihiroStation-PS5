@@ -246,6 +246,17 @@ bool controls_saturn_pad2_automatic(const Settings *s)
 }
 #endif
 
+#if defined(STATION_SPLIT_SCREEN)
+int controls_split_players(const Settings *s, const PadState pads[SwanStationPS5_MAX_PADS])
+{
+    int players = s->split_screen;
+    if (players == SPLIT_AUTO)
+        for (int i = 0; i < SwanStationPS5_MAX_PADS; ++i)
+            players += pads[i].connected;
+    return players < 1 ? 1 : players > STATION_SPLIT_SCREEN ? STATION_SPLIT_SCREEN : players;
+}
+#endif
+
 #if defined(STATION_MD)
 int controls_md_multitap_for(const Game *g, const Settings *s)
 {
