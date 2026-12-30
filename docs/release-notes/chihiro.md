@@ -14,6 +14,8 @@
 - Wangan Midnight Maximum Tune 1 and 2 no longer stop at "Please clean the card R/W" some days after their first start
 - Test (Enable Test Menu, D-pad up) opens a game's test menu, and its Exit goes back to the game: the game stopped there.
   Each is a restart, as on the arcade board, and the screen says so
+- French, Brazilian Portuguese, Latin American Spanish and Japanese: the steering wheel, coins, the test menu, the loading
+  screens and the pictures, which were still in English
 
 ## 0.1.0
 

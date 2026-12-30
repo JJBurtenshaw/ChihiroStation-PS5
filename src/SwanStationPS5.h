@@ -321,7 +321,6 @@ typedef struct
                            * controller's motion aims, as a light gun's, R2 touches) */
     int gun_shift;        /* NaomiStation's Atomiswave gun games: shots moved left (-) or right (+), in the game's pixels */
     int f355_view;        /* NaomiStation: how F355 Challenge's three screens are shown: MULTIBOARD_* (src/core/host.h), not the main board */
-    int f355_seats;       /* NaomiStation: split screen for two (F355 Challenge Twin, Virtual-On, SlashOut...): 0 with a second controller, 1 off, 2 on */
     int split_screen;     /* the apps with STATION_SPLIT_SCREEN: SPLIT_AUTO, SPLIT_OFF, or 2 to 4 players */
     int run_ahead;        /* 0 off, 1 to 10 frames less input lag */
     bool fast_effects;    /* screen effects on the GPU, without the software copy */

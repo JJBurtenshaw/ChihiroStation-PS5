@@ -68,6 +68,18 @@ int main(void)
     /* the left lever is the D-pad, as it comes */
     CHECK(cabinet(PAD(UP) | PAD(LEFT) | PAD(START), 0, 0) == (PAD(UP) | PAD(LEFT) | PAD(START)));
 
+    /* split screen: a linked cabinet for each player, said in full in Details */
+    static const char *const LINKED[] = {"vonot", "otrigger", "gunsur2", "f355twin", "clubkrt", "spkrbtl", "initdv3e"};
+    for (size_t i = 0; i < sizeof(LINKED) / sizeof(LINKED[0]); ++i)
+    {
+        char path[64];
+        ArcadeGame info;
+        snprintf(path, sizeof(path), "/roms/%s.zip", LINKED[i]);
+        CHECK(naomi_linked_players(LINKED[i]) >= 2 && naomi_linked_players(LINKED[i]) <= 4);
+        CHECK(arcade_game_info(path, &info) && strstr(info.about, "a controller each."));
+    }
+    CHECK(naomi_linked_players("ikaruga") == 1 && naomi_linked_players("sgdrvsim") == 1);
+
     /* OutTrigger: the trackball on the right stick, as far on both sides, a slow push adding up; its buttons on R1, R2, L2 */
     CHECK(naomi_game_aimball("/roms/otrigger.zip"));
     CHECK(!naomi_game_aimball("/roms/vonot.zip"));

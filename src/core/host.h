@@ -160,6 +160,18 @@ typedef struct
 int host_game_controls(HostControl *out, int max);
 /* A GD-ROM game's machine still starting (its BIOS, the game's first loading), run fast and silent meanwhile */
 bool host_booting(void);
+/* Sega Driving Simulator's dashboard, off its three screens: the speed in km/h and the engine's turns a minute (-1: the
+ * game hasn't told them yet), and the car's switches. False for any other game. The fields are flycast_drive_panel's
+ * (tools/flycast-ps5.patch). */
+typedef struct
+{
+    int speed, rpm;
+    int gear;   /* 0 to 5: P R N D 2 L */
+    int lights; /* 0 off, 1 side lights, 2 dipped, 3 full beam */
+    int turn;   /* the indicator: -1 left, 0, 1 right */
+    int brake, hazard, wiper, overdrive_off;
+} HostCar;
+bool host_car(HostCar *out);
 #endif
 int host_disc_index(void);
 bool host_disc_select(int index);
