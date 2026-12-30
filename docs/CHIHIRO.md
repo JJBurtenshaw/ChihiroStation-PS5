@@ -104,7 +104,7 @@ chds/outr2/gdx-0004a.chd  ... or in MAME's CHDs folder beside the ROMs one
 ## Linked cabinets in splitscreen
 
 Settings > Controls > Split screen (the Station apps' shared setting) runs two linked machines of Maximum Tune 2
-(wangmid2 and its clones) side by side:
+(wangmid2), OutRun 2 (outr2) or Special Tours (outr2st), and their clones, side by side. The setting starts as Auto:
 
 - **Two copies of the core.** xbased keeps one machine in some 480 statics over 74 files. `tools/build-xbased.sh` packs
   its object twice, everything local but `xbased_retro_*` and `xbased2_retro_*`, so each copy has all of its own: guest
@@ -120,5 +120,9 @@ Settings > Controls > Split screen (the Station apps' shared setting) runs two l
   is answered from a thread of its own: answered on the guest's CPU, it held interrupts back and the game crashed.
 - **PCB IDs** 1 and 2 are put in the game's settings as it starts (`link_pcb_id`, arcade/baseboard.c). Each machine has
   its own settings and cards, in `<saves>/xbased-hdd-linked1` and `-linked2`.
+- **OutRun 2 and Special Tours** use the same commands with 1.5 KiB blocks, asked of the board itself (\??\mbcom's
+  0x900200) and, in OutRun 2, with the blocks at 0xD00000. No interrupt may come between 0x0607 and its answer: the
+  library takes the first for the answer's. The machines' number and count aren't put in the settings but in the game's
+  code as it loads (`nc_link_code`).
 - **Logs:** machine 2's is `/data/ChihiroStation/xbased2.log`. Every 5 s each says its pictures a second ("linked
   machine"), and every 3600 exchanges how long it waited for the other.

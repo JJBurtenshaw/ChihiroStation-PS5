@@ -21,7 +21,8 @@
 #define STATION_WHEEL 1                                 /* a Logitech G29 in the driving games (src/platform/ps5_wheel_game.c) */
 #if defined(STATION_XBASED)
 #define STATION_SPLIT_SCREEN 2                          /* two linked cabinets (src/core/chihiro_linked.c) */
-#define STATION_SPLIT_HELP "Two linked cabinets side by side, in Wangan Midnight Maximum Tune 2 only: each player with their own controller, card and half of the screen. One player starts a race with Accept VS, then the other steps on the gas to challenge them. With Internal resolution on Auto it is drawn at 2x. No test menu or save states. Auto: when two controllers are connected as the game starts. The other games start as usual."
+#define STATION_SPLIT_DEFAULT SPLIT_AUTO
+#define STATION_SPLIT_HELP "Two linked cabinets side by side, each player with their own controller, in OutRun 2, OutRun 2 Special Tours and Wangan Midnight Maximum Tune 2. Auto: when two controllers are on as the game starts. OutRun 2: both press Start. Maximum Tune 2: one player starts a race with Accept VS, then the other steps on the gas. Drawn at 2x with Internal resolution on Auto. No test menu or save states. The other games start as usual."
 #endif
 #define STATION_GAME_HELP 1                             /* the buttons' help as a game starts (Settings > Controls) */
 #define STATION_NON_GAMES 1                             /* Settings > Library > Hide non-games (firmware and update discs) */

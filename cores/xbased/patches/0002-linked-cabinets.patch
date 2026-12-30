@@ -115,7 +115,7 @@ index 0bc998a..24ae756 100644
      } else if (d->dev_desc == k_serial_dev && ep == 2) {
          nc_card_rx(buf, n);                     /* uart 0: the card reader */
 diff --git a/native/arcade/chihiro.c b/native/arcade/chihiro.c
-index ee5fdfc..99468eb 100644
+index ee5fdfc..7c926c7 100644
 --- a/native/arcade/chihiro.c
 +++ b/native/arcade/chihiro.c
 @@ -10,6 +10,7 @@
@@ -126,7 +126,7 @@ index ee5fdfc..99468eb 100644
  
  #include <pthread.h>
  #include <stdio.h>
-@@ -552,6 +553,13 @@ static void board_wr(uint32_t a, uint32_t v)
+@@ -552,6 +553,24 @@ static void board_wr(uint32_t a, uint32_t v)
      }
  }
  
@@ -137,10 +137,21 @@ index ee5fdfc..99468eb 100644
 +    newer_answered(NB_CAUSE_NET);
 +}
 +
++/* the same asked of the board itself, by the libraries before the network part's (OutRun 2): no interrupt before the
++ * answer, they would take it for the answer's */
++static bool g_link_asked;
++static void link_answered_board(const uint8_t *answer)
++{
++    memcpy(g_mb.sys, answer, 32);
++    __atomic_store_n(&g_link_asked, false, __ATOMIC_RELEASE);
++    nc_irq_set(MB_IRQ, false);
++    nc_irq_set(MB_IRQ, true);
++}
++
  /* the newer board through the ports' window */
  static uint32_t window_rd(uint32_t a)
  {
-@@ -565,6 +573,17 @@ static uint32_t window_rd(uint32_t a)
+@@ -565,6 +584,17 @@ static uint32_t window_rd(uint32_t a)
      case NB_IND_MODE: return g_mb.ind_mode;
      case NB_LINK: return g_mb.link;
      case NB_NET_RING:
@@ -158,7 +169,20 @@ index ee5fdfc..99468eb 100644
          if (command(g_mb.part[1], NB_AREA, g_mb.part[0], true, NULL, NULL)) {
              memset(g_mb.part[1], 0, NB_AREA);
              newer_answered(NB_CAUSE_NET);
-@@ -680,6 +699,9 @@ bool nc_chihiro_port_out(uint16_t port, unsigned bytes, uint32_t value)
+@@ -670,8 +700,10 @@ bool nc_chihiro_port_out(uint16_t port, unsigned bytes, uint32_t value)
+             /* the host's doorbell (bit 8 clear) after a command: the board's
+              * interrupt, a fresh rise, read with the doorbell's value (the
+              * 2004 library takes it only then: OutRun 2 SP, Ghost Squad) */
+-            nc_irq_set(MB_IRQ, false);
+-            nc_irq_set(MB_IRQ, true);
++            if (!__atomic_load_n(&g_link_asked, __ATOMIC_ACQUIRE)) {
++                nc_irq_set(MB_IRQ, false);
++                nc_irq_set(MB_IRQ, true);
++            }                                   /* (else it comes with the link's answer) */
+         }
+     }
+     return true;
+@@ -680,6 +712,9 @@ bool nc_chihiro_port_out(uint16_t port, unsigned bytes, uint32_t value)
  void nc_chihiro_com_read(uint32_t off, uint8_t *buf, uint32_t len)
  {
      memset(buf, 0, len);
@@ -168,11 +192,11 @@ index ee5fdfc..99468eb 100644
      if (off == 0x5FFCE9 && len >= 4) {
          wr32(buf, 0x10000);
      } else if (off == 0x800000 || off == 0x800200) {
-@@ -707,6 +729,11 @@ static bool command(const uint8_t *in, uint32_t len, uint8_t *o, bool part, uint
+@@ -707,6 +742,11 @@ static bool command(const uint8_t *in, uint32_t len, uint8_t *o, bool part, uint
          return false;
      }
      memset(o + 4, 0, 12);
-+    if (part && nc_link_command(cmd, in, o)) {
++    if (nc_link_command(cmd, in, o)) {
 +        o[0] = in[0], o[1] = in[1];
 +        o[2] = (uint8_t)cmd, o[3] = (uint8_t)((cmd >> 8) | 0x80);
 +        return true;
@@ -180,7 +204,7 @@ index ee5fdfc..99468eb 100644
      switch (cmd) {
      case MB_CMD_DIMM_SIZE: wr32(o + 4, 1024u << 20); break;
      case MB_CMD_STATUS: wr32(o + 4, MB_STATUS_READY), wr32(o + 8, 100); break;
-@@ -759,6 +786,9 @@ static bool command(const uint8_t *in, uint32_t len, uint8_t *o, bool part, uint
+@@ -759,6 +799,9 @@ static bool command(const uint8_t *in, uint32_t len, uint8_t *o, bool part, uint
  void nc_chihiro_com_write(uint32_t off, const uint8_t *buf, uint32_t len, uint8_t *(*host)(void *ctx, uint32_t va),
                            void *ctx)
  {
@@ -190,6 +214,22 @@ index ee5fdfc..99468eb 100644
      static unsigned logged;
      if (logged++ < 40) {
          nc_log("xbased-arcade", "mbcom: write of %u at %06x (%02x %02x %02x %02x)", len, off, len > 0 ? buf[0] : 0,
+@@ -783,7 +826,15 @@ void nc_chihiro_com_write(uint32_t off, const uint8_t *buf, uint32_t len, uint8_
+     case 0x900200: {
+         uint8_t in[512];
+         const uint32_t n = len < sizeof(in) ? len : sizeof(in);
++        memset(in + n, 0, sizeof(in) - n);
+         memcpy(in, buf, n);
++        if (nc_link_id() && (in[2] | in[3] << 8) == 0x0607) {
++            __atomic_store_n(&g_link_asked, true, __ATOMIC_RELEASE);
++            if (nc_link_exchange(in, link_answered_board)) {
++                break;
++            }
++            __atomic_store_n(&g_link_asked, false, __ATOMIC_RELEASE);
++        }
+         if (command(in, n, g_mb.sys, false, host, ctx)) {
+             nc_irq_set(MB_IRQ, true);
+         }
 diff --git a/native/core/core.c b/native/core/core.c
 index e715c7c..adc1f88 100644
 --- a/native/core/core.c
@@ -262,3 +302,24 @@ index 0c6de9c..cdfef9e 100644
          for (char *p = path + 1; *p; p++) {
              if (*p == '/') {
                  *p = 0;
+diff --git a/native/kernel/fixups.c b/native/kernel/fixups.c
+index 740cb95..283865d 100644
+--- a/native/kernel/fixups.c
++++ b/native/kernel/fixups.c
+@@ -18,6 +18,7 @@
+  * than spinning in translated code. The library is the same in every title
+  * seen (one copy, in DSOUND). debug.xbased.apuspin=0 turns it off.
+  */
++#include "xbased_link.h"
+ #include "native/kernel/kernel.h"
+ #include "native/dev/dev.h"
+ 
+@@ -611,7 +612,7 @@ static unsigned xmv_fixups(NcKernel *k, uint32_t va, uint32_t len, const char *n
+ /* The library code patched as it loads, in [va, va + len): how many sites. */
+ static unsigned section_fixups(NcKernel *k, uint32_t va, uint32_t len, const char *name)
+ {
+-    return xmv_fixups(k, va, len, name) + timer_fixups(k, va, len, name);
++    return xmv_fixups(k, va, len, name) + timer_fixups(k, va, len, name) + nc_link_code(nc_vm_host(k->vm, va), len);
+ }
+ 
+ void nc_kernel_section_fixups(NcKernel *k, uint32_t va, uint32_t len, const char *name)

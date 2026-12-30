@@ -4,9 +4,11 @@
  * As Maximum Tune 2 uses it (the network part's commands, as the Triforce's F-Zero AX has them):
  *   0x0415  its own address, from the PCB ID of its settings (10.0.0.<id>), written to the board first
  *   0x0608  is a machine there? 0 when it answers. Asked of each other ID as the game starts
- *   0x0606  the ring: how many machines, which one this is, their addresses in the order of their blocks
- *   0x0607  each frame: every machine's 1 KiB block to all the others. The blocks are in the board's memory at
+ *   0x0606  the ring: a block's size, how many machines, which one this is, their addresses in their blocks' order
+ *   0x0607  each frame: every machine's block (1 KiB) to all the others. The blocks are in the board's memory at
  *           0x1080000, one after the other; a machine writes its own there and finds the others' once it is answered
+ * OutRun 2 and Special Tours use the same, but ask the board itself rather than its network part, don't ask with 0x0608
+ * who is there, and have 1.5 KiB blocks, OutRun 2's (an older board's) at 0xD00000.
  * The machines go in step by the exchange: each one's is answered when all have asked. So it is waited for on a thread
  * of its own: the guest's CPU goes on, as with a real board, and takes the interrupt when the answer is there.
  * SPDX-License-Identifier: GPL-3.0-or-later
@@ -21,8 +23,10 @@
 #include <time.h>
 
 #define MACHINES 4
-#define BLOCK 1024u             /* a machine's block */
+#define LINKED 2                /* how many run here (src/core/chihiro_linked.c) */
+#define BLOCK 4096u             /* a machine's block at most */
 #define MEM_AT 0x1080000u       /* the blocks in the board's memory */
+#define MEM_AT_3 0xD00000u      /* and in a Type-3 board's */
 #define NET_AT 0x1040200u       /* where the game writes its own address as text */
 #define WAIT_MS 3000            /* the others' blocks this long in coming: the link has failed */
 
@@ -38,8 +42,9 @@ typedef struct Link {
 
 static Link *g_link;
 static int g_id;
-static uint8_t g_mem[2 * MACHINES * BLOCK];
+static uint8_t g_mem[MACHINES * BLOCK];
 static int g_n, g_index, g_ids[MACHINES]; /* the ring (0x0606) */
+static uint32_t g_size = 1024;  /* a block of this game's */
 static uint32_t g_seq;
 
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -116,7 +121,8 @@ bool nc_link_command(uint16_t cmd, const uint8_t *in, uint8_t *o)
     }
     case 0x0606: {
         const int n = in[8], index = in[9];
-        bool ok = n >= 1 && n <= MACHINES && index < n && 16 + 4 * n <= 32;
+        const uint32_t size = (uint32_t)(in[4] | in[5] << 8);
+        bool ok = size && size <= BLOCK && n >= 1 && n <= MACHINES && index < n && 16 + 4 * n <= 32;
         for (int i = 0; ok && i < n; i++) {
             g_ids[i] = in[16 + 4 * i + 3];
             ok = g_ids[i] >= 1 && g_ids[i] <= MACHINES;
@@ -124,11 +130,12 @@ bool nc_link_command(uint16_t cmd, const uint8_t *in, uint8_t *o)
         ok = ok && g_ids[index] == g_id;
         g_n = ok ? n : 0;
         g_index = index;
+        g_size = ok ? size : 1024;
         g_seq = 0;
         pthread_mutex_lock(&g_link->mu);
         g_link->m[g_id].seq = 0;
         pthread_mutex_unlock(&g_link->mu);
-        nc_log("xbased-arcade", "link: a ring of %d machines, this one is number %d%s", n, index, ok ? "" : ": refused");
+        nc_log("xbased-arcade", "link: a ring of %d machines, this one is number %d, blocks of %u%s", n, index, size, ok ? "" : ": refused");
         wr32(o + 4, ok ? 0 : 0xFFFFFFFFu);
         return true;
     }
@@ -145,7 +152,7 @@ static bool exchange(void)
     const uint32_t q = ++g_seq;
     Link *l = g_link;
     pthread_mutex_lock(&l->mu);
-    memcpy(l->m[g_id].block[q & 1], g_mem + (uint32_t)g_index * BLOCK, BLOCK);
+    memcpy(l->m[g_id].block[q & 1], g_mem + (uint32_t)g_index * g_size, g_size);
     l->m[g_id].seq = q;
     pthread_cond_broadcast(&l->cv);
     bool ok = true;
@@ -173,7 +180,7 @@ static bool exchange(void)
             }
         }
         if (ok) {
-            memcpy(g_mem + (uint32_t)i * BLOCK, l->m[g_ids[i]].block[q & 1], BLOCK);
+            memcpy(g_mem + (uint32_t)i * g_size, l->m[g_ids[i]].block[q & 1], g_size);
         }
     }
     pthread_mutex_unlock(&l->mu);
@@ -238,13 +245,20 @@ bool nc_link_exchange(const uint8_t *in, void (*done)(const uint8_t *answer))
     return true;
 }
 
+/* Where in g_mem the board's memory at off is, NULL when it isn't the link's */
+static uint8_t *blocks_at(uint32_t off, uint32_t len)
+{
+    const uint32_t at = off >= MEM_AT ? off - MEM_AT : off >= MEM_AT_3 ? off - MEM_AT_3 : UINT32_MAX;
+    return nc_link_id() && at <= sizeof(g_mem) && len <= sizeof(g_mem) - at ? g_mem + at : NULL;
+}
+
 bool nc_link_mem_read(uint32_t off, uint8_t *buf, uint32_t len)
 {
-    if (!nc_link_id() || off < MEM_AT || off - MEM_AT > sizeof(g_mem) || len > sizeof(g_mem) - (off - MEM_AT)) {
-        return false;
+    const uint8_t *p = blocks_at(off, len);
+    if (p) {
+        memcpy(buf, p, len);
     }
-    memcpy(buf, g_mem + (off - MEM_AT), len);
-    return true;
+    return p != NULL;
 }
 
 bool nc_link_mem_write(uint32_t off, const uint8_t *buf, uint32_t len)
@@ -253,9 +267,41 @@ bool nc_link_mem_write(uint32_t off, const uint8_t *buf, uint32_t len)
         nc_log("xbased-arcade", "link: the game's address %.*s", (int)(len < 15 ? len : 15), (const char *)buf);
         return true;
     }
-    if (!nc_link_id() || off < MEM_AT || off - MEM_AT > sizeof(g_mem) || len > sizeof(g_mem) - (off - MEM_AT)) {
-        return false;
+    uint8_t *p = blocks_at(off, len);
+    if (p) {
+        memcpy(p, buf, len);
     }
-    memcpy(g_mem + (off - MEM_AT), buf, len);
-    return true;
+    return p != NULL;
+}
+
+/* The three settings as OutRun 2 reads them for its link, one after the other:
+ *     call group ; dec al ; mov [..], al ; call number ; dec al ; mov [..], al ; call count ; cmp al, 1
+ * each function being mov eax, [setting] ; ret. The number's and the count's become mov eax, <value> ; ret, so the
+ * settings themselves stay as they are. */
+unsigned nc_link_code(uint8_t *code, uint32_t len)
+{
+    enum { NUMBER = 12, COUNT = 24, ALL = 31 };
+    unsigned done = 0;
+    if (!nc_link_id()) {
+        return 0;
+    }
+    for (uint32_t i = 0; i + ALL <= len; i++) {
+        const uint8_t *p = code + i;
+        if (p[0] != 0xE8 || p[5] != 0xFE || p[6] != 0xC8 || p[7] != 0xA2 || p[NUMBER] != 0xE8 || p[NUMBER + 5] != 0xFE ||
+            p[NUMBER + 6] != 0xC8 || p[NUMBER + 7] != 0xA2 || p[COUNT] != 0xE8 || p[COUNT + 5] != 0x3C ||
+            p[COUNT + 6] != 0x01) {
+            continue;
+        }
+        const uint32_t number = i + NUMBER + 5 + rd32(p + NUMBER + 1), count = i + COUNT + 5 + rd32(p + COUNT + 1);
+        if (number > len - 6 || count > len - 6 || code[number] != 0xA1 || code[number + 5] != 0xC3 ||
+            code[count] != 0xA1 || code[count + 5] != 0xC3) {
+            continue;
+        }
+        code[number] = code[count] = 0xB8;
+        wr32(code + number + 1, (uint32_t)g_id);
+        wr32(code + count + 1, LINKED);
+        done += 2;
+        nc_log("xbased-arcade", "link: the game's settings: machine %d of %d", g_id, LINKED);
+    }
+    return done;
 }

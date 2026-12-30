@@ -22,7 +22,11 @@ void nc_link_join(void *block, int id);
 /* This machine's number, 0 when it isn't linked */
 int nc_link_id(void);
 
-/* A command to the media board's network part (chihiro.c, command): true when it was the link's, its answer in o */
+/* A section of the game's program as it is loaded (at va): OutRun 2's and Special Tours' count and number of machines,
+ * from their test menu's settings, are this link's. How many places changed */
+unsigned nc_link_code(uint8_t *code, uint32_t len);
+
+/* A command to the media board (chihiro.c, command): true when it was the link's, its answer in o */
 bool nc_link_command(uint16_t cmd, const uint8_t *in, uint8_t *o);
 /* The exchange (0x0607), whose answer waits for the other machines': true when it was taken, done called with the
  * 32-byte answer from a thread of the link's once it is there */
