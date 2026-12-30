@@ -53,6 +53,8 @@ bool naomi_game_twinstick(const char *path);
 void naomi_twinstick_pad(PadState *p);
 /* OutTrigger: a joystick to walk and a trackball to aim, the left stick and the right one */
 bool naomi_game_aimball(const char *path);
+/* NaomiStation: the players a set (its name, "vonot") can have in split screen, a linked cabinet each; 1: none */
+int naomi_linked_players(const char *set);
 /* How far a stick's axis rolls the trackball this frame, slower near the middle; what is less than a whole step is kept in
  * rest for the next frame */
 int naomi_aimball_roll(int16_t axis, float *rest);
@@ -66,6 +68,14 @@ const signed char *naomi_game_buttons(const char *path);
 void naomi_gunstand_pad(PadState *p, int deadzone);
 #define NAOMI_DEADZONE 15 /* Flycast's dead zone for the sticks, % (its default) */
 void naomi_game_paddles(const char *path, int *left, int *right);
+/* F355 Challenge: a six-speed stick shift too, which its Simulator level reads instead of the paddles (and the other levels
+ * don't read). The app keeps the lever: the paddles, as the game's buttons after the mapping, move it a gear down or up,
+ * and the left one held for NAOMI_GEARBOX_HOLD seconds puts it in neutral. Given player 1's buttons once a frame, gives
+ * them back with the lever's position; naomi_gearbox_reset as a game starts. */
+bool naomi_game_gearbox(const char *path);
+void naomi_gearbox_reset(void);
+uint32_t naomi_gearbox_buttons(uint32_t buttons, float dt);
+#define NAOMI_GEARBOX_HOLD 0.8f
 /* The force feedback of the cabinet's drive board (src/core/naomi_wheel.c): each effect as Flycast asks for it, from any
  * thread, and what they come to, sent to the wheel (plat_wheel_force) each frame the game runs */
 enum

@@ -346,6 +346,7 @@ static void game_map_load(const Game *g)
     game_map_on = false;
 #if defined(STATION_NAOMI)
     game_own_buttons = g ? naomi_game_buttons(g->path) : NULL;
+    naomi_gearbox_reset();
 #endif
     str_copy(game_map_id, sizeof(game_map_id), g ? g->id : "");
     if (!game_map_id[0])
@@ -4040,6 +4041,15 @@ void app_start_game(int index, bool resume)
     app.play_seconds = 0;
     host_set_gun(controls_gun_for(g, &app.settings));
     host_set_special(controls_special_for(g, &app.settings));
+#if defined(STATION_SPLIT_SCREEN)
+    {
+        const int players = controls_split_players(&app.settings);
+        host_set_split_players(players);
+        SwanStationPS5_log("start: split screen %s, up to %d player(s)",
+                  app.settings.split_screen == SPLIT_AUTO ? "Auto" : app.settings.split_screen == SPLIT_OFF ? "Off" : "set",
+                  players);
+    }
+#endif
 #if defined(STATION_MD)
     host_set_md_multitap(controls_md_multitap_for(g, &app.settings));
 #endif
@@ -4205,6 +4215,9 @@ void app_start_bios(void)
     app.play_seconds = 0;
     host_set_gun(0);
     host_set_special(0);
+#if defined(STATION_SPLIT_SCREEN)
+    host_set_split_players(1);
+#endif
 #if defined(STATION_MD)
     host_set_md_multitap(0);
 #endif
@@ -4970,6 +4983,10 @@ static void game_screen(PadState *pads)
         pads[i].buttons = map_buttons(pads[i].buttons & ~BIT(BTN_MENU));
 #if defined(STATION_WHEEL) && defined(STATION_NAOMI)
         pads[i].buttons |= wheel_paddle_buttons(pads[i].wheel_paddles);
+#endif
+#if defined(STATION_NAOMI)
+        if (i == 0 && app.game && naomi_game_gearbox(app.game->path))
+            pads[i].buttons = naomi_gearbox_buttons(pads[i].buttons, app.dt);
 #endif
 #if defined(STATION_GAME_BUTTONS)
         {

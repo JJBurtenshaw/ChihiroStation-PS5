@@ -1078,16 +1078,43 @@ index 4011837..c75117c 100644
  };
  
 diff --git a/core/hw/naomi/naomi_flashrom.cpp b/core/hw/naomi/naomi_flashrom.cpp
-index e41336b..89a3200 100644
+index e41336b..a171044 100644
 --- a/core/hw/naomi/naomi_flashrom.cpp
 +++ b/core/hw/naomi/naomi_flashrom.cpp
-@@ -136,6 +136,82 @@ void write_naomi_eeprom(u32 offset, u8 value)
+@@ -136,6 +136,125 @@ void write_naomi_eeprom(u32 offset, u8 value)
  		WARN_LOG(NAOMI, "EEPROM record doesn't exist or is too short");
  }
  
 +#ifdef LIBRETRO
 +// NaomiStation: a linked game's own record, as the game itself makes it with its default settings, where there is none
 +// yet: it only makes it as it runs (Virtual-On not before its test menu), too late for its link setting to be read at the start
++
++// The headers of a game's backup memory whose record is in place, for the size it is saved with.
++static void backup_headers(u32 size, u32 padded)
++{
++	u8 *flash = nvmem::getFlashData();
++	// (the BIOS's own part, empty: it clears the whole memory if that isn't right)
++	flash[8] = flash[0x100] = 0xb5;
++	flash[9] = flash[0x101] = 0x33;
++	const u16 crc = eeprom_crc(&flash[0x218], padded);
++	for (u32 header : { 0x1f8, 0x208 })
++	{
++		memset(&flash[header], 0, 16);
++		memcpy(&flash[header], &crc, 2);
++		memcpy(&flash[header + 4], &size, 4);
++		memcpy(&flash[header + 8], &padded, 4);
++	}
++}
++
++// Backup memory that is right but empty, where there is none: enough for Wave Runner GP and Initial D, which put their
++// settings back to the defaults without, as Spikers Battle does below, and fill it in themselves.
++static void empty_backup_record(u32 size, u32 padded)
++{
++	if (nvmem::readFlash(0x200, 4) != 0 || 0x218 + padded * 2 > settings.platform.flash_size)
++		return;
++	memset(nvmem::getFlashData() + 0x218, 0, padded * 2);
++	backup_headers(size, padded);
++}
 +
 +// Spikers Battle's own backup memory, its ranking included, as the game makes it: where there is none, the game puts all
 +// its settings back to the defaults as it starts, its link setting too
@@ -1110,17 +1137,7 @@ index e41336b..89a3200 100644
 +		memcpy(&entry[4], &score, 4);
 +	}
 +	memcpy(record + size, record, size);
-+	// (the BIOS's own part, empty: it clears the whole memory if that isn't right)
-+	flash[8] = flash[0x100] = 0xb5;
-+	flash[9] = flash[0x101] = 0x33;
-+	const u16 crc = eeprom_crc(record, size);
-+	for (u32 header : { 0x1f8, 0x208 })
-+	{
-+		memset(&flash[header], 0, 16);
-+		memcpy(&flash[header], &crc, 2);
-+		memcpy(&flash[header + 4], &size, 4);
-+		memcpy(&flash[header + 8], &size, 4);
-+	}
++	backup_headers(size, size);
 +}
 +
 +void naomi_eeprom_link_record()
@@ -1134,8 +1151,19 @@ index e41336b..89a3200 100644
 +	static const u8 spikers[] = {
 +		0x42, 0x43, 0x5a, 0x30, 0x00, 0x02, 0x02, 0x02, 0x00, 0x00, 0xc0, 0x12, 0x2c, 0x01, 0x01, 0x00
 +	};
++	static const u8 waverunner[] = {
++		0x42, 0x44, 0x44, 0x34, 0x01, 0x01, 0x01, 0x00, 0x01, 0x00, 0x81, 0xff, 0x7f, 0x00, 0x00, 0x00, 0x81, 0xff,
++		0x7f, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0x00, 0x00, 0x00, 0x81, 0xff, 0x7f, 0x00, 0x00, 0x00, 0x00, 0x00
++	};
++	static const u8 gundam[] = {
++		0x30, 0x56, 0x43, 0x42, 0x01, 0x05, 0x01, 0x01, 0x01, 0x00, 0x02, 0x00, 0x02, 0x02, 0x00, 0x00
++	};
++	static const u8 initiald3[] = {
++		0x41, 0x52, 0x48, 0x42, 0x00, 0x00, 0x00, 0x00, 0x02, 0x80, 0x20, 0x20, 0x34, 0x07, 0x00, 0x00, 0x00, 0x00,
++		0x00, 0x00, 0x18, 0x00, 0x18, 0x00, 0x18, 0x00, 0x18, 0x00, 0x18, 0x00, 0x18, 0x00, 0x18, 0x00, 0x18, 0x00
++	};
 +	const u8 *record;
-+	u8 size;
++	u8 size, used = 0;	// (the size without its padding, where it has any)
 +	if (settings.content.gameId == "VIRTUAL-ON ORATORIO TANGRAM") {
 +		record = vonot;
 +		size = sizeof(vonot);
@@ -1149,12 +1177,27 @@ index e41336b..89a3200 100644
 +		record = spikers;
 +		size = sizeof(spikers);
 +	}
++	else if (settings.content.gameId == "WAVE RUNNER GP") {
++		empty_backup_record(0x2f68, 0x2f68);
++		record = waverunner;
++		size = sizeof(waverunner);
++		used = 0x22;
++	}
++	else if (settings.content.gameId == "MOBILE SUIT GUNDAM JAPAN") {
++		record = gundam;
++		size = sizeof(gundam);
++	}
++	else if (settings.content.gameId == "INITIAL D Ver.3") {
++		empty_backup_record(0x3e55, 0x3e58);
++		record = initiald3;
++		size = sizeof(initiald3);
++	}
 +	else
 +		return;
 +	if (EEPROM == nullptr || EEPROM[39] != 0)
 +		return;
 +	NOTICE_LOG(NAOMI, "Link: the game's default settings made");
-+	EEPROM[38] = EEPROM[42] = size;
++	EEPROM[38] = EEPROM[42] = used != 0 ? used : size;
 +	EEPROM[39] = EEPROM[43] = size;
 +	for (u32 i = 0; i < size; i++)
 +		write_naomi_eeprom(44 + i, record[i]);
@@ -1164,7 +1207,7 @@ index e41336b..89a3200 100644
  u8 read_naomi_eeprom(u32 offset)
  {
  	return EEPROM[offset & 127];
-@@ -238,6 +314,13 @@ void configure_naomi_eeprom(const RomBootID *bootId)
+@@ -238,6 +357,13 @@ void configure_naomi_eeprom(const RomBootID *bootId)
  			}
  		}
  	}
@@ -1191,10 +1234,21 @@ index e5e2618..a3af350 100644
  void configure_naomi_eeprom(const RomBootID *bootId);
  void configure_maxspeed_flash(bool enableNetwork, bool master);
 diff --git a/core/hw/naomi/naomi_m3comm.cpp b/core/hw/naomi/naomi_m3comm.cpp
-index 61c66ba..b870866 100644
+index 61c66ba..9211b43 100644
 --- a/core/hw/naomi/naomi_m3comm.cpp
 +++ b/core/hw/naomi/naomi_m3comm.cpp
-@@ -68,6 +68,10 @@ static void vblankCallback(Event event, void *param) {
+@@ -61,6 +61,10 @@ static inline u16 swap16(u16 w)
+ }
+ #endif
+ 
++#ifdef LIBRETRO
++static constexpr int LINK_FRAMES = 10;
++#endif
++
+ static void vblankCallback(Event event, void *param) {
+ 	((NaomiM3Comm *)param)->vblank();
+ }
+@@ -68,6 +72,10 @@ static void vblankCallback(Event event, void *param) {
  void NaomiM3Comm::closeNetwork()
  {
  	EventManager::unlisten(Event::VBlank, vblankCallback, this);
@@ -1205,11 +1259,11 @@ index 61c66ba..b870866 100644
  	naomiNetwork.shutdown();
  
  	comm_ctrl = 0xC000;
-@@ -79,12 +83,32 @@ void NaomiM3Comm::closeNetwork()
+@@ -79,12 +87,35 @@ void NaomiM3Comm::closeNetwork()
  	packet_number = 0;
  	slot_count = 0;
  	slot_id = 0;
-+	linkWaiting = false;
++	linkWaiting = 0;
 +	memset(own_sent, 0, sizeof(own_sent));
  }
  
@@ -1228,8 +1282,11 @@ index 61c66ba..b870866 100644
 +		// As the real ring, it comes up once both cabinets are on it (vblank): each game checks the other's ID from
 +		// then on, and gives up after a while. One that starts long before the other (SlashOut's second cabinet) would
 +		// be through with it, and try again when the other has gone on. (F355 Challenge waits by itself.)
-+		linkWaiting = !settings.naomi.multiboard && !naomiLinkPeerUp();
-+		if (!linkWaiting)
++		// And only after LINK_FRAMES more: a game looks for the ring some frames after its board was started, the last one
++		// would see it later than the other. Initial D checks the other's ID once, 120 frames after it saw the ring, and
++		// the first to do so goes on to send something else.
++		linkWaiting = settings.naomi.multiboard ? 0 : LINK_FRAMES;
++		if (linkWaiting == 0)
 +			connectedState();
 +		EventManager::listen(Event::VBlank, vblankCallback, this);
 +		return;
@@ -1239,13 +1296,34 @@ index 61c66ba..b870866 100644
  	slot_count = naomiNetwork.getSlotCount();
  	slot_id = naomiNetwork.getSlotId();
  	if (slot_count >= 2)
-@@ -102,11 +126,25 @@ bool NaomiM3Comm::receiveNetwork()
+@@ -94,6 +125,20 @@ void NaomiM3Comm::connectNetwork()
+ 	}
+ }
+ 
++#ifdef LIBRETRO
++// Capcom's linked games run the same match on each cabinet from what all have sent, its own data too, read back from the
++// ring. That has to be as old as the other cabinet's, or each takes the two in another order: Spawn's would draw different
++// stages, Heavy Metal's each go on with a fight of its own. (Passed on once a frame, its own is a frame older.)
++static bool ownEchoed()
++{
++	const std::string& game = settings.content.gameId;
++	return game == "SPAWN JAPAN" || game == "HEAVY METAL JAPAN" || game == "MOBILE SUIT GUNDAM JAPAN"
++			|| game == "MOBILE SUIT GUNDAM DELUXE JAPAN"
++			// Three or more Club Karts compare what country each is for once, as the ring comes up: all have to be there
++			|| (game == "CLUB KART IN JAPAN" && naomiLinkCount() > 2);
++}
++#endif
++
+ bool NaomiM3Comm::receiveNetwork()
+ {
+ 	const u32 slot_size = swap16(*(u16*)&m68k_ram[0x204]);
+@@ -102,11 +147,23 @@ bool NaomiM3Comm::receiveNetwork()
  	std::unique_ptr<u8[]> buf = std::make_unique<u8[]>(packet_size);
  
  	u16 packetNumber;
 +#ifdef LIBRETRO
 +	if (naomiLinkNode() >= 0) {
-+		if (!naomiLinkReceive(buf.get(), packet_size, &packetNumber))
++		if (!naomiLinkReceive(buf.get(), packet_size, &packetNumber, ownEchoed() ? slot_size : 0))
 +			return false;
 +	}
 +	else
@@ -1256,16 +1334,14 @@ index 61c66ba..b870866 100644
  	*(u16*)&comm_ram[6] = swap16(packetNumber);
  	memcpy(&comm_ram[0x100 + slot_size], buf.get(), packet_size);
 +#ifdef LIBRETRO
-+	// Spawn runs the same match on each cabinet from what all have sent, its own data too, read back from the ring. That
-+	// has to be as old as the other cabinet's, or each takes the two in another order: they'd draw different stages and
-+	// play on apart. (Passed on once a frame, as below, its own is a frame older.)
-+	if (naomiLinkNode() >= 0 && settings.content.gameId == "SPAWN JAPAN" && slot_size <= sizeof(own_sent))
++	// (ownEchoed: its own data comes back as old as the other cabinet's)
++	if (naomiLinkNode() >= 0 && ownEchoed() && slot_size <= sizeof(own_sent))
 +		memcpy(&comm_ram[0x100 + slot_size * slot_count], own_sent, slot_size);
 +#endif
  
  	return true;
  }
-@@ -114,6 +152,14 @@ bool NaomiM3Comm::receiveNetwork()
+@@ -114,6 +171,14 @@ bool NaomiM3Comm::receiveNetwork()
  void NaomiM3Comm::sendNetwork()
  {
  	const u32 packet_size = swap16(*(u16*)&m68k_ram[0x204]) * slot_count;
@@ -1280,14 +1356,13 @@ index 61c66ba..b870866 100644
  	naomiNetwork.send(&comm_ram[0x100], packet_size, packet_number);
  	packet_number++;
  }
-@@ -283,9 +329,27 @@ bool NaomiM3Comm::DmaStart(u32 addr, u32 data)
+@@ -283,9 +348,26 @@ bool NaomiM3Comm::DmaStart(u32 addr, u32 data)
  
  void NaomiM3Comm::vblank()
  {
 +#ifdef LIBRETRO
-+	if (linkWaiting && naomiLinkPeerUp())
++	if (linkWaiting > 0 && naomiLinkPeerUp() && --linkWaiting == 0)
 +	{
-+		linkWaiting = false;
 +		NOTICE_LOG(NAOMI, "Link: up");
 +		connectedState();
 +	}
@@ -1309,15 +1384,15 @@ index 61c66ba..b870866 100644
  	the_clock::time_point start = the_clock::now();
  	try {
 diff --git a/core/hw/naomi/naomi_m3comm.h b/core/hw/naomi/naomi_m3comm.h
-index d98f1d9..6be6808 100644
+index d98f1d9..5d2542b 100644
 --- a/core/hw/naomi/naomi_m3comm.h
 +++ b/core/hw/naomi/naomi_m3comm.h
 @@ -50,4 +50,6 @@ private:
  
  	int slot_count = 0;
  	int slot_id = 0;
-+	u8 own_sent[0x400] {};		// NaomiStation: what this cabinet sent last, linked
-+	bool linkWaiting = false;	// NaomiStation: for the other linked cabinet's network board to start
++	u8 own_sent[0x1000] {};		// NaomiStation: what this cabinet sent last, linked
++	int linkWaiting = 0;		// NaomiStation: frames until the ring is up, once both cabinets are on it
  };
 diff --git a/core/hw/naomi/naomi_roms.cpp b/core/hw/naomi/naomi_roms.cpp
 index 84f00d3..d0ecc47 100644
@@ -1897,10 +1972,10 @@ index 0000000..8d2ff8d
 +	return NULL;
 +}
 diff --git a/core/network/naomi_network.cpp b/core/network/naomi_network.cpp
-index 172daf8..ebfc886 100644
+index 172daf8..be7755b 100644
 --- a/core/network/naomi_network.cpp
 +++ b/core/network/naomi_network.cpp
-@@ -30,6 +30,210 @@ using namespace i18n;
+@@ -30,6 +30,237 @@ using namespace i18n;
  
  NaomiNetwork naomiNetwork;
  
@@ -1923,6 +1998,12 @@ index 172daf8..ebfc886 100644
 +		bool silent;		// it waited in vain for the one before it, and doesn't wait again until that one sends
 +		unsigned count;		// packets waiting for it, the oldest first
 +		Packet packets[2];
++		// what it sent of its own, by the packet's number (naomiLinkReceive's slotSize)
++		struct Own {
++			bool sent;
++			u16 number;
++			u8 data[0x1000];
++		} own[4];
 +	};
 +	std::mutex mutex;
 +	std::condition_variable cond;
@@ -2035,7 +2116,11 @@ index 172daf8..ebfc886 100644
 +				linkMemory->joins++;
 +				linkMemory->joined = 0;
 +				for (LinkMemory::Cabinet& cabinet : linkMemory->cabinets)
++				{
 +					cabinet.count = 0;
++					for (LinkMemory::Cabinet::Own& own : cabinet.own)
++						own.sent = false;
++				}
 +			}
 +		}
 +	}
@@ -2056,7 +2141,9 @@ index 172daf8..ebfc886 100644
 +	return true;
 +}
 +
-+bool naomiLinkReceive(u8 *data, u32 size, u16 *packetNumber)
++// slotSize: every cabinet's part has to be of the same frame. What the ring passes on is a frame older for each cabinet it
++// came through, so with three or more the parts of those before the last are taken from them, and waited for.
++bool naomiLinkReceive(u8 *data, u32 size, u16 *packetNumber, u32 slotSize)
 +{
 +	std::unique_lock<std::mutex> lock(linkMemory->mutex);
 +	LinkMemory::Cabinet& cabinet = linkMemory->cabinets[linkNode];
@@ -2083,6 +2170,17 @@ index 172daf8..ebfc886 100644
 +	*packetNumber = packet.number;
 +	if (--cabinet.count > 0)
 +		cabinet.packets[0] = cabinet.packets[1];
++	for (int i = 2; i < linkCount && slotSize != 0 && slotSize <= sizeof(LinkMemory::Cabinet::Own::data); i++)
++	{
++		const LinkMemory::Cabinet& from = linkMemory->cabinets[(linkNode + linkCount - i) % linkCount];
++		const LinkMemory::Cabinet::Own& own = from.own[*packetNumber % std::size(from.own)];
++		waits = 0;
++		while (from.up && !linkMemory->exit && waits < 20 && (!own.sent || own.number != *packetNumber))
++			if (linkMemory->cond.wait_for(lock, std::chrono::milliseconds(100)) == std::cv_status::timeout)
++				waits = linkMemory->framesRunning == 0 ? 0 : waits + 1;
++		if (own.sent && own.number == *packetNumber)
++			memcpy(data + slotSize * (i - 1), own.data, slotSize);
++	}
 +	return true;
 +}
 +
@@ -2090,6 +2188,10 @@ index 172daf8..ebfc886 100644
 +{
 +	{
 +		std::lock_guard<std::mutex> lock(linkMemory->mutex);
++		LinkMemory::Cabinet::Own& own = linkMemory->cabinets[linkNode].own[packetNumber % std::size(linkMemory->cabinets[0].own)];
++		own.sent = true;
++		own.number = packetNumber;
++		memcpy(own.data, data, std::min<u32>(size, sizeof(own.data)));
 +		LinkMemory::Cabinet& peer = linkMemory->cabinets[(linkNode + 1) % linkCount];
 +		if (!peer.up)
 +			return;
@@ -2112,7 +2214,7 @@ index 172daf8..ebfc886 100644
  {
  	if (!config::NetworkEnable)
 diff --git a/core/network/naomi_network.h b/core/network/naomi_network.h
-index d3bc70d..a066f1a 100644
+index d3bc70d..660f0c5 100644
 --- a/core/network/naomi_network.h
 +++ b/core/network/naomi_network.h
 @@ -29,6 +29,31 @@
@@ -2140,7 +2242,7 @@ index d3bc70d..a066f1a 100644
 +void naomiLinkFrame(bool running);
 +void naomiLinkConnect(bool up);
 +bool naomiLinkPeerUp();	// the other cabinets' network boards run
-+bool naomiLinkReceive(u8 *data, u32 size, u16 *packetNumber);
++bool naomiLinkReceive(u8 *data, u32 size, u16 *packetNumber, u32 slotSize = 0);
 +void naomiLinkSend(const u8 *data, u32 size, u16 packetNumber);
 +#endif
 +
@@ -2289,7 +2391,7 @@ index e618087..9891077 100644
  #define PAGE_SIZE 4096
  #endif
 diff --git a/shell/libretro/libretro.cpp b/shell/libretro/libretro.cpp
-index 1117ca1..dfd5030 100644
+index 1117ca1..a3a9655 100644
 --- a/shell/libretro/libretro.cpp
 +++ b/shell/libretro/libretro.cpp
 @@ -61,6 +61,10 @@
@@ -2753,7 +2855,19 @@ index 1117ca1..dfd5030 100644
  
  			if (NaomiGameInputs != NULL)
  			{
-@@ -3136,7 +3481,7 @@ static void UpdateInputStateNaomi(u32 port)
+@@ -3084,6 +3429,11 @@ static void UpdateInputStateNaomi(u32 port)
+ 							/* Right stick Y: [-32768, 32767] */
+ 							joyry[port] = std::max((int)joyry[port], 0) * 2;
+ 						break;
++						case 6:
++							/* NaomiStation: F355 Challenge's clutch: R3, as far as it's pressed (the app gives it the
++							 * wheel's clutch pedal or a button). [0, 65535] */
++							rt2[port] = get_analog_trigger(ret, input_cb, port, RETRO_DEVICE_ID_JOYPAD_R3) * 2;
++							break;
+ 							/* Case 4/5 correspond to right/left trigger.
+ 							 * These inputs are always classified as 'Half',
+ 							 * and already have the correct range - so no
+@@ -3136,7 +3486,7 @@ static void UpdateInputStateNaomi(u32 port)
  		if ((kcode[port] & (AWAVE_LEFT_KEY|AWAVE_RIGHT_KEY)) == 0)
  			kcode[port] |= AWAVE_LEFT_KEY|AWAVE_RIGHT_KEY;
  	}
@@ -2762,7 +2876,7 @@ index 1117ca1..dfd5030 100644
  	{
  		if ((kcode[port] & (NAOMI_UP_KEY|NAOMI_DOWN_KEY)) == 0)
  			kcode[port] |= NAOMI_UP_KEY|NAOMI_DOWN_KEY;
-@@ -3579,6 +3924,8 @@ void os_UpdateInputState()
+@@ -3579,6 +3929,8 @@ void os_UpdateInputState()
  	UpdateInputState(1);
  	UpdateInputState(2);
  	UpdateInputState(3);

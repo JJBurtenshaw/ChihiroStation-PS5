@@ -926,6 +926,23 @@ static const char *const __attribute__((unused)) CROSSHAIR_SIZES[] = {"Small", "
     {NULL, "Crosshair size", "How big the crosshair is on the screen.",                                             \
      K_CHOICE, APPLY_NOW, SP_NONE, false, INT_FIELD(crosshair_size), CROSSHAIR_SIZES, 3, 0, NULL}
 
+#if defined(STATION_SPLIT_SCREEN)
+/* Settings > Controls > Split screen, at the end of the tab in every app whose profile has STATION_SPLIT_SCREEN (the
+ * most players it can link, 2 to 4): station_rows puts it in. One setting for the whole app. */
+#if !defined(STATION_SPLIT_GROUP)
+#define STATION_SPLIT_GROUP "Linked cabinets"
+#endif
+#if !defined(STATION_SPLIT_HELP)
+#define STATION_SPLIT_HELP "Each player on their own part of the screen, with their own controller: 2 side by side, 3 or 4 in the corners. Auto: as many players as controllers connected when the game starts. Games that can't link start as usual."
+#endif
+static const char *const STATION_SPLITS[] = {"Off", "Auto", "2 players", "3 players", "4 players"};
+static const unsigned char STATION_SPLIT_ORDER[] = {SPLIT_OFF, SPLIT_AUTO, 2, 3, 4};
+static const Row STATION_SPLIT[] = {
+    {STATION_SPLIT_GROUP, "Split screen", STATION_SPLIT_HELP,
+     K_CHOICE, APPLY_NEXT_GAME, SP_NONE, true, INT_FIELD(split_screen), STATION_SPLITS, STATION_SPLIT_SCREEN + 1, 0, STATION_SPLIT_ORDER},
+};
+#endif
+
 /* About's first row in every Station app: the credits and licences (STATION_ADDS: ADD(ABOUT, true, ...)) */
 static const Row __attribute__((unused)) STATION_CREDITS_FIRST[] = {
     {SwanStationPS5_TITLE, "Credits and licences", "Everyone whose work " SwanStationPS5_TITLE " is built from, and the licence each is under. {Cross}: the full list.",
@@ -1072,6 +1089,10 @@ static void station_rows(Tab *tab)
     for (size_t a = 0; a < sizeof(STATION_ADDS) / sizeof(STATION_ADDS[0]); ++a)
         for (int k = 0; STATION_ADDS[a].tab == base && !STATION_ADDS[a].first && k < STATION_ADDS[a].count && n < MAX_ROWS; ++k)
             rows[n++] = STATION_ADDS[a].rows[k];
+#if defined(STATION_SPLIT_SCREEN)
+    if (base == CONTROLS && n < MAX_ROWS)
+        rows[n++] = STATION_SPLIT[0];
+#endif
     /* a group heading the same as the one before it (Nostalgia mode's "Picture" over the tab's own) shows once */
     const char *last = NULL;
     for (int i = 0; i < n; ++i)

@@ -200,6 +200,27 @@ bool naomi_game_twinstick(const char *path)
     return arcade_game_info(path, &info) && !strcmp(info.controls, "Twin sticks");
 }
 
+/* The sets that link one cabinet for each player, and how many: a seat is a complete copy of the emulator, of which there
+ * are four (src/core/host.c). The games' own limits are Flycast's (naomiNetworkMaxNodes). */
+static const struct
+{
+    const char *set;
+    int players;
+} LINKED_SETS[] = {
+    {"f355twin", 2},  {"vonot", 2},     {"slasho", 4},    {"spkrbtl", 4},   {"spawn", 4},     {"otrigger", 4},
+    {"kingrt66", 2},  {"kingrt66p", 2}, {"clubkrt", 4},   {"clubkrta", 4},  {"clubkrtc", 4},  {"clubkrto", 4},
+    {"gunsur2", 2},   {"gunsur2j", 2},  {"alienfnt", 4},  {"alienfnta", 4}, {"wrungp", 4},    {"wrungpo", 4},
+    {"hmgeo", 2},     {"wldkicks", 2},  {"wldkicksj", 2}, {"wldkicksu", 2}, {"gundmct", 4},   {"initdv3e", 2},
+};
+
+int naomi_linked_players(const char *set)
+{
+    for (size_t i = 0; i < sizeof(LINKED_SETS) / sizeof(LINKED_SETS[0]); ++i)
+        if (!strcasecmp(set, LINKED_SETS[i].set))
+            return LINKED_SETS[i].players;
+    return 1;
+}
+
 /* NaomiStation: OutTrigger */
 bool naomi_game_aimball(const char *path)
 {
@@ -268,6 +289,42 @@ static bool paddles_of(const char *path, int *left, int *right)
 void naomi_game_paddles(const char *path, int *left, int *right)
 {
     paddles_of(path, left, right);
+}
+
+bool naomi_game_gearbox(const char *path)
+{
+    const char *slash = strrchr(path ? path : "", '/');
+    return !strncasecmp(slash ? slash + 1 : path ? path : "", "f355", 4);
+}
+
+static struct
+{
+    int gear;        /* the lever: 0 neutral, 1 to 6 */
+    uint32_t before; /* the paddles pressed the last time */
+    float held;      /* how long the left one has been, in seconds */
+} gearbox;
+
+void naomi_gearbox_reset(void)
+{
+    memset(&gearbox, 0, sizeof(gearbox));
+}
+
+uint32_t naomi_gearbox_buttons(uint32_t buttons, float dt)
+{
+    /* the lever's positions, on the buttons Flycast reads them from (naomi_roms_input.h, f355_inputs) */
+    static const int GEARS[] = {-1, BTN_SQUARE, BTN_TRIANGLE, BTN_R1, BTN_L1, BTN_R2, BTN_L2};
+    const uint32_t paddles = buttons & (BIT(BTN_CROSS) | BIT(BTN_CIRCLE)), pressed = paddles & ~gearbox.before;
+    gearbox.before = paddles;
+    if ((pressed & BIT(BTN_CIRCLE)) && gearbox.gear < 6)
+        ++gearbox.gear;
+    if ((pressed & BIT(BTN_CROSS)) && gearbox.gear > 0)
+        --gearbox.gear;
+    gearbox.held = paddles == BIT(BTN_CROSS) ? gearbox.held + dt : 0.0f;
+    if (gearbox.held >= NAOMI_GEARBOX_HOLD)
+        gearbox.gear = 0;
+    for (int g = 1; g <= 6; ++g)
+        buttons &= ~BIT(GEARS[g]); /* R2 and L2 are the gas and the brake: they'd put it in 5th and 6th */
+    return gearbox.gear ? buttons | BIT(GEARS[gearbox.gear]) : buttons;
 }
 
 const signed char *naomi_game_buttons(const char *path)
@@ -456,30 +513,26 @@ bool arcade_game_info(const char *path, ArcadeGame *out)
                 str_copy(out->controls, sizeof(out->controls), "Twin sticks");
                 out->buttons = 0;
                 str_copy(out->about, sizeof(out->about),
-                         "The cabinet has two levers: the left stick and the right stick. L2 and R2 are their triggers, L1 and "
-                         "R1 their turbo buttons. For two players in split screen, turn on a second controller before "
-                         "starting: one presses Start, then the other joins to fight them.");
+                         "The left and right sticks are the cabinet's two levers, L2 and R2 their triggers, L1 and R1 their "
+                         "turbo buttons. In split screen one presses Start, then the other joins.");
             }
             if (!strcasecmp(GAMES[i].name, "otrigger"))
                 str_copy(out->about, sizeof(out->about),
-                         "The left stick walks and the right stick is the cabinet's trackball: it aims, and picks in the menus. "
-                         "R2 or Cross fires, R1 or Circle changes weapon, L2 or Square jumps. Two players can fight each other in "
-                         "split screen: turn on a second controller before starting the game.");
-            if (!strcasecmp(GAMES[i].name, "spawn"))
-                str_copy(out->about, sizeof(out->about),
-                         "Two players can play in split screen, against each other or as a team: turn on a second controller before "
-                         "starting the game.");
+                         "The left stick walks, the right stick aims and picks in the menus. R2 or Cross fires, R1 or Circle "
+                         "changes weapon, L2 or Square jumps.");
             if (!strcasecmp(GAMES[i].name, "spkrbtl"))
-                str_copy(out->about, sizeof(out->about),
-                         "Two players can fight in split screen, with two more fighters played by the game: turn on a second "
-                         "controller before starting the game, and press Start together.");
-            if (!strcasecmp(GAMES[i].name, "slasho"))
-                str_copy(out->about, sizeof(out->about),
-                         "Two players can play together in split screen: turn on a second controller before starting the game.");
+                str_copy(out->about, sizeof(out->about), "In split screen, press Start together.");
             if (!strcmp(out->controls, "Gun controller"))
                 str_copy(out->about, sizeof(out->about),
                          "The cabinet has one mounted gun: slid to walk, turned to look. The left stick walks and sidesteps, the "
                          "right stick turns, R2 fires, and L2 or Cross changes weapon and picks up items.");
+            const int linked = naomi_linked_players(GAMES[i].name);
+            if (linked > 1)
+            {
+                const size_t n = strlen(out->about);
+                snprintf(out->about + n, sizeof(out->about) - n, "%sSplit screen: %s players, a controller each.",
+                         n ? " " : "", linked > 2 ? "2 to 4" : "2");
+            }
             const char *why = not_playable(GAMES[i].name);
             if (why)
             {

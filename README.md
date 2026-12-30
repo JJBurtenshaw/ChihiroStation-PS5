@@ -209,6 +209,8 @@ D-pad moves, Cross confirms and Circle goes back. In a game it is left to the em
 - **Settings > Display > Video output**: the rate the picture is sent at (Automatic, 60 Hz or 120 Hz), the mode in use
   and whether VRR was detected. **Show FPS** puts the frame rate in the corner.
 - **Settings > Controls**: the Multitap (up to four players), the left stick as a D-pad.
+- **Settings > Controls > Split screen** (Auto by default): each player on their own part of the screen, 2 side by side, 3 or 4
+  in the corners. Auto takes as many players as controllers connected when the game starts. Every test game shows it.
 - **Settings > Library**: the case style (jewel cases, DVD cases, or by cover), the disc and cartridge animations.
 - **Settings > About > Startup notice**: the "This is not an emulator" notice at each start.
 - **Per game**: press the left and right triggers at the top of Settings to change a setting for one game only.

@@ -21,6 +21,10 @@
 #define STATION_GAME_BUTTONS 1                              /* Buttons in the game menu: the game's own controls, moved for it */
 #define STATION_KEYBOARD 1                                  /* a USB keyboard in the typing games (src/platform/ps5_keyboard.c) */
 #define STATION_WHEEL 1                                     /* a Logitech G29 in the driving games (src/platform/ps5_wheel_game.c) */
+#define STATION_SPLIT_SCREEN 4                              /* Settings > Controls > Split screen: a linked cabinet for each player,
+                                                             * four at most (LINKED_SETS, src/core/naomi_games.c) */
+#define STATION_SPLIT_DEFAULT SPLIT_AUTO                    /* on by itself with a second controller */
+#define STATION_SPLIT_HELP "Linked cabinets on one TV, each player with their own screen and controller: 2 side by side, 3 or 4 in the corners. Auto: as many players as controllers connected when the game starts. For 2: F355 Challenge Twin, Virtual-On, The King of Route 66, Initial D 3, Gun Survivor 2, Geomatrix, World Kicks. Up to 4: Club Kart, Wave Runner GP, Alien Front, OutTrigger, SlashOut, Spikers Battle, Spawn, Gundam. The others start as usual."
 #define STATION_NON_GAMES 1                                 /* Settings > Library > Hide non-working games and non-games */
 #define STATION_NO_QUICK_RESUME 1                           /* Quick resume off at first: a state is 40 to 80 MB */
 #define STATION_ARCADE_SYSTEMS "Sega Naomi, Naomi 2 and Sammy Atomiswave" /* under the logo as it starts */

@@ -25,6 +25,11 @@ int controls_gun_for(const Game *g, const Settings *s);
 /* Whether player 2 holds a gun too (with player 1's: controls_gun_for), aimed by the second controller: the Justifiers'
  * pair (CycleStation, MegaStation), a second Virtua Gun (YmirStation) */
 bool controls_gun2_for(const Game *g, const Settings *s);
+#if defined(STATION_SPLIT_SCREEN)
+/* Settings > Controls > Split screen: the players a game starting now gets, 1 (no split screen) to STATION_SPLIT_SCREEN.
+ * Auto counts the controllers that are on, and they are its players, until controls_stop. */
+int controls_split_players(const Settings *s);
+#endif
 #if defined(STATION_MD)
 /* MegaStation: the multitap in port 1 a game gets with these settings: 0 none, 1 Sega's Team Player, 2 EA's 4 Way Play */
 int controls_md_multitap_for(const Game *g, const Settings *s);

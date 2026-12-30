@@ -1,3 +1,13 @@
+## 0.4.0
+
+- Split screen for the linked games, each player with their own screen and controller. For 2: F355 Challenge Twin,
+  Virtual-On Oratorio Tangram, The King of Route 66, Initial D Arcade Stage 3, Gun Survivor 2, Heavy Metal: Geomatrix and
+  World Kicks. For 2 to 4: Club Kart, Wave Runner GP, Alien Front, OutTrigger, SlashOut, Spikers Battle, Spawn and Mobile
+  Suit Gundam: Federation vs. Zeon
+- Settings > Controls > Split screen: Auto (as many players as controllers switched on when the game starts), Off, or 2 to
+  4 players
+- Sega Driving Simulator, on its three screens
+
 ## 0.3.0
 
 - 50 more ROM sets are on the shelf, among them The House of the Dead 2, Virtua NBA, Wave Runner GP, Sega Marine Fishing and

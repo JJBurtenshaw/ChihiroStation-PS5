@@ -1,3 +1,8 @@
+## 1.2.0
+
+- Two players in splitscreen, as on two linked cabinets: OutRun 2, OutRun 2 Special Tours and Wangan Midnight Maximum
+  Tune 2 (Settings > Controls > Split screen; Auto when two controllers are on as the game starts)
+
 ## 1.1.0
 
 - A Logitech G29 racing wheel (its switch on PS4 or PS5) plays the driving games: steering, pedals, paddles and buttons
@@ -8,6 +13,8 @@
 - Wangan Midnight Maximum Tune 1 and 2 no longer stop at "Please clean the card R/W" some days after their first start
 - Test (Enable Test Menu, D-pad up) opens a game's test menu, and its Exit goes back to the game: the game stopped there.
   Each is a restart, as on the arcade board, and the screen says so
+- French, Brazilian Portuguese, Latin American Spanish and Japanese: the steering wheel, coins, the test menu, the loading
+  screens and the pictures, which were still in English
 
 ## 0.1.0
 

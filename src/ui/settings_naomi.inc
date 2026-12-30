@@ -23,15 +23,11 @@ static const char *const NAOMI_RES_NAMES[] = {"Automatic", "Native (640x480)", "
 /* (MULTIBOARD_*, src/core/host.h) */
 static const char *const NAOMI_F355_VIEWS[] = {"Cabinet", "Cabinet, closer", "In a row, with gaps", "In a row", "Middle screen only"};
 
-static const char *const NAOMI_F355_SEATS[] = {"Automatic", "One player", "Two players"};
-
 static const Row NAOMI_RES[] = {
     {NULL, "Internal resolution", "How sharply Flycast draws the game. 1440x1080 is the sharpest that fits the screen, but it is not a whole multiple of the original 640x480, so some 2D games (Street Fighter Zero 3 Upper, for one) can show thin lines between their sprites and tiles. Native or 2x keeps them clean. Automatic picks 2x for the 2D games and 1440x1080 for the 3D ones.",
      K_CHOICE, APPLY_NEXT_GAME, SP_NONE, false, INT_FIELD(flycast_res), NAOMI_RES_NAMES, 5, 0, NULL},
     {NULL, "Three-screen games", "F355 Challenge Deluxe, F355 Challenge 2 and Sega Driving Simulator run on three screens. Cabinet: as they stand in the arcade, the side ones turned towards the driver, with a gap between. Cabinet, closer: a larger middle screen, and the side ones run past the TV's edges. The game menu's Screens changes it too.",
      K_CHOICE, APPLY_NOW, SP_NONE, false, INT_FIELD(f355_view), NAOMI_F355_VIEWS, 5, 0, NULL},
-    {NULL, "Split screen", "For two players, each with their own screen side by side on the TV and their own controller: F355 Challenge Twin, Virtual-On, Spikers Battle and OutTrigger against each other, SlashOut together, Spawn either way. Automatic: two players when a second controller is on as the game starts.",
-     K_CHOICE, APPLY_NEXT_GAME, SP_NONE, false, INT_FIELD(f355_seats), NAOMI_F355_SEATS, 3, 0, NULL},
 };
 
 /* The adaptive triggers: Off, or On (trigger_effects' Automatic) */
