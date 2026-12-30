@@ -870,6 +870,7 @@ static const Paths *host_paths;
 /* The game being loaded, for the HD texture pack check. */
 static char loading_path[SwanStationPS5_PATH_MAX];
 #if defined(STATION_NAOMI)
+static bool naomi_aimball;    /* OutTrigger: its trackball on the right stick (RETRO_DEVICE_MOUSE) */
 static bool naomi_turntables; /* Crackin' DJ: its two turntables on the two sticks (RETRO_DEVICE_MOUSE) */
 #endif
 static bool sbi_missing; /* the core refused the disc: a libcrypt game with no SBI file */
@@ -3574,10 +3575,17 @@ static int16_t RETRO_CALLCONV input_state_cb(unsigned port, unsigned device, uns
 #if defined(STATION_NAOMI)
         /* Flycast reads a Naomi game's rotary encoders (trackballs, dials, Crackin' DJ's turntables) as the mouse's
          * motion: the sticks turn them, as far each frame as they are pushed. Crackin' DJ: the left turntable on the
-         * left stick, the right one on the right stick, both by pushing up or down; the others: the left stick's X
+         * left stick, the right one on the right stick, both by pushing up or down; OutTrigger: the right stick; the others: the left stick's X
          * and Y. */
         if (id == RETRO_DEVICE_ID_MOUSE_X || id == RETRO_DEVICE_ID_MOUSE_Y)
         {
+            if (naomi_aimball)
+            {
+                /* (read once a frame; the stick pushed up looks up) */
+                static float rest[SwanStationPS5_MAX_PADS][2];
+                const bool x = id == RETRO_DEVICE_ID_MOUSE_X;
+                return (int16_t)naomi_aimball_roll(x ? p->rx : p->ry > -32767 ? (int16_t)-p->ry : 32767, &rest[port][x]);
+            }
             int16_t axis;
             if (naomi_turntables)
                 axis = id == RETRO_DEVICE_ID_MOUSE_X ? (int16_t)-p->ly : p->ry;
@@ -4073,7 +4081,7 @@ void host_set_arcade_set(const char *path)
  * and slave, player 2's master (it loads the game too, and keeps its own settings and scores) and slave; player 2's
  * master reads the second controller, both seats' screens are shown side by side, and each is heard from its side.
  *
- * Virtual-On and SlashOut link cabinets of one board each, by the same network boards (mb_pair): two seats too, but no
+ * Virtual-On, SlashOut, Spikers Battle, Spawn and OutTrigger link cabinets of one board each, by the same network boards (mb_pair): two seats too, but no
  * slaves: the app's copies are player 1's board and player 2's, both the game itself. */
 void flycast_multiboard_setup(void *(*shared)(size_t size), int board, int slaves);
 void flycast_multiboard_stop(void);
@@ -4209,10 +4217,15 @@ static int mb_set_slaves(const char *set)
     return !strcasecmp(set, "f355twin") || !strcasecmp(set, "f355twinp") ? 1 : 0;
 }
 
-/* the sets whose cabinets of one board each are linked: Virtual-On's two players against each other, SlashOut's together */
+/* the sets whose cabinets of one board each are linked: Virtual-On's, Spikers Battle's and OutTrigger's two players
+ * against each other, SlashOut's together, Spawn's as they pick */
 static bool mb_set_pair(const char *set)
 {
-    return !strcasecmp(set, "vonot") || !strcasecmp(set, "slasho");
+    static const char *const PAIRS[] = {"vonot", "slasho", "spkrbtl", "spawn", "otrigger"};
+    for (size_t i = 0; i < sizeof(PAIRS) / sizeof(PAIRS[0]); ++i)
+        if (!strcasecmp(set, PAIRS[i]))
+            return true;
+    return false;
 }
 
 /* whether a set runs as two seats: the Twin and those, as Settings' Split screen says: 0 with a second controller,
@@ -4725,6 +4738,7 @@ bool host_load(const char *game_path, const char *serial, const Paths *paths, co
 #if defined(STATION_NAOMI)
     {
         const char *slash = strrchr(game_path ? game_path : "", '/');
+        naomi_aimball = naomi_game_aimball(game_path);
         naomi_turntables = !strncasecmp(slash ? slash + 1 : (game_path ? game_path : ""), "crackndj", 8);
     }
 #endif

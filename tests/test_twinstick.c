@@ -1,5 +1,5 @@
 /*
- * Virtual-On Oratorio Tangram's two levers (src/core/naomi_games.c): which of the cabinet's controls each stick and
+ * Virtual-On Oratorio Tangram's two levers and OutTrigger's trackball (src/core/naomi_games.c): which of the cabinet's controls each stick and
  * button of the controller works, by the buttons Flycast reads them from.
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -67,6 +67,25 @@ int main(void)
     CHECK(cabinet(PAD(CIRCLE), -32767, 0) == R_LEFT);
     /* the left lever is the D-pad, as it comes */
     CHECK(cabinet(PAD(UP) | PAD(LEFT) | PAD(START), 0, 0) == (PAD(UP) | PAD(LEFT) | PAD(START)));
+
+    /* OutTrigger: the trackball on the right stick, as far on both sides, a slow push adding up; its buttons on R1, R2, L2 */
+    CHECK(naomi_game_aimball("/roms/otrigger.zip"));
+    CHECK(!naomi_game_aimball("/roms/vonot.zip"));
+    float rest = 0.0f;
+    int rolled = 0;
+    CHECK(naomi_aimball_roll(3000, &rest) == 0);
+    for (int i = 0; i < 60; ++i)
+        rolled += naomi_aimball_roll(32767, &rest);
+    CHECK(rolled >= 239 && rolled <= 240);
+    for (int i = 0; i < 60; ++i)
+        rolled += naomi_aimball_roll(-32767, &rest);
+    CHECK(rolled >= -1 && rolled <= 1);
+    rolled = 0;
+    for (int i = 0; i < 60; ++i)
+        rolled += naomi_aimball_roll(10000, &rest);
+    CHECK(rolled > 5 && rolled < 30);
+    const signed char *own = naomi_game_buttons("/roms/otrigger.zip");
+    CHECK(own && own[BTN_R2] == BTN_CROSS && own[BTN_R1] == BTN_CIRCLE && own[BTN_L2] == BTN_SQUARE && own[BTN_CROSS] == BTN_CROSS);
     printf(failures ? "test_twinstick: %d FAILED\n" : "test_twinstick: ok\n", failures);
     return failures != 0;
 }

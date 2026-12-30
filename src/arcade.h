@@ -51,6 +51,11 @@ bool naomi_game_twinstick(const char *path);
  * lever, whose four directions Flycast reads from R1 (up), L1 (down), R2 (left) and L2 (right). The left one is the
  * D-pad, as in any game. */
 void naomi_twinstick_pad(PadState *p);
+/* OutTrigger: a joystick to walk and a trackball to aim, the left stick and the right one */
+bool naomi_game_aimball(const char *path);
+/* How far a stick's axis rolls the trackball this frame, slower near the middle; what is less than a whole step is kept in
+ * rest for the next frame */
+int naomi_aimball_roll(int16_t axis, float *rest);
 /* A game's own places for its buttons (a driving game's gears on L1 and R1, Gun Survivor 2's trigger on R2): for each
  * button the one it presses in the game, NULL for a game without any. Settings' button mapping comes before it, and the
  * game menu's Buttons page replaces it. */

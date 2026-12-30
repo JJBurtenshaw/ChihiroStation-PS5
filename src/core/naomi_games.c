@@ -96,7 +96,7 @@ static const struct
     {"luptype", 2}, {"mamonoro", 2}, {"manicpnc", 2}, {"marstv", 2}, {"maxspeed", 1}, {"mazan", 2},
     {"mbaa", 2}, {"meltyb", 2}, {"meltybld", 2}, {"moeru", 2}, {"mok", 2}, {"monkeyba", 1},
     {"mslug6", 2}, {"mushi2k3", 2}, {"mushi2k4", 2}, {"mushi2k5", 2}, {"mushi2k61", 2}, {"mushi2k62", 2}, {"mushik2e", 2}, {"mushik4e", 2},
-    {"mushike", 2}, {"mvsc2", 2}, {"ngbc", 2}, {"ninjaslt", 2}, {"ntvmys", 1}, {"otrigger", 1},
+    {"mushike", 2}, {"mvsc2", 2}, {"ngbc", 2}, {"ninjaslt", 2}, {"ntvmys", 1}, {"otrigger", 2},
     {"pjustic", 2}, {"pstone", 2}, {"pstone2", 4}, {"psyvar2", 2}, {"puyoda", 2}, {"puyofev", 2},
     {"qmegamis", 2}, {"quizqgd", 2}, {"radirgy", 2}, {"radirgyn", 2}, {"rangrmsn", 1}, {"rhytngk", 1},
     {"ringout", 4}, {"rumblef", 2}, {"rumblef2", 2}, {"salmankt", 2}, {"samba", 2}, {"samba2k", 2},
@@ -200,6 +200,29 @@ bool naomi_game_twinstick(const char *path)
     return arcade_game_info(path, &info) && !strcmp(info.controls, "Twin sticks");
 }
 
+/* NaomiStation: OutTrigger */
+bool naomi_game_aimball(const char *path)
+{
+    ArcadeGame info;
+    return arcade_game_info(path, &info) && !strcasecmp(info.set, "otrigger");
+}
+
+int naomi_aimball_roll(int16_t axis, float *rest)
+{
+    const float dead = 0.12f, full = 4.0f; /* (the game turns all the way round in about 350 steps) */
+    const float v = axis / 32767.0f, a = fabsf(v);
+    if (a <= dead)
+    {
+        *rest = 0.0f;
+        return 0;
+    }
+    const float k = (a - dead) / (1.0f - dead);
+    *rest += copysignf(k * k * full, v);
+    const int steps = (int)*rest;
+    *rest -= (float)steps;
+    return steps;
+}
+
 /* A steering wheel's paddles, left and right, by the game's main set: the cabinet's gear lever (or shift paddles), down and
  * up, on the buttons Flycast reads it from (naomi_roms_input.h, by libretro.cpp's nao_joymap and aw_joymap). True when
  * they are gears. */
@@ -275,6 +298,15 @@ const signed char *naomi_game_buttons(const char *path)
         own[BTN_CROSS] = BTN_L1;
         own[BTN_SQUARE] = BTN_R2;
         own[BTN_CIRCLE] = BTN_L2;
+        return own;
+    }
+    if (naomi_game_aimball(path))
+    {
+        /* OutTrigger's trigger, weapon change and jump on R2, R1 and L2 too, so all can be pressed with the thumbs on the
+         * sticks */
+        own[BTN_R2] = BTN_CROSS;
+        own[BTN_R1] = BTN_CIRCLE;
+        own[BTN_L2] = BTN_SQUARE;
         return own;
     }
     if (!naomi_game_gunstand(path))
@@ -429,6 +461,19 @@ bool arcade_game_info(const char *path, ArcadeGame *out)
                          "R1 their turbo buttons. For two players in split screen, turn on a second controller before "
                          "starting: one presses Start, then the other joins to fight them.");
             }
+            if (!strcasecmp(GAMES[i].name, "otrigger"))
+                str_copy(out->about, sizeof(out->about),
+                         "The left stick walks and the right stick is the cabinet's trackball: it aims, and picks in the menus. "
+                         "R2 or Cross fires, R1 or Circle changes weapon, L2 or Square jumps. Two players can fight each other in "
+                         "split screen: turn on a second controller before starting the game.");
+            if (!strcasecmp(GAMES[i].name, "spawn"))
+                str_copy(out->about, sizeof(out->about),
+                         "Two players can play in split screen, against each other or as a team: turn on a second controller before "
+                         "starting the game.");
+            if (!strcasecmp(GAMES[i].name, "spkrbtl"))
+                str_copy(out->about, sizeof(out->about),
+                         "Two players can fight in split screen, with two more fighters played by the game: turn on a second "
+                         "controller before starting the game, and press Start together.");
             if (!strcasecmp(GAMES[i].name, "slasho"))
                 str_copy(out->about, sizeof(out->about),
                          "Two players can play together in split screen: turn on a second controller before starting the game.");

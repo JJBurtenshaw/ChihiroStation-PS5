@@ -551,6 +551,15 @@ static int16_t state_of(int seat, unsigned port, unsigned dev, unsigned idx, uns
     /* a racing game's pedal (R2's analog side): pressed now and then, as Start is, to get through its menus */
     if (port == 0 && dev == RETRO_DEVICE_ANALOG && idx == RETRO_DEVICE_INDEX_ANALOG_BUTTON && id == RETRO_DEVICE_ID_JOYPAD_R2)
         return frame_now >= 1800 && frame_now % 240 >= 60 && frame_now % 240 < 72 ? 0x7fff : 0;
+    /* FC_BALL, FC_BALL2="<from>:<to>:<x>:<y>,...": a trackball rolled that far each frame */
+    if (port == 0 && dev == RETRO_DEVICE_MOUSE && (id == RETRO_DEVICE_ID_MOUSE_X || id == RETRO_DEVICE_ID_MOUSE_Y))
+        for (const char *k = getenv(seat ? "FC_BALL2" : "FC_BALL"); k && *k; k = strchr(k, ','), k = k ? k + 1 : NULL)
+        {
+            unsigned from = 0, to = 0;
+            int x = 0, y = 0;
+            if (sscanf(k, "%u:%u:%d:%d", &from, &to, &x, &y) == 4 && frame_now >= from && frame_now < to)
+                return (int16_t)(id == RETRO_DEVICE_ID_MOUSE_X ? x : y);
+        }
     if (port != 0 || dev != RETRO_DEVICE_JOYPAD)
         return 0;
     /* FC_KEYS="<frame>:<button id>,...": a button pressed for 6 frames from each frame (the test menu: L3 14 test,
