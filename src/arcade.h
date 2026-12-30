@@ -53,6 +53,8 @@ bool naomi_game_twinstick(const char *path);
 void naomi_twinstick_pad(PadState *p);
 /* OutTrigger: a joystick to walk and a trackball to aim, the left stick and the right one */
 bool naomi_game_aimball(const char *path);
+/* NaomiStation: the players a set (its name, "vonot") can have in split screen, a linked cabinet each; 1: none */
+int naomi_linked_players(const char *set);
 /* How far a stick's axis rolls the trackball this frame, slower near the middle; what is less than a whole step is kept in
  * rest for the next frame */
 int naomi_aimball_roll(int16_t axis, float *rest);

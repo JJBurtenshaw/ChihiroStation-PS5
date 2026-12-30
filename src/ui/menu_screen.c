@@ -92,7 +92,7 @@ enum Item
 };
 
 #if defined(STATION_NAOMI)
-/* F355 Challenge: how its three screens are shown (kept: Settings' F355 Challenge screens), or the main board's picture
+/* F355 Challenge, Sega Driving Simulator: how the three screens are shown (kept: Settings' Three-screen games), or the main board's picture
  * (its test menu; for this time only). The Twin has one screen, or two
  * players': those or the main boards'. */
 static const char *multiboard_view_name(void)
@@ -202,14 +202,7 @@ static void test_menu_toggle(void)
 {
     const bool on = !app_test_menu_on();
     app_test_menu_set(on);
-#if defined(STATION_XBASED)
-    if (on) /* (a Chihiro restarts to change to its test program: said before Test is pressed) */
-        app_toast_for(tr("Test menu on: {Up} restarts into the test menu, {Down} is Service"), 5.0f);
-    else
-        app_toast(tr("Test menu off"));
-#else
     app_toast(on ? tr("Test menu on: {Up} is Test, {Down} is Service") : tr("Test menu off"));
-#endif
     sfx_play(SFX_CLICK);
 }
 

@@ -45,16 +45,15 @@ static bool invert(const float m[9], float out[9])
     return true;
 }
 
-/* Two screens side by side, as large as they fit, a thin gap between */
-static void two_layout(float aspect, int w, int h, float to_screen[27])
+/* Two to four players' screens, as large as they fit with a thin gap between: two side by side, more in the corners */
+static void players_layout(int players, float aspect, int w, int h, float to_screen[36])
 {
-    const float gap = 0.02f, across = 2.0f * aspect + gap;
-    const float scale = fminf((float)w / across, (float)h); /* a screen's height */
-    memset(to_screen, 0, 27 * sizeof(float));               /* (the third's q is 0: not drawn) */
-    for (int i = 0; i < 2; ++i)
+    const float gap = 0.02f, across = 2.0f * aspect + gap, down = players > 2 ? 2.0f + gap : 1.0f;
+    const float scale = fminf((float)w / across, (float)h / down); /* a screen's height */
+    for (int i = 0; i < players; ++i)
     {
-        const float x = (float)w * 0.5f + scale * (i ? gap * 0.5f : -gap * 0.5f - aspect);
-        const float y = ((float)h - scale) * 0.5f;
+        const float x = (float)w * 0.5f + scale * (i & 1 ? gap * 0.5f : -gap * 0.5f - aspect);
+        const float y = (float)h * 0.5f + scale * (players < 3 ? -0.5f : i > 1 ? gap * 0.5f : -gap * 0.5f - 1.0f);
         float *m = to_screen + i * 9;
         m[0] = 1.0f / (aspect * scale), m[2] = -x / (aspect * scale);
         m[4] = 1.0f / scale, m[5] = -y / scale;
@@ -62,11 +61,12 @@ static void two_layout(float aspect, int w, int h, float to_screen[27])
     }
 }
 
-void wall_layout(int view, float aspect, int w, int h, float to_screen[27])
+void wall_layout(int view, float aspect, int w, int h, float to_screen[36])
 {
-    if (view == WALL_TWO)
+    memset(to_screen, 0, 36 * sizeof(float)); /* (q 0: not drawn) */
+    if (view >= WALL_TWO && view <= WALL_FOUR)
     {
-        two_layout(aspect, w, h, to_screen);
+        players_layout(view - WALL_TWO + 2, aspect, w, h, to_screen);
         return;
     }
     const WallView *v = &VIEWS[view >= 0 && view < WALL_VIEWS ? view : WALL_CABINET];
@@ -148,7 +148,7 @@ typedef struct
 
 typedef struct
 {
-    float to_screen[27];
+    float to_screen[36];
     float samples, frame_x, frame_y;
 } Push;
 
@@ -310,11 +310,11 @@ static bool pipeline_make(void)
                                      .addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE};
     const VkDescriptorSetLayoutBinding binding = {.binding = 0,
                                                   .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                                                  .descriptorCount = 3,
+                                                  .descriptorCount = 4,
                                                   .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT};
     const VkDescriptorSetLayoutCreateInfo dlci = {
         .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, .bindingCount = 1, .pBindings = &binding};
-    const VkDescriptorPoolSize pool_size = {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 3 * RING};
+    const VkDescriptorPoolSize pool_size = {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 4 * RING};
     const VkDescriptorPoolCreateInfo dpci = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
                                              .maxSets = RING,
                                              .poolSizeCount = 1,
@@ -483,7 +483,7 @@ static bool wall_open(const struct retro_hw_render_interface_vulkan *vulkan, int
 }
 
 const struct retro_vulkan_image *wall_draw(const struct retro_hw_render_interface_vulkan *vulkan,
-                                           const struct retro_vulkan_image screens[3], int screen_w, int screen_h,
+                                           const struct retro_vulkan_image screens[4], int screen_w, int screen_h,
                                            int view, int w, int h)
 {
     if (screen_w <= 0 || screen_h <= 0 || w <= 0 || h <= 0 || !wall_open(vulkan, w, h))
@@ -492,12 +492,12 @@ const struct retro_vulkan_image *wall_draw(const struct retro_hw_render_interfac
     W.next = (W.next + 1) % RING;
     W.vk.WaitForFences(W.device, 1, &s->fence, VK_TRUE, UINT64_MAX);
 
-    VkDescriptorImageInfo images[3];
-    for (int i = 0; i < 3; ++i)
+    VkDescriptorImageInfo images[4];
+    for (int i = 0; i < 4; ++i)
         images[i] = (VkDescriptorImageInfo){W.sampler, screens[i].image_view, screens[i].image_layout};
     const VkWriteDescriptorSet update = {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
                                          .dstSet = s->set,
-                                         .descriptorCount = 3,
+                                         .descriptorCount = 4,
                                          .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
                                          .pImageInfo = images};
     W.vk.UpdateDescriptorSets(W.device, 1, &update, 0, NULL);
@@ -509,7 +509,7 @@ const struct retro_vulkan_image *wall_draw(const struct retro_hw_render_interfac
     const float tall = push.to_screen[4] > 0.0f ? push.to_screen[8] / push.to_screen[4] : (float)h;
     const float samples = ceilf((float)screen_h / (tall > 1.0f ? tall : 1.0f) * 0.5f);
     push.samples = samples < 2.0f ? 2.0f : samples > 4.0f ? 4.0f : samples;
-    const bool framed = view != WALL_ROW && view != WALL_TWO;
+    const bool framed = view < WALL_ROW;
     push.frame_x = framed ? 0.0225f : 0.0f, push.frame_y = framed ? 0.03f : 0.0f;
 
     const VkCommandBufferBeginInfo begin = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,

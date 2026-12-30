@@ -130,7 +130,6 @@ void config_defaults(Settings *s)
     s->touch_mouse = false;
     s->touchpad_aim = false;
     s->f355_view = 0; /* as in the cabinet */
-    s->f355_seats = 0; /* two with a second controller */
     s->split_screen = STATION_SPLIT_DEFAULT;
     s->racing_triggers = false;
     for (int i = 0; i < 16; ++i)
@@ -567,8 +566,6 @@ static bool config_apply(Settings *s, const char *path)
 #endif
         else if (strcmp(key, "f355_view") == 0)
             s->f355_view = atoi(value) >= 0 && atoi(value) < 5 ? atoi(value) : 0;
-        else if (strcmp(key, "f355_seats") == 0)
-            s->f355_seats = atoi(value) >= 0 && atoi(value) < 3 ? atoi(value) : 0;
         else if (strcmp(key, "split_players") == 0)
             s->split_screen = atoi(value) >= SPLIT_AUTO && atoi(value) <= SwanStationPS5_MAX_PADS ? atoi(value) : STATION_SPLIT_DEFAULT;
         else if (strcmp(key, "split_screen") == 0) /* the name it was first saved under */
@@ -904,7 +901,7 @@ bool config_save(const Settings *s, const char *path)
 #else
     fprintf(f, "menu_reminder=%d\nnotice_time=%d\nhide_unlicensed=%d\nsetup_next_start=%d\n", s->menu_reminder, s->notice_time, s->hide_unlicensed, s->setup_next_start);
 #endif
-    fprintf(f, "touchpad_aim=%d\nf355_view=%d\nf355_seats=%d\n", s->touchpad_aim, s->f355_view, s->f355_seats);
+    fprintf(f, "touchpad_aim=%d\nf355_view=%d\n", s->touchpad_aim, s->f355_view);
 #if defined(STATION_SPLIT_SCREEN)
     fprintf(f, "split_players=%d\n", s->split_screen);
 #endif
