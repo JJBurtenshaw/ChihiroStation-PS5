@@ -16,6 +16,9 @@
  * Triangle Y, L1 white, R1 black, L2 and R2 the triggers, Options Start, the touchpad (Select) a coin. The cabinet's
  * Test and Service: L3 and R3 as the host sends them (src/main.c, arcade_cabinet_buttons: never from a stick).
  *
+ * Linked cabinets (src/core/chihiro_linked.c): the app holds this core twice (xbased_retro_*, xbased2_retro_*), each copy
+ * a machine: retro_chihiro_link_join says which one this is, before the game loads.
+ *
  * xbased can't stop and start again in one process (its threads, its guest memory, the GPU device): closing the
  * game restarts the app (src/main.c).
  * SPDX-License-Identifier: GPL-3.0-or-later
@@ -25,6 +28,7 @@
 
 #include "native/arcade/chihiro.h"
 #include "native/arcade/jvs.h"
+#include "xbased_link.h"
 #include "native/hle/hle_native.h"
 #include "native/arcade/profiles.h"
 #include "native/core/core.h"
@@ -53,6 +57,7 @@
 extern char g_nc_arc_key_zip[1024];
 void nc_log_set_file(FILE *f);
 #define XBASED_LOG "/data/ChihiroStation/xbased.log" /* xbased's own log: each game's, the last one kept */
+#define XBASED_LOG2 "/data/ChihiroStation/xbased2.log" /* linked machine 2's */
 int xbased_ps5_audio_take(int16_t *out, int max);
 void nc_dev_nv2a_display_pickup(uint64_t ns);
 
@@ -90,7 +95,7 @@ static void say(const char *fmt, ...)
     vsnprintf(line, sizeof(line), fmt, ap);
     va_end(ap);
     if (log_cb)
-        log_cb(RETRO_LOG_INFO, "xbased: %s\n", line);
+        log_cb(RETRO_LOG_INFO, "xbased%s: %s\n", nc_link_id() > 1 ? "2" : "", line);
     else
         fprintf(stderr, "xbased: %s\n", line);
     if (g_log)
@@ -215,6 +220,8 @@ static void crash_log_install(void)
     }
     static const int sigs[] = {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT};
     xbased_ps5_calibrate();
+    if (nc_link_id() > 1)
+        return; /* machine 1's copy has it for both: this copy's would take machine 1's faults for crashes */
     for (size_t i = 0; i < sizeof(sigs) / sizeof(sigs[0]); ++i)
     {
         struct sigaction sa;
@@ -249,6 +256,8 @@ static void queue_unlock(void *user)
         vk->unlock_queue(vk->handle);
 }
 
+static VkDevice g_shared_device; /* linked machine 2: the device machine 1's copy made (retro_chihiro_vulkan_share) */
+
 /* The host's instance and GPU: xbased's device on them, with the host's extensions (its swapchain) besides its own */
 static bool create_device(struct retro_vulkan_context *context, VkInstance instance, VkPhysicalDevice gpu,
                           VkSurfaceKHR surface, PFN_vkGetInstanceProcAddr gipa, const char **extensions,
@@ -264,6 +273,7 @@ static bool create_device(struct retro_vulkan_context *context, VkInstance insta
     g_hle_vk_host.extension_count = extension_count;
     g_hle_vk_host.lock_queue = queue_lock;
     g_hle_vk_host.unlock_queue = queue_unlock;
+    g_hle_vk_host.device = g_shared_device;
     const int r = hle_vk_init();
     if (r != 0)
     {
@@ -655,7 +665,7 @@ bool retro_load_game(const struct retro_game_info *game)
 {
     if (!game || !game->path)
         return false;
-    FILE *log = fopen(XBASED_LOG, g_relaunch_boot ? "a" : "w"); /* (a relaunch goes on in the same log) */
+    FILE *log = fopen(nc_link_id() > 1 ? XBASED_LOG2 : XBASED_LOG, g_relaunch_boot ? "a" : "w"); /* (a relaunch goes on in the same log) */
     if (log)
     {
         /* buffered, flushed twice a second (log_flusher): unbuffered, each line was a write to /data that held the
@@ -714,7 +724,11 @@ bool retro_load_game(const struct retro_game_info *game)
     if (saves)
     {
         char hdd[1100];
-        snprintf(hdd, sizeof(hdd), "%s/xbased-hdd", saves);
+        /* (linked: each machine's own, its settings with its PCB ID and its players' cards) */
+        if (nc_link_id())
+            snprintf(hdd, sizeof(hdd), "%s/xbased-hdd-linked%d", saves, nc_link_id());
+        else
+            snprintf(hdd, sizeof(hdd), "%s/xbased-hdd", saves);
         mkdir(hdd, 0777);
         nc_io_set_hdd_root(hdd);
     }
@@ -951,7 +965,7 @@ static void read_pads(void)
         s.ly = stick(p, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_Y, true);
         s.rx = stick(p, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X, false);
         s.ry = stick(p, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_Y, true);
-        if (p == 0 && kind == NC_ARC_DRIVE)
+        if (p == 0 && kind == NC_ARC_DRIVE && nc_link_id() < 2)
         {
             /* a steering wheel: the cabinet's own, unless the stick is held over; the pedal pressed further counts */
             int steer, gas, brake;
@@ -985,7 +999,7 @@ static void read_pads(void)
             if ((s.buttons & NC_PAD_GUN_ONSCREEN) && !s.lx && !s.ly)
                 s.lx = 1; /* 0,0 is also a gun's "off the screen" */
         }
-        if (p == 0)
+        if (p == 0 && !nc_link_id()) /* (linked: no Test, which starts the app again for one of the two) */
         {
             /* the cabinet's buttons: L3 Test, R3 Service (the host's: never from a stick) */
             nc_jvs_set_test(B(L3));
@@ -995,6 +1009,8 @@ static void read_pads(void)
         nc_pad_set(p, &s);
     }
 }
+
+static unsigned g_pictures; /* new pictures shown (speed_log) */
 
 static void show_frame(void)
 {
@@ -1013,6 +1029,7 @@ static void show_frame(void)
             hle_disp_release(g_frame.slot);
         g_frame = f;
         g_have_frame = true;
+        g_pictures++;
         if (g_boot_ns)
         {
             say("the game's first picture, %.1f s after booting", (now_ns() - g_boot_ns) / 1e9);
@@ -1095,6 +1112,25 @@ static void rumble(void)
     was_r = r;
 }
 
+/* Linked: every 5 s each machine's own rate, the pictures it made */
+static void speed_log(void)
+{
+    static uint64_t since;
+    static unsigned calls;
+    if (!nc_link_id())
+        return;
+    const uint64_t t = now_ns();
+    calls++;
+    if (!since)
+        since = t, g_pictures = calls = 0;
+    else if (t - since >= 5000000000ull)
+    {
+        const double s = (double)(t - since) / 1e9;
+        say("linked machine %d: %.1f pictures a second (the app: %.1f frames)", nc_link_id(), g_pictures / s, calls / s);
+        since = t, g_pictures = calls = 0;
+    }
+}
+
 void retro_run(void)
 {
     __atomic_store_n(&g_last_run_ns, now_ns(), __ATOMIC_RELAXED);
@@ -1104,6 +1140,9 @@ void retro_run(void)
     show_frame();
     play_sound();
     rumble();
+    speed_log();
+    if (nc_link_id() > 1)
+        return; /* (the wheel is machine 1's) */
     NcWheelForce f; /* the game's own wheel motor, on a steering wheel */
     nc_wheel_force(&f);
     plat_wheel_force(f.on, f.spring, f.center, f.damper, f.push, f.shake, f.shake_period);
@@ -1202,6 +1241,26 @@ bool retro_chihiro_relaunch_is_test(void)
 bool retro_chihiro_in_test(void)
 {
     return nc_chihiro_test_run();
+}
+
+/* Linked cabinets (src/core/chihiro_linked.c). The block the copies share: its size, made ready by one of them, given
+ * to each with its machine's number, before retro_load_game */
+size_t retro_chihiro_link_size(void)
+{
+    return nc_link_size();
+}
+void retro_chihiro_link_make(void *block)
+{
+    nc_link_make(block);
+}
+void retro_chihiro_link_join(void *block, int id)
+{
+    nc_link_join(block, id);
+}
+/* before the negotiation's create_device: the device the other copy made, to be used instead of a new one */
+void retro_chihiro_vulkan_share(VkDevice device)
+{
+    g_shared_device = device;
 }
 
 /* before retro_load_game: this boot is that relaunch */

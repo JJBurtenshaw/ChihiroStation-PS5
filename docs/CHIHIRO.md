@@ -100,3 +100,25 @@ chds/outr2/gdx-0004a.chd  ... or in MAME's CHDs folder beside the ROMs one
 ```
 
 `chihiro.zip`, MAME's BIOS set, isn't needed: xbased stands in for the board's kernel and media board firmware.
+
+## Linked cabinets in splitscreen
+
+Settings > Controls > Split screen (the Station apps' shared setting) runs two linked machines of Maximum Tune 2
+(wangmid2 and its clones) side by side:
+
+- **Two copies of the core.** xbased keeps one machine in some 480 statics over 74 files. `tools/build-xbased.sh` packs
+  its object twice, everything local but `xbased_retro_*` and `xbased2_retro_*`, so each copy has all of its own: guest
+  memory, translator, kernel, APU, renderer. NaomiStation holds Flycast the same way for F355's cabinets.
+- **`src/core/chihiro_linked.c`** is what host.c drives: one copy, or both, with their pictures drawn into one, their
+  sound added up and each with its player's controller.
+- **One GPU device.** The second copy uses the device the first made (`g_hle_vk_host.device`). Both submit under the
+  host's queue lock.
+- **Faults.** The second copy's handler passes on what isn't at its guest's addresses or in its translated code to the
+  first's. Only the first has the crash report.
+- **The link** (`cores/xbased/compat/xbased_link.c`): the game sends a 1 KiB block to every other machine each frame
+  through the media board's network part (commands 0x0415, 0x0608, 0x0606, 0x0607), not the console's NIC. The exchange
+  is answered from a thread of its own: answered on the guest's CPU, it held interrupts back and the game crashed.
+- **PCB IDs** 1 and 2 are put in the game's settings as it starts (`link_pcb_id`, arcade/baseboard.c). Each machine has
+  its own settings and cards, in `<saves>/xbased-hdd-linked1` and `-linked2`.
+- **Logs:** machine 2's is `/data/ChihiroStation/xbased2.log`. Every 5 s each says its pictures a second ("linked
+  machine"), and every 3600 exchanges how long it waited for the other.

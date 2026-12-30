@@ -9,6 +9,7 @@
  * answers "unsupported" as libretro allows.
  */
 #include "host.h"
+#include "chihiro_linked.h"
 
 #include "../controls.h"
 #include "../gamedb.h"
@@ -695,28 +696,29 @@ static const CoreApi FLYCAST = CORE_API("Flycast", fc_);
  * ChihiroStation's own libretro core for it (cores/xbased/xbased_libretro.c), renamed xbased_retro_*. It draws through
  * Vulkan on a device it makes through the negotiation interface, from threads of its own (the queue's lock: hw_start),
  * and hands over each finished frame (set_image). */
-void xbased_retro_set_environment(retro_environment_t);
-void xbased_retro_set_video_refresh(retro_video_refresh_t);
-void xbased_retro_set_audio_sample(retro_audio_sample_t);
-void xbased_retro_set_audio_sample_batch(retro_audio_sample_batch_t);
-void xbased_retro_set_input_poll(retro_input_poll_t);
-void xbased_retro_set_input_state(retro_input_state_t);
-void xbased_retro_init(void);
-void xbased_retro_deinit(void);
-bool xbased_retro_load_game(const struct retro_game_info *);
-void xbased_retro_unload_game(void);
-void xbased_retro_get_system_av_info(struct retro_system_av_info *);
-void xbased_retro_set_controller_port_device(unsigned, unsigned);
-void xbased_retro_run(void);
-void xbased_retro_reset(void);
-size_t xbased_retro_serialize_size(void);
-bool xbased_retro_serialize(void *, size_t);
-bool xbased_retro_unserialize(const void *, size_t);
-void *xbased_retro_get_memory_data(unsigned);
-size_t xbased_retro_get_memory_size(unsigned);
-void xbased_retro_cheat_reset(void);
-void xbased_retro_cheat_set(unsigned, bool, const char *);
-static const CoreApi XBASED = CORE_API("xbased", xbased_);
+/* (host.c drives chihiro_retro_*, src/core/chihiro_linked.c: xbased, or two of it for linked cabinets) */
+void chihiro_retro_set_environment(retro_environment_t);
+void chihiro_retro_set_video_refresh(retro_video_refresh_t);
+void chihiro_retro_set_audio_sample(retro_audio_sample_t);
+void chihiro_retro_set_audio_sample_batch(retro_audio_sample_batch_t);
+void chihiro_retro_set_input_poll(retro_input_poll_t);
+void chihiro_retro_set_input_state(retro_input_state_t);
+void chihiro_retro_init(void);
+void chihiro_retro_deinit(void);
+bool chihiro_retro_load_game(const struct retro_game_info *);
+void chihiro_retro_unload_game(void);
+void chihiro_retro_get_system_av_info(struct retro_system_av_info *);
+void chihiro_retro_set_controller_port_device(unsigned, unsigned);
+void chihiro_retro_run(void);
+void chihiro_retro_reset(void);
+size_t chihiro_retro_serialize_size(void);
+bool chihiro_retro_serialize(void *, size_t);
+bool chihiro_retro_unserialize(const void *, size_t);
+void *chihiro_retro_get_memory_data(unsigned);
+size_t chihiro_retro_get_memory_size(unsigned);
+void chihiro_retro_cheat_reset(void);
+void chihiro_retro_cheat_set(unsigned, bool, const char *);
+static const CoreApi XBASED = CORE_API("xbased", chihiro_);
 #define APP_CORE (&XBASED)
 #elif defined(STATION_TEST_CORE)
 /* StubStation, and a new system until its emulator is in: the built-in test core (src/core/stub_core.c),
@@ -4545,14 +4547,17 @@ bool host_load(const char *game_path, const char *serial, const Paths *paths, co
     host_paths = paths;
 #if defined(STATION_XBASED)
     {
-        void xbased_retro_chihiro_free_play(bool on);
-        void xbased_retro_chihiro_render_scale(int scale);
-        xbased_retro_chihiro_free_play(settings && settings->free_play);
+        void chihiro_retro_free_play(bool on);
+        void chihiro_retro_render_scale(int scale);
+        const bool link = host_split_players(chihiro_link_players(game_path)) > 1; /* Settings > Controls > Split screen */
+        chihiro_link_want(link);
+        chihiro_retro_free_play(settings && settings->free_play);
     {
-        /* Auto (0): by the TV's mode, 4x on 4K, 3x on 1440p, 2x below; else Native..4x (1..4) */
+        /* Auto (0): by the TV's mode, 4x on 4K, 3x on 1440p, 2x below; two linked machines 2x, each in half the
+         * screen; else Native..4x (1..4) */
         int pick = settings ? settings->xbased_res : 0, sh = plat_screen_height();
-        int scale = pick >= 1 && pick <= 4 ? pick : sh >= 2160 ? 4 : sh >= 1440 ? 3 : 2;
-        xbased_retro_chihiro_render_scale(scale);
+        int scale = pick >= 1 && pick <= 4 ? pick : link ? 2 : sh >= 2160 ? 4 : sh >= 1440 ? 3 : 2;
+        chihiro_retro_render_scale(scale);
     }
     }
 #endif
@@ -5609,7 +5614,7 @@ bool host_save_state(const char *path)
 #endif
 #if defined(STATION_XBASED)
     emu_sync();
-    return loaded && xbased_retro_chihiro_state_save(path);
+    return loaded && !chihiro_linked() && xbased_retro_chihiro_state_save(path); /* (two linked machines: no states) */
 #endif
     size_t size = host_state_size();
     if (size == 0)
