@@ -622,12 +622,32 @@ void chihiro_retro_set_controller_port_device(unsigned port, unsigned device)
     xbased_retro_set_controller_port_device(port, device);
 }
 
+/* A machine that didn't boot (it neither boots nor ever had a picture): the other would wait for it with the screen black.
+ * The app goes back to the shelf and says the game stopped (host.c, SET_MESSAGE). */
+static void check_started(void)
+{
+    static unsigned frames;
+    static bool said;
+    if (said || !vk || ++frames < 900)
+        return;
+    const bool booting[2] = {xbased_retro_chihiro_booting(), xbased2_retro_chihiro_booting()};
+    for (int i = 0; i < 2 && !said; ++i)
+        if (!booting[i] && !machines[i].image.image_view)
+        {
+            said = true;
+            say("machine %d didn't start: its log says why", i + 1);
+            struct retro_message message = {"ERROR: The game stopped: a linked machine didn't start", 300};
+            environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &message);
+        }
+}
+
 void chihiro_retro_run(void)
 {
     xbased_retro_run();
     if (!linked)
         return;
     xbased2_retro_run();
+    check_started();
     split_show();
     machines[0].fresh = machines[1].fresh = false;
     sound_out();

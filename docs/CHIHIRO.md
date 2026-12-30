@@ -115,6 +115,9 @@ or 2 (wangmid, wangmid2), OutRun 2 (outr2), Special Tours (outr2st) or Ollie Kin
   host's queue lock.
 - **Faults.** The second copy's handler passes on what isn't at its guest's addresses or in its translated code to the
   first's. Only the first has the crash report.
+- **Address space.** A linked guest reserves its own 4 GiB and nothing around them (`xbased_ps5_reserve_linked`). The PS5
+  refused the second machine's 8 GiB in 1.2.0-beta3, after 12 for the first and the heap's 16: a black screen, machine 1
+  waiting for the other. If a machine still doesn't start, the app goes back to the shelf and says the game stopped.
 - **The link** (`cores/xbased/compat/xbased_link.c`): the game sends a 1 KiB block to every other machine each frame
   through the media board's network part (commands 0x0415, 0x0608, 0x0606, 0x0607), not the console's NIC. The exchange
   is answered from a thread of its own: answered on the guest's CPU, it held interrupts back and the game crashed.

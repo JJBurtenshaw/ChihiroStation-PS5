@@ -132,6 +132,7 @@ bool xbased_ps5_code_readable(const void *p, size_t n); /* (the generated code: 
 int xbased_ps5_mprotect(void *addr, size_t size, int prot);
 int xbased_ps5_set_gs(void *base);
 void *xbased_ps5_reserve_guest(size_t len);
+void *xbased_ps5_reserve_linked(size_t len);
 #ifdef __cplusplus
 }
 #endif

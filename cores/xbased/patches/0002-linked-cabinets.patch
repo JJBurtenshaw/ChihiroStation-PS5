@@ -261,6 +261,36 @@ index e715c7c..adc1f88 100644
      if (sig == SIGFPE) {
          /* A guest DIV/IDIV's divide error (fault_win.c): to the title's
           * handlers, as the Xbox kernel hands it (a divisor of zero, or a
+diff --git a/native/core/vm.c b/native/core/vm.c
+index ced0d24..99f4f37 100644
+--- a/native/core/vm.c
++++ b/native/core/vm.c
+@@ -3,6 +3,7 @@
+  */
+ #include <stdio.h>
+ #include "native/core/vm.h"
++#include "xbased_link.h"
+ 
+ #include <dlfcn.h>
+ 
+@@ -216,8 +217,15 @@ bool nc_vm_init(NcVm *vm, uint32_t ram_size)
+     /* The PS5: nothing of the guest's can be at host address 0 (the app's code is below 4 GiB), so the guest's
+      * 4 GiB are a reservation of their own, 4 GiB aligned, with 4 GiB above kept empty as below (host code
+      * reaching address + length); the translator reaches it through %gs (cpu_x86.cpp) */
+-    vm->reservation_len = 2ull << 32;
+-    vm->reservation = xbased_ps5_reserve_guest(vm->reservation_len);
++    if (nc_link_id()) {
++        /* linked cabinets: two guests in one program, and not the addresses for two of 8 GiB. The other's may be right
++         * above: its first 64 KiB are never mapped, and the translated code's addresses wrap at 32 bits */
++        vm->reservation_len = 1ull << 32;
++        vm->reservation = xbased_ps5_reserve_linked(vm->reservation_len);
++    } else {
++        vm->reservation_len = 2ull << 32;
++        vm->reservation = xbased_ps5_reserve_guest(vm->reservation_len);
++    }
+     if (!vm->reservation) {
+         return false;
+     }
 diff --git a/native/dev/ohci.c b/native/dev/ohci.c
 index 5f8ca85..bc846bc 100644
 --- a/native/dev/ohci.c
