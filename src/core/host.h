@@ -123,9 +123,11 @@ bool embedded_host_capture(uint8_t *rgba, int w, int h);
 #endif
 
 int host_disc_count(void);
-/* NaomiStation, a game on linked boards (F355 Challenge): its screens, 1 (the Twin), 2 (the Twin for two players,
- * always side by side) or 3 (the Deluxe, Challenge 2); 0 for a game on one board. What is shown, kept from one game to the next (Settings.f355_view): the first four are
- * src/platform/vk/vk_wall.h's; with one screen all but the main board's show it. */
+/* NaomiStation, a game on linked boards (F355 Challenge): its screens, 1 (the Twin), 2 (two players in split screen, the
+ * Twin's, Virtual-On's or SlashOut's, always side by side) or 3 (the Deluxe, Challenge 2); 0 for a game on one board.
+ * What is shown, kept from one game to the next (Settings.f355_view): the first four are src/platform/vk/vk_wall.h's;
+ * with one screen all but the main board's show it. host_multiboard_views: there is more than one of them to pick from
+ * (Virtual-On's and SlashOut's cabinets have one board each: nothing else to show). */
 enum
 {
     MULTIBOARD_CABINET,  /* the three screens as they stand in the cabinet, the side ones turned */
@@ -137,6 +139,7 @@ enum
     MULTIBOARD_VIEWS
 };
 int host_multiboard_screens(void);
+bool host_multiboard_views(void);
 int host_multiboard_view(void);
 void host_multiboard_view_set(int view);
 #if defined(STATION_NAOMI)

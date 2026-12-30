@@ -870,6 +870,7 @@ static const Paths *host_paths;
 /* The game being loaded, for the HD texture pack check. */
 static char loading_path[SwanStationPS5_PATH_MAX];
 #if defined(STATION_NAOMI)
+static bool naomi_aimball;    /* OutTrigger: its trackball on the right stick (RETRO_DEVICE_MOUSE) */
 static bool naomi_turntables; /* Crackin' DJ: its two turntables on the two sticks (RETRO_DEVICE_MOUSE) */
 #endif
 static bool sbi_missing; /* the core refused the disc: a libcrypt game with no SBI file */
@@ -3574,10 +3575,17 @@ static int16_t RETRO_CALLCONV input_state_cb(unsigned port, unsigned device, uns
 #if defined(STATION_NAOMI)
         /* Flycast reads a Naomi game's rotary encoders (trackballs, dials, Crackin' DJ's turntables) as the mouse's
          * motion: the sticks turn them, as far each frame as they are pushed. Crackin' DJ: the left turntable on the
-         * left stick, the right one on the right stick, both by pushing up or down; the others: the left stick's X
+         * left stick, the right one on the right stick, both by pushing up or down; OutTrigger: the right stick; the others: the left stick's X
          * and Y. */
         if (id == RETRO_DEVICE_ID_MOUSE_X || id == RETRO_DEVICE_ID_MOUSE_Y)
         {
+            if (naomi_aimball)
+            {
+                /* (read once a frame; the stick pushed up looks up) */
+                static float rest[SwanStationPS5_MAX_PADS][2];
+                const bool x = id == RETRO_DEVICE_ID_MOUSE_X;
+                return (int16_t)naomi_aimball_roll(x ? p->rx : p->ry > -32767 ? (int16_t)-p->ry : 32767, &rest[port][x]);
+            }
             int16_t axis;
             if (naomi_turntables)
                 axis = id == RETRO_DEVICE_ID_MOUSE_X ? (int16_t)-p->ly : p->ry;
@@ -4056,7 +4064,7 @@ void host_set_arcade_set(const char *path)
 #endif
 
 #if defined(STATION_NAOMI) && defined(SwanStationPS5_VULKAN)
-/* ---------------------------------------------------------------- Naomi multiboard (F355 Challenge)
+/* ---------------------------------------------------------------- Naomi multiboard (F355 Challenge) and linked cabinets
  * A multiboard game runs on linked boards: the master, with the cartridge, runs the game, and the slave boards, started
  * with only their BIOS set (f355bios), get their program and each frame's work from the master over the link and draw
  * the screens: one in a Twin's seat, three in the Deluxe (the middle one, the left and the right). Each board is a copy
@@ -4071,7 +4079,10 @@ void host_set_arcade_set(const char *path)
  * The Twin for two players (mb_twin) is two seats, each a master and its slave with a link of their own, joined by the
  * masters' network boards: another block of memory (flycast_link_setup). The app's copies are then player 1's master
  * and slave, player 2's master (it loads the game too, and keeps its own settings and scores) and slave; player 2's
- * master reads the second controller, both seats' screens are shown side by side, and each is heard from its side. */
+ * master reads the second controller, both seats' screens are shown side by side, and each is heard from its side.
+ *
+ * Virtual-On, SlashOut, Spikers Battle, Spawn and OutTrigger link cabinets of one board each, by the same network boards (mb_pair): two seats too, but no
+ * slaves: the app's copies are player 1's board and player 2's, both the game itself. */
 void flycast_multiboard_setup(void *(*shared)(size_t size), int board, int slaves);
 void flycast_multiboard_stop(void);
 void flycast_multiboard_service(void);
@@ -4081,7 +4092,7 @@ void flycast_link_stop(void);
 
 #define MB_SLAVES 3
 #define MB_MASTER MB_SLAVES /* the master's place in mb_picture, after the slaves' */
-#define MB_SEAT2 1          /* a Twin for two: player 2's master among the slaves' copies, its own slave after it */
+#define MB_SEAT2 (mb_pair ? 0 : 1) /* two seats: player 2's (master) board among the slaves' copies; a Twin's own slave after it */
 
 typedef struct
 {
@@ -4148,6 +4159,7 @@ typedef struct
 
 static int mb_slaves;     /* the other boards running, besides the first master: 0, 1 or 3 */
 static bool mb_twin;      /* they are two linked seats, one for each player */
+static bool mb_pair;      /* (with mb_twin) seats of one board each: no slaves */
 static bool mb_rendering; /* their renderers made (mb_hw.context_reset) */
 static int mb_view;       /* what is shown: MULTIBOARD_* (host.h) */
 static struct retro_hw_render_callback mb_hw[MB_SLAVES];
@@ -4198,16 +4210,30 @@ static void mb_blocks_clear(void)
  * 0: not a multiboard game that runs here (src/core/naomi_games.c) */
 static int mb_set_slaves(const char *set)
 {
+    if (mb_pair)
+        return 1; /* (player 2's board) */
     if (!strcasecmp(set, "f355") || !strcasecmp(set, "f355twn2") || mb_twin)
         return 3;
     return !strcasecmp(set, "f355twin") || !strcasecmp(set, "f355twinp") ? 1 : 0;
 }
 
-/* whether a set runs as two seats: the Twin, as Settings' F355 Challenge Twin says: 0 with a second controller, 1 never,
- * 2 always */
+/* the sets whose cabinets of one board each are linked: Virtual-On's, Spikers Battle's and OutTrigger's two players
+ * against each other, SlashOut's together, Spawn's as they pick */
+static bool mb_set_pair(const char *set)
+{
+    static const char *const PAIRS[] = {"vonot", "slasho", "spkrbtl", "spawn", "otrigger"};
+    for (size_t i = 0; i < sizeof(PAIRS) / sizeof(PAIRS[0]); ++i)
+        if (!strcasecmp(set, PAIRS[i]))
+            return true;
+    return false;
+}
+
+/* whether a set runs as two seats: the Twin and those, as Settings' Split screen says: 0 with a second controller,
+ * 1 never, 2 always */
 static bool mb_set_twin(const char *set, int seats)
 {
-    return !strcasecmp(set, "f355twin") && (seats == 2 || (seats == 0 && pad_state[1].connected));
+    return (!strcasecmp(set, "f355twin") || mb_set_pair(set)) &&
+           (seats == 2 || (seats == 0 && pad_state[1].connected));
 }
 
 /* a board's finished picture: handle is its BoardPicture (mb_interface's, and the master's while the slaves run) */
@@ -4246,7 +4272,7 @@ static size_t mb_sound_add(int board, const int16_t *data, size_t frames)
 {
     const size_t at = mb_sound_has[board], room = MB_SOUND_MAX - at, n = frames < room ? frames : room;
     /* two seats: each louder on its own side, and both together about as loud as one alone (in 256ths) */
-    const bool seat2 = board == MB_SEAT2 || board == MB_SEAT2 + 1;
+    const bool seat2 = board != MB_MASTER && board >= MB_SEAT2;
     const int left = !mb_twin ? 256 : seat2 ? 77 : 205, right = !mb_twin ? 256 : seat2 ? 205 : 77;
     for (size_t i = 0; i < n; ++i)
     {
@@ -4459,7 +4485,9 @@ static bool mb_start(const char *game_path, int slaves, char *error, size_t erro
     char *slash = strrchr(path, '/'), *name = slash ? slash + 1 : path;
     const char *bios = strcasecmp(naomi_set, "f355") ? "f355bios" : "f355dlx";
     snprintf(name, sizeof(path) - (size_t)(name - path), "%s", bios);
-    if (mb_twin)
+    if (mb_pair)
+        SwanStationPS5_log("host: multiboard: two linked cabinets");
+    else if (mb_twin)
         SwanStationPS5_log("host: multiboard: two linked seats, their screen boards from %s", path);
     else
         SwanStationPS5_log("host: multiboard: %d slave board%s, from %s", slaves, slaves == 1 ? "" : "s", path);
@@ -4474,7 +4502,9 @@ static bool mb_start(const char *game_path, int slaves, char *error, size_t erro
         c->set_input_poll(mb_poll);
         const bool seat2 = mb_twin && i == MB_SEAT2; /* (its master: the game itself) */
         c->set_input_state(seat2 ? mb_input_seat2 : mb_input);
-        if (mb_twin && i >= MB_SEAT2)
+        if (mb_pair)
+            c->setup(NULL, 0, 1);
+        else if (mb_twin && i >= MB_SEAT2)
             c->setup(mb_shared_seat2, i - MB_SEAT2, 1);
         else
             c->setup(mb_shared, i + 1, mb_twin ? 1 : slaves);
@@ -4541,6 +4571,11 @@ static void mb_show(bool changed)
         const bool main_boards = mb_view == MULTIBOARD_MAIN;
         from[0] = from[2] = main_boards ? MB_MASTER : 0;
         from[1] = main_boards ? MB_SEAT2 : MB_SEAT2 + 1;
+        if (mb_pair)
+        {
+            from[0] = from[2] = MB_MASTER;
+            from[1] = MB_SEAT2;
+        }
     }
     for (int i = 0; i < MB_SLAVES; ++i)
     {
@@ -4625,6 +4660,11 @@ int host_multiboard_screens(void)
     return mb_slaves && mb_twin ? 2 : mb_slaves;
 }
 
+bool host_multiboard_views(void)
+{
+    return mb_slaves && !mb_pair;
+}
+
 int host_multiboard_view(void)
 {
     return mb_view;
@@ -4643,6 +4683,10 @@ void host_multiboard_view_set(int view)
 int host_multiboard_screens(void)
 {
     return 0;
+}
+bool host_multiboard_views(void)
+{
+    return false;
 }
 int host_multiboard_view(void)
 {
@@ -4694,6 +4738,7 @@ bool host_load(const char *game_path, const char *serial, const Paths *paths, co
 #if defined(STATION_NAOMI)
     {
         const char *slash = strrchr(game_path ? game_path : "", '/');
+        naomi_aimball = naomi_game_aimball(game_path);
         naomi_turntables = !strncasecmp(slash ? slash + 1 : (game_path ? game_path : ""), "crackndj", 8);
     }
 #endif
@@ -4757,10 +4802,11 @@ bool host_load(const char *game_path, const char *serial, const Paths *paths, co
     }
 #if defined(SwanStationPS5_VULKAN)
     mb_twin = mb_set_twin(naomi_set, settings->f355_seats);
+    mb_pair = mb_twin && mb_set_pair(naomi_set);
     if (mb_set_slaves(naomi_set))
     {
         mb_blocks_clear();
-        flycast_multiboard_setup(mb_shared, 0, mb_twin ? 1 : mb_set_slaves(naomi_set));
+        flycast_multiboard_setup(mb_pair ? NULL : mb_shared, 0, mb_twin ? 1 : mb_set_slaves(naomi_set));
     }
     flycast_link_setup(mb_twin ? mb_shared_seats : NULL, mb_twin ? 0 : -1);
 #endif

@@ -255,7 +255,7 @@ static bool item_shown_now(int i)
 #endif
 #if defined(STATION_NAOMI)
     if (i == MI_SCREENS) /* F355 Challenge: its three screens' layout, or the main board's picture */
-        return host_multiboard_screens() > 0;
+        return host_multiboard_views();
     if ((i == MI_SAVE || i == MI_LOAD) && host_multiboard_screens() > 0) /* (several linked boards: no states) */
         return false;
 #endif
@@ -657,7 +657,7 @@ void menu_screen(uint32_t pressed)
     }
 #endif
 #if defined(STATION_NAOMI)
-    if (M.cursor == MI_SCREENS && host_multiboard_screens() > 0 && (left || right))
+    if (M.cursor == MI_SCREENS && host_multiboard_views() && (left || right))
         multiboard_view_step(right ? 1 : -1);
 #endif
     if (M.cursor == MI_TEST_MENU && app_test_menu_offered() && (left || right))

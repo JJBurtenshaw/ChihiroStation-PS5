@@ -17,7 +17,7 @@ enum
     WALL_ROW_GAPS, /* three in a row, a gap between */
     WALL_ROW,      /* three in a row, edge to edge */
     WALL_VIEWS,
-    WALL_TWO = WALL_VIEWS /* two players' screens side by side (F355 Challenge Twin): the first two, the third not drawn */
+    WALL_TWO = WALL_VIEWS /* two players' screens side by side (F355 Challenge Twin, Virtual-On, SlashOut): the first two, the third not drawn */
 };
 
 /* Where a point of the picture (w x h) is on each screen (aspect: a screen's width over its height): three 3x3 matrices by rows, the middle, left and right
