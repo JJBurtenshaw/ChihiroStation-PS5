@@ -246,6 +246,14 @@ bool controls_saturn_pad2_automatic(const Settings *s)
 }
 #endif
 
+#if defined(STATION_SPLIT_SCREEN)
+int controls_split_players(const Settings *s)
+{
+    const int players = s->split_screen == SPLIT_AUTO ? plat_split_pads() : s->split_screen;
+    return players < 1 ? 1 : players > STATION_SPLIT_SCREEN ? STATION_SPLIT_SCREEN : players;
+}
+#endif
+
 #if defined(STATION_MD)
 int controls_md_multitap_for(const Game *g, const Settings *s)
 {
@@ -396,6 +404,7 @@ static struct
     bool touchpad_aim; /* NaomiStation: a touchscreen game pointed at with the touchpad */
 #if defined(STATION_NAOMI)
     bool gunstand;     /* Gun Survivor 2: the sticks are its mounted gun */
+    bool twinstick;    /* Virtual-On: the right stick is its right lever */
     bool maracas;      /* a maraca game, played with a controller in each hand when there are two */
     int maraca_hands;  /* the controllers that are maracas now: 0, 2 or 4 */
     Maraca maraca[SwanStationPS5_MAX_PADS];
@@ -470,6 +479,7 @@ void controls_start(const Game *g, const Settings *s)
 #endif
 #if defined(STATION_NAOMI)
     C.gunstand = !C.gun && g && naomi_game_gunstand(g->path);
+    C.twinstick = g && naomi_game_twinstick(g->path);
     C.maracas = s->maracas && !C.gun && g && naomi_game_maracas(g->path);
     C.maraca_heights = C.maracas && naomi_game_maracas_2000(g->path);
     plat_pad_motion((C.gun != 0 && !C.touchpad_aim) || C.maracas);
@@ -499,6 +509,9 @@ void controls_stop(void)
 {
 #if defined(STATION_WHEEL)
     plat_wheel_stop();
+#endif
+#if defined(STATION_SPLIT_SCREEN)
+    plat_split_pads_end();
 #endif
     pads_stop();
 }
@@ -888,6 +901,8 @@ void controls_apply(PadState pads[SwanStationPS5_MAX_PADS], const Settings *s, f
 #if defined(STATION_NAOMI)
         if (C.gunstand)
             naomi_gunstand_pad(p, NAOMI_DEADZONE);
+        if (C.twinstick)
+            naomi_twinstick_pad(p);
 #endif
         if (C.special == 2 && i == 0)
         {

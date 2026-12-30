@@ -45,8 +45,30 @@ static bool invert(const float m[9], float out[9])
     return true;
 }
 
+/* Two screens side by side, as large as they fit, a thin gap between */
+static void two_layout(float aspect, int w, int h, float to_screen[27])
+{
+    const float gap = 0.02f, across = 2.0f * aspect + gap;
+    const float scale = fminf((float)w / across, (float)h); /* a screen's height */
+    memset(to_screen, 0, 27 * sizeof(float));               /* (the third's q is 0: not drawn) */
+    for (int i = 0; i < 2; ++i)
+    {
+        const float x = (float)w * 0.5f + scale * (i ? gap * 0.5f : -gap * 0.5f - aspect);
+        const float y = ((float)h - scale) * 0.5f;
+        float *m = to_screen + i * 9;
+        m[0] = 1.0f / (aspect * scale), m[2] = -x / (aspect * scale);
+        m[4] = 1.0f / scale, m[5] = -y / scale;
+        m[8] = 1.0f;
+    }
+}
+
 void wall_layout(int view, float aspect, int w, int h, float to_screen[27])
 {
+    if (view == WALL_TWO)
+    {
+        two_layout(aspect, w, h, to_screen);
+        return;
+    }
     const WallView *v = &VIEWS[view >= 0 && view < WALL_VIEWS ? view : WALL_CABINET];
     const float width = aspect, turn = v->turn * 3.14159265f / 180.0f;
     const float inner = width * 0.5f + v->gap, across = width * cosf(turn), nearer = width * sinf(turn);
@@ -487,7 +509,7 @@ const struct retro_vulkan_image *wall_draw(const struct retro_hw_render_interfac
     const float tall = push.to_screen[4] > 0.0f ? push.to_screen[8] / push.to_screen[4] : (float)h;
     const float samples = ceilf((float)screen_h / (tall > 1.0f ? tall : 1.0f) * 0.5f);
     push.samples = samples < 2.0f ? 2.0f : samples > 4.0f ? 4.0f : samples;
-    const bool framed = view != WALL_ROW;
+    const bool framed = view != WALL_ROW && view != WALL_TWO;
     push.frame_x = framed ? 0.0225f : 0.0f, push.frame_y = framed ? 0.03f : 0.0f;
 
     const VkCommandBufferBeginInfo begin = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,

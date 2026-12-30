@@ -27,6 +27,13 @@ const char *host_emulator_for(const Settings *settings, const char *serial);
 void host_set_pads(const PadState pads[SwanStationPS5_MAX_PADS]);
 /* Port 1's device for the next host_load: 0 a pad, 1 GunCon, 2 Justifier. */
 void host_set_gun(int device);
+#if defined(STATION_SPLIT_SCREEN)
+/* The players on a split screen for the next host_load (controls_split_players), 1 for none */
+void host_set_split_players(int players);
+/* How many of them a game for up to `game_max` linked players starts with; 1, no split screen, for a game that can't
+ * link (game_max 0 or 1). For the core's code in host_load: the number stays the same until the next start. */
+int host_split_players(int game_max);
+#endif
 #if defined(STATION_MD)
 /* MegaStation: the multitap in port 1 for the next host_load (controls_md_multitap_for): 0 none, 1 the Team Player, 2 the
  * 4 Way Play */
@@ -123,9 +130,11 @@ bool embedded_host_capture(uint8_t *rgba, int w, int h);
 #endif
 
 int host_disc_count(void);
-/* NaomiStation, a game on linked boards (F355 Challenge): its screens, 1 (the Twin) or 3 (the Deluxe, Challenge 2); 0
- * for a game on one board. What is shown, kept from one game to the next (Settings.f355_view): the first four are
- * src/platform/vk/vk_wall.h's; with one screen all but the main board's show it. */
+/* NaomiStation, a game on linked boards (F355 Challenge): its screens, 1 (the Twin), 2 (two players in split screen, the
+ * Twin's, Virtual-On's or SlashOut's, always side by side) or 3 (the Deluxe, Challenge 2); 0 for a game on one board.
+ * What is shown, kept from one game to the next (Settings.f355_view): the first four are src/platform/vk/vk_wall.h's;
+ * with one screen all but the main board's show it. host_multiboard_views: there is more than one of them to pick from
+ * (Virtual-On's and SlashOut's cabinets have one board each: nothing else to show). */
 enum
 {
     MULTIBOARD_CABINET,  /* the three screens as they stand in the cabinet, the side ones turned */
@@ -137,6 +146,7 @@ enum
     MULTIBOARD_VIEWS
 };
 int host_multiboard_screens(void);
+bool host_multiboard_views(void);
 int host_multiboard_view(void);
 void host_multiboard_view_set(int view);
 #if defined(STATION_NAOMI)

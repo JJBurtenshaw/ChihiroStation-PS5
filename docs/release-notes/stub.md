@@ -1,3 +1,8 @@
+## 1.4.0
+
+- Settings > Controls > Split screen: Off, Auto, or 2 to 4 players, each on their own part of the screen. Auto takes as many
+  players as controllers connected when the game starts. Every test game shows it.
+
 ## 1.3.1
 
 - Adding an NFS share starts from a plain example address, the one the help text shows.

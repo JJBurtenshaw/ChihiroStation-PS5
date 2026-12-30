@@ -246,10 +246,18 @@ index 347dbad..2e883ad 100644
  bool hle_vk_ready(void);
  
 diff --git a/native/arcade/baseboard.c b/native/arcade/baseboard.c
-index 0b0aaa9..0f0ae12 100644
+index 0b0aaa9..0bc998a 100644
 --- a/native/arcade/baseboard.c
 +++ b/native/arcade/baseboard.c
-@@ -107,6 +107,19 @@ static void free_play(Board *b)
+@@ -30,6 +30,7 @@
+ #include <stdlib.h>
+ #include <string.h>
+ #include <sys/stat.h>
++#include <time.h>
+ #include <unistd.h>
+ 
+ #ifndef O_BINARY
+@@ -107,6 +108,19 @@ static void free_play(Board *b)
              continue;
          }
          uint8_t *k = e + SYS_COINS;
@@ -269,6 +277,87 @@ index 0b0aaa9..0f0ae12 100644
          if (k[6] != 10 || k[7] != 1) {
              /* setting 10: free play, a coin a credit at every slot */
              k[6] = 10, k[7] = 1, k[8] = 1, k[9] = 1, k[10] = 0, k[11] = 1;
+@@ -181,6 +195,72 @@ static void wheel_rest(Board *b, bool made)
+     }
+ }
+ 
++/* The Maximum Tunes want their card reader's heads cleaned every few days:
++ * their settings keep the day it was last done (the first boot's at first),
++ * and once that is too long ago the game stops as it starts, "Please clean
++ * the card R/W", until an operator has done it in the test mode. This
++ * reader has no heads to clean: the day becomes today as the game starts.
++ * Where the day is in the settings (after their size: a year, a month, two
++ * bytes each, a day, one), by the game's id: Maximum Tune's, known from its
++ * Ver.B, and Maximum Tune 2's, from its Ver.B EXP. */
++static void card_cleaned(Board *b)
++{
++    static const struct {
++        char name[9];
++        uint32_t day;
++    } k_games[] = {{"SBHQ0000", 0x90}, {"SBKD0000", 0xF4}};
++    const NcChihiroBootId *id = nc_chihiro_game();
++    const char *name = NULL;
++    uint32_t day_at = 0;
++    for (size_t i = 0; id && i < sizeof(k_games) / sizeof(k_games[0]); i++) {
++        if (!memcmp(id->game_id, k_games[i].name, 4)) {
++            name = k_games[i].name, day_at = k_games[i].day;
++        }
++    }
++    if (!name) {
++        return;
++    }
++    uint8_t *m = b->nv + NV_MEM;
++    for (uint32_t a = 0; a + 12 + day_at + 5 <= 0x10000; a += 4) {
++        if (memcmp(m + a, name, 8)) {
++            continue;
++        }
++        const uint32_t size = (nc_rd32(m + a + 8) & 0xFFFF) * 4u;
++        uint8_t *s = m + a + 12, *d = s + day_at;
++        if (size < day_at + 5 || size > 0x10000 - (a + 12)) {
++            return;
++        }
++        uint32_t sum = 0;
++        for (uint32_t i = 4; i < size; i++) {
++            sum += s[i];
++        }
++        const unsigned year = nc_rd16(d), month = nc_rd16(d + 2);
++        if (nc_rd32(s) != sum || year < 2000 || year > 2200 || month < 1 || month > 12 || d[4] < 1 || d[4] > 31) {
++            return;     /* not whole, or no day there */
++        }
++        const unsigned day = d[4];
++        const time_t now = time(NULL);
++        struct tm t;
++        if (!gmtime_r(&now, &t) || t.tm_year < 100) {
++            return;
++        }
++        for (int i = 0; i < 5; i++) {
++            sum -= d[i];
++        }
++        nc_wr16(d, (uint16_t)(t.tm_year + 1900));
++        nc_wr16(d + 2, (uint16_t)(t.tm_mon + 1));
++        d[4] = (uint8_t)t.tm_mday;
++        for (int i = 0; i < 5; i++) {
++            sum += d[i];
++        }
++        nc_wr32(s, sum);
++        nv_wrote(b, NV_MEM + a + 12, day_at + 5);
++        nc_log("xbased-arcade", "base board: the card reader last cleaned %04u-%02u-%02u, today now", year, month,
++               day);
++        return;
++    }
++}
++
+ /* The board's identity in its first EEPROM, as the factory left it (MAME's
+  * ic10 dump): a 1 and 0xFE at 0x1F00, its serial number at 0x1F10, the
+  * rest 0xFF. The library reads it as it starts, for the test mode's board
+@@ -233,6 +313,7 @@ static void nv_load(Board *b)
+     }
+     free_play(b);
+     wheel_rest(b, false);
++    card_cleaned(b);
+ }
+ 
+ /* n bytes the game wrote at off: to the file too */
 diff --git a/native/arcade/chihiro.c b/native/arcade/chihiro.c
 index 9ddd4ba..ee5fdfc 100644
 --- a/native/arcade/chihiro.c

@@ -606,9 +606,13 @@ bool plat_prepare_storage(char *error, size_t size)
 
 /* order[player] = the controller (Controls > Players order) */
 static int player_order[SwanStationPS5_MAX_PADS] = {0, 1, 2, 3};
+/* the order before Split screen's Auto put the controllers that are on first (plat_split_pads) */
+static int order_before[SwanStationPS5_MAX_PADS];
+static bool order_split;
 
 void plat_set_player_order(const int order[SwanStationPS5_MAX_PADS])
 {
+    order_split = false; /* (chosen during the game: kept after it) */
     memcpy(player_order, order, sizeof(player_order));
 }
 
@@ -628,6 +632,36 @@ static void order_pads(PadState pads[SwanStationPS5_MAX_PADS])
     memcpy(raw, pads, sizeof(raw));
     for (int i = 0; i < SwanStationPS5_MAX_PADS; ++i)
         pads[i] = raw[player_order[i]];
+}
+
+static bool pad_on(int device);
+
+int plat_split_pads(void)
+{
+    plat_split_pads_end();
+    int order[SwanStationPS5_MAX_PADS], count = 0, n;
+    bool on[SwanStationPS5_MAX_PADS];
+    for (int i = 0; i < SwanStationPS5_MAX_PADS; ++i)
+    {
+        on[i] = pad_on(player_order[i]);
+        if (on[i])
+            order[count++] = player_order[i];
+    }
+    n = count;
+    for (int i = 0; i < SwanStationPS5_MAX_PADS; ++i)
+        if (!on[i])
+            order[n++] = player_order[i];
+    memcpy(order_before, player_order, sizeof(order_before));
+    memcpy(player_order, order, sizeof(player_order));
+    order_split = true;
+    return count;
+}
+
+void plat_split_pads_end(void)
+{
+    if (order_split)
+        memcpy(player_order, order_before, sizeof(player_order));
+    order_split = false;
 }
 
 #if defined(__PROSPERO__)
@@ -692,6 +726,19 @@ static int pad_handle(int i)
     if (pad_h[i] < 0)
         pad_h[i] = scePadGetHandle(pad_uid[i], 0, 0);
     return pad_h[i];
+}
+
+/* The driver lists a controller for every signed-in user, switched on or not: whether it is on is in its state */
+static bool pad_on(int device)
+{
+    const int h = pad_handle(device);
+    if (h < 0)
+        return false;
+    Ps5PadBuffer b;
+    memset(&b, 0, sizeof(b));
+    const int err = scePadReadState(h, &b);
+    SwanStationPS5_log("pad device %d: %s (0x%08x)", device + 1, err == 0 && b.d.connected ? "on" : "off", (unsigned)err);
+    return err == 0 && b.d.connected;
 }
 
 static const int ps5_buttons[] = {
@@ -954,6 +1001,11 @@ void plat_rumble(int port, uint16_t strong, uint16_t weak)
     sent_at[port] = now;
 }
 #else
+
+static bool pad_on(int device)
+{
+    return device >= 0 && device < SwanStationPS5_MAX_PADS && controllers[device];
+}
 
 static void refresh_controllers(void)
 {

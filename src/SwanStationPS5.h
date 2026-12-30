@@ -119,6 +119,13 @@ typedef struct
     uint32_t wheel_paddles; /* NaomiStation: a steering wheel's paddles, BIT(BTN_L1) and BIT(BTN_R1), not in `buttons` */
 } PadState;
 
+/* Settings.split_screen, as it is saved (Supermodel's LinkedPlayers has the same values): 2 to 4 is that many players */
+enum SplitScreen
+{
+    SPLIT_AUTO = 0, /* as many as controllers connected when the game starts */
+    SPLIT_OFF = 1
+};
+
 enum UpscaleFilter
 {
     UPSCALE_SHARP = 0, /* nearest-neighbour prescale: crisp pixels */
@@ -314,6 +321,8 @@ typedef struct
                            * controller's motion aims, as a light gun's, R2 touches) */
     int gun_shift;        /* NaomiStation's Atomiswave gun games: shots moved left (-) or right (+), in the game's pixels */
     int f355_view;        /* NaomiStation: how F355 Challenge's three screens are shown: MULTIBOARD_* (src/core/host.h), not the main board */
+    int f355_seats;       /* NaomiStation: split screen for two (F355 Challenge Twin, Virtual-On, SlashOut...): 0 with a second controller, 1 off, 2 on */
+    int split_screen;     /* the apps with STATION_SPLIT_SCREEN: SPLIT_AUTO, SPLIT_OFF, or 2 to 4 players */
     int run_ahead;        /* 0 off, 1 to 10 frames less input lag */
     bool fast_effects;    /* screen effects on the GPU, without the software copy */
     bool fsr;             /* FSR 1 scales the picture before the shader */

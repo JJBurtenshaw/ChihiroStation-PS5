@@ -36,6 +36,10 @@ void plat_set_lightbar(int port, uint32_t rgb);
  * (plat_poll, rumble, light bar, triggers) are players. */
 void plat_set_player_order(const int order[SwanStationPS5_MAX_PADS]);
 void plat_player_order(int order[SwanStationPS5_MAX_PADS]);
+/* Split screen's Auto: how many controllers are switched on (PadState.connected is set for every signed-in user on the PS5,
+ * even with their controller off), those put first in the players' order until plat_split_pads_end */
+int plat_split_pads(void);
+void plat_split_pads_end(void);
 #if defined(STATION_KEYBOARD)
 /* A USB keyboard, for a game that is typed (src/platform/ps5_keyboard.c): opened as the game starts (false when the
  * console doesn't let it), read each frame (held[usage] 1 for each key down, by its USB HID usage; false with none

@@ -96,7 +96,7 @@ static const struct
     {"luptype", 2}, {"mamonoro", 2}, {"manicpnc", 2}, {"marstv", 2}, {"maxspeed", 1}, {"mazan", 2},
     {"mbaa", 2}, {"meltyb", 2}, {"meltybld", 2}, {"moeru", 2}, {"mok", 2}, {"monkeyba", 1},
     {"mslug6", 2}, {"mushi2k3", 2}, {"mushi2k4", 2}, {"mushi2k5", 2}, {"mushi2k61", 2}, {"mushi2k62", 2}, {"mushik2e", 2}, {"mushik4e", 2},
-    {"mushike", 2}, {"mvsc2", 2}, {"ngbc", 2}, {"ninjaslt", 2}, {"ntvmys", 1}, {"otrigger", 1},
+    {"mushike", 2}, {"mvsc2", 2}, {"ngbc", 2}, {"ninjaslt", 2}, {"ntvmys", 1}, {"otrigger", 2},
     {"pjustic", 2}, {"pstone", 2}, {"pstone2", 4}, {"psyvar2", 2}, {"puyoda", 2}, {"puyofev", 2},
     {"qmegamis", 2}, {"quizqgd", 2}, {"radirgy", 2}, {"radirgyn", 2}, {"rangrmsn", 1}, {"rhytngk", 1},
     {"ringout", 4}, {"rumblef", 2}, {"rumblef2", 2}, {"salmankt", 2}, {"samba", 2}, {"samba2k", 2},
@@ -191,6 +191,36 @@ bool naomi_game_gunstand(const char *path)
 {
     ArcadeGame info;
     return arcade_game_info(path, &info) && !strcmp(info.controls, "Gun controller");
+}
+
+/* NaomiStation: Virtual-On Oratorio Tangram */
+bool naomi_game_twinstick(const char *path)
+{
+    ArcadeGame info;
+    return arcade_game_info(path, &info) && !strcmp(info.controls, "Twin sticks");
+}
+
+/* NaomiStation: OutTrigger */
+bool naomi_game_aimball(const char *path)
+{
+    ArcadeGame info;
+    return arcade_game_info(path, &info) && !strcasecmp(info.set, "otrigger");
+}
+
+int naomi_aimball_roll(int16_t axis, float *rest)
+{
+    const float dead = 0.12f, full = 4.0f; /* (the game turns all the way round in about 350 steps) */
+    const float v = axis / 32767.0f, a = fabsf(v);
+    if (a <= dead)
+    {
+        *rest = 0.0f;
+        return 0;
+    }
+    const float k = (a - dead) / (1.0f - dead);
+    *rest += copysignf(k * k * full, v);
+    const int steps = (int)*rest;
+    *rest -= (float)steps;
+    return steps;
 }
 
 /* A steering wheel's paddles, left and right, by the game's main set: the cabinet's gear lever (or shift paddles), down and
@@ -292,6 +322,29 @@ const signed char *naomi_game_buttons(const char *path)
         own[up] = BTN_R1;
         return own;
     }
+    if (naomi_game_twinstick(path))
+    {
+        /* Virtual-On: each lever's trigger on its side's trigger, its turbo button on L1 or R1 (Cross, Circle, Square
+         * and Triangle to Flycast). The four buttons are the right lever's directions, as the right stick is. */
+        own[BTN_L2] = BTN_CROSS;
+        own[BTN_L1] = BTN_CIRCLE;
+        own[BTN_R2] = BTN_SQUARE;
+        own[BTN_R1] = BTN_TRIANGLE;
+        own[BTN_TRIANGLE] = BTN_R1;
+        own[BTN_CROSS] = BTN_L1;
+        own[BTN_SQUARE] = BTN_R2;
+        own[BTN_CIRCLE] = BTN_L2;
+        return own;
+    }
+    if (naomi_game_aimball(path))
+    {
+        /* OutTrigger's trigger, weapon change and jump on R2, R1 and L2 too, so all can be pressed with the thumbs on the
+         * sticks */
+        own[BTN_R2] = BTN_CROSS;
+        own[BTN_R1] = BTN_CIRCLE;
+        own[BTN_L2] = BTN_SQUARE;
+        return own;
+    }
     if (!naomi_game_gunstand(path))
         return NULL;
     /* Gun Survivor 2: its trigger (Circle to Flycast) on R2, and its button (Cross) on L2 too, so both can be pressed with
@@ -325,6 +378,23 @@ void naomi_gunstand_pad(PadState *p, int deadzone)
     p->ry = 0;
     if (p->buttons & BIT(BTN_START))
         p->buttons |= BIT(BTN_CROSS);
+}
+
+void naomi_twinstick_pad(PadState *p)
+{
+    const int far = 16000; /* as the left stick on the D-pad (main.c): two directions at once on a diagonal */
+    const uint32_t up = BIT(BTN_R1), down = BIT(BTN_L1), left = BIT(BTN_R2), right = BIT(BTN_L2);
+    if (abs(p->rx) > far || abs(p->ry) > far)
+    {
+        /* the stick, not the buttons with it: a lever is never pushed two opposite ways */
+        p->buttons &= ~(up | down | left | right);
+        p->buttons |= (p->ry < -far ? up : 0) | (p->ry > far ? down : 0) | (p->rx < -far ? left : 0) |
+                      (p->rx > far ? right : 0);
+    }
+    if ((p->buttons & (up | down)) == (up | down))
+        p->buttons &= ~(up | down);
+    if ((p->buttons & (left | right)) == (left | right))
+        p->buttons &= ~(left | right);
 }
 
 /* The sets that can't be played on one cabinet here, and why (Details): Settings > Library > Hide non-working games
@@ -418,6 +488,31 @@ bool arcade_game_info(const char *path, ArcadeGame *out)
                 str_copy(out->about, sizeof(out->about),
                          "A typing game: plug a USB keyboard into the PS5 to play it, for one player. The controller's "
                          "touchpad still inserts a coin.");
+            if (!strcasecmp(GAMES[i].name, "vonot"))
+            {
+                str_copy(out->controls, sizeof(out->controls), "Twin sticks");
+                out->buttons = 0;
+                str_copy(out->about, sizeof(out->about),
+                         "The cabinet has two levers: the left stick and the right stick. L2 and R2 are their triggers, L1 and "
+                         "R1 their turbo buttons. For two players in split screen, turn on a second controller before "
+                         "starting: one presses Start, then the other joins to fight them.");
+            }
+            if (!strcasecmp(GAMES[i].name, "otrigger"))
+                str_copy(out->about, sizeof(out->about),
+                         "The left stick walks and the right stick is the cabinet's trackball: it aims, and picks in the menus. "
+                         "R2 or Cross fires, R1 or Circle changes weapon, L2 or Square jumps. Two players can fight each other in "
+                         "split screen: turn on a second controller before starting the game.");
+            if (!strcasecmp(GAMES[i].name, "spawn"))
+                str_copy(out->about, sizeof(out->about),
+                         "Two players can play in split screen, against each other or as a team: turn on a second controller before "
+                         "starting the game.");
+            if (!strcasecmp(GAMES[i].name, "spkrbtl"))
+                str_copy(out->about, sizeof(out->about),
+                         "Two players can fight in split screen, with two more fighters played by the game: turn on a second "
+                         "controller before starting the game, and press Start together.");
+            if (!strcasecmp(GAMES[i].name, "slasho"))
+                str_copy(out->about, sizeof(out->about),
+                         "Two players can play together in split screen: turn on a second controller before starting the game.");
             if (!strcmp(out->controls, "Gun controller"))
                 str_copy(out->about, sizeof(out->about),
                          "The cabinet has one mounted gun: slid to walk, turned to look. The left stick walks and sidesteps, the "
