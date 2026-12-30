@@ -123,8 +123,8 @@ bool embedded_host_capture(uint8_t *rgba, int w, int h);
 #endif
 
 int host_disc_count(void);
-/* NaomiStation, a game on linked boards (F355 Challenge): its screens, 1 (the Twin) or 3 (the Deluxe, Challenge 2); 0
- * for a game on one board. What is shown, kept from one game to the next (Settings.f355_view): the first four are
+/* NaomiStation, a game on linked boards (F355 Challenge): its screens, 1 (the Twin), 2 (the Twin for two players,
+ * always side by side) or 3 (the Deluxe, Challenge 2); 0 for a game on one board. What is shown, kept from one game to the next (Settings.f355_view): the first four are
  * src/platform/vk/vk_wall.h's; with one screen all but the main board's show it. */
 enum
 {

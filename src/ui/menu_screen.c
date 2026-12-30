@@ -92,12 +92,15 @@ enum Item
 
 #if defined(STATION_NAOMI)
 /* F355 Challenge: how its three screens are shown (kept: Settings' F355 Challenge screens), or the main board's picture
- * (its test menu; for this time only). The Twin has one screen: that or the main board's. */
+ * (its test menu; for this time only). The Twin has one screen, or two
+ * players': those or the main boards'. */
 static const char *multiboard_view_name(void)
 {
     static const char *const NAMES[MULTIBOARD_VIEWS] = {"Cabinet",  "Cabinet, closer",    "In a row, with gaps",
                                                         "In a row", "Middle screen only", "Main board"};
     const int view = host_multiboard_view();
+    if (host_multiboard_screens() == 2)
+        return view == MULTIBOARD_MAIN ? tr("Main boards") : tr("Split screen");
     return host_multiboard_screens() < 3 && view != MULTIBOARD_MAIN ? tr("Screen board") : tr(NAMES[view]);
 }
 
