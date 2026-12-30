@@ -57,7 +57,8 @@ Gundam Battle Operating Simulator). Settings > Library > Hide non-games, on at f
   and spins, on the side they come from) and both Maximum Tunes (crashes and scraping a wall). The other games send
   none (Settings > Controls > Vibration).
 - **Enable Test Menu** (game menu, off for every game at first): D-pad up presses the board's TEST button and D-pad
-  down its SERVICE button, for the operator menus.
+  down its SERVICE button, for the operator menus. As on the arcade board, Test restarts into the game's test menu and
+  its Exit restarts the game: a few seconds of black each time.
 - **Save states** from the game menu. xbased loads a state only as its game starts, so loading one (or Reset) restarts
   the app into the game: a few seconds of black, then the game where it was saved.
 
@@ -65,6 +66,8 @@ Gundam Battle Operating Simulator). Settings > Library > Hide non-games, on at f
 
 - **Games on NFS shares**, listed beside the console's own. A MAME ROMs folder and its CHDs folder can be added as two
   shares as they are: the shelf shows only the Chihiro sets.
+- **Five languages**: English, French, Brazilian Portuguese, Latin American Spanish and Japanese (Settings > System >
+  Language).
 - **Themes**: Xbox, Chihiro, Debug Kit, GD-ROM, Midnight (true black for OLED screens) and Crystal.
 - **Trigger effects**: R2 and L2 firm up like pedals in the racing games, or give one feel in every game
   (Settings > Controls > Trigger effects).
@@ -128,6 +131,7 @@ in Details with Square. With none, it gets a poster with its name, maker and yea
 | Motion sensor | The gun's sight (Settings > Controls > Gyro aiming) |
 | R2 / L2 | Accelerator / brake, or trigger in the gun games |
 | Cross, Circle, Square, Triangle, L1, R1 | The game's buttons, named on the game menu's Buttons page |
+| D-pad up / down | Test / Service, with Enable Test Menu on in the game menu |
 | L3 + R3, held | The game menu (Settings > Controls changes it) |
 
 In the gun games, a shot off the screen (or with L2 or Square held) reloads.
