@@ -23,6 +23,7 @@
 #include <libretro.h>
 #include <libretro_vulkan.h>
 
+#include "native/arcade/chihiro.h"
 #include "native/arcade/jvs.h"
 #include "native/hle/hle_native.h"
 #include "native/arcade/profiles.h"
@@ -1182,6 +1183,25 @@ bool retro_chihiro_relaunch_wanted(void)
     if (g_log)
         fflush(g_log); /* (the process ends before log_flusher's next look) */
     return true;
+}
+
+/* that relaunch is into the test program, not back to the game: the file's last byte (kernel/ex.c, chihiro_next) */
+bool retro_chihiro_relaunch_is_test(void)
+{
+    char path[512];
+    nc_kernel_relaunch_file(path, sizeof(path));
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return false;
+    const bool test = fseek(f, -1, SEEK_END) == 0 && fgetc(f) == 1;
+    fclose(f);
+    return test;
+}
+
+/* the program running is the game's test mode */
+bool retro_chihiro_in_test(void)
+{
+    return nc_chihiro_test_run();
 }
 
 /* before retro_load_game: this boot is that relaunch */

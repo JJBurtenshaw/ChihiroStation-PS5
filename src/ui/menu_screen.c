@@ -198,7 +198,14 @@ static void test_menu_toggle(void)
 {
     const bool on = !app_test_menu_on();
     app_test_menu_set(on);
+#if defined(STATION_XBASED)
+    if (on) /* (a Chihiro restarts to change to its test program: said before Test is pressed) */
+        app_toast_for(tr("Test menu on: {Up} restarts into the test menu, {Down} is Service"), 5.0f);
+    else
+        app_toast(tr("Test menu off"));
+#else
     app_toast(on ? tr("Test menu on: {Up} is Test, {Down} is Service") : tr("Test menu off"));
+#endif
     sfx_play(SFX_CLICK);
 }
 
