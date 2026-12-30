@@ -1,3 +1,8 @@
+## 1.2.0
+
+- Two players in splitscreen, as on two linked cabinets: OutRun 2, OutRun 2 Special Tours and Wangan Midnight Maximum
+  Tune 2 (Settings > Controls > Split screen; Auto when two controllers are on as the game starts)
+
 ## 1.1.0
 
 - A Logitech G29 racing wheel (its switch on PS4 or PS5) plays the driving games: steering, pedals, paddles and buttons

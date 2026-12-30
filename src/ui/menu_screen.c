@@ -2,6 +2,7 @@
  * SwanStationPS5 - the in-game menu (a side panel over the paused game) and cheats.
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
+#include "../core/chihiro_linked.h"
 #include "../app.h"
 #include "../core/host.h"
 #include "../covers.h"
@@ -33,13 +34,13 @@ bool app_game_screenshot(int where, char *msg, size_t size); /* main.c: the game
 int xbased_retro_chihiro_buttons_count(void);
 const char *xbased_retro_chihiro_button_name(int index);
 int xbased_retro_chihiro_button_get(int index);
-void xbased_retro_chihiro_button_set(int index, int choice);
-void xbased_retro_chihiro_buttons_reset(void);
+void chihiro_retro_button_set(int index, int choice);
+void chihiro_retro_buttons_reset(void);
 #define embedded_buttons_count xbased_retro_chihiro_buttons_count
 #define embedded_button_name xbased_retro_chihiro_button_name
 #define embedded_button_get xbased_retro_chihiro_button_get
-#define embedded_button_set xbased_retro_chihiro_button_set
-#define embedded_buttons_reset xbased_retro_chihiro_buttons_reset
+#define embedded_button_set chihiro_retro_button_set
+#define embedded_buttons_reset chihiro_retro_buttons_reset
 #define embedded_button_choices(i) 0
 #define GAME_BUTTONS_PAGE 1
 #elif defined(STATION_EMBEDDED)
@@ -257,6 +258,10 @@ static bool item_shown_now(int i)
     if (i == MI_SCREENS) /* F355 Challenge: its three screens' layout, or the main board's picture */
         return host_multiboard_views();
     if ((i == MI_SAVE || i == MI_LOAD) && host_multiboard_screens() > 0) /* (several linked boards: no states) */
+        return false;
+#endif
+#if defined(STATION_XBASED)
+    if ((i == MI_SAVE || i == MI_LOAD) && chihiro_linked()) /* (two linked machines: no states) */
         return false;
 #endif
     if (i == MI_COIN || i == MI_TEST || i == MI_BUTTONS || i == MI_SCREENS)
