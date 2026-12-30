@@ -30,7 +30,7 @@ static const Row NAOMI_RES[] = {
      K_CHOICE, APPLY_NEXT_GAME, SP_NONE, false, INT_FIELD(flycast_res), NAOMI_RES_NAMES, 5, 0, NULL},
     {NULL, "F355 Challenge screens", "F355 Challenge Deluxe and F355 Challenge 2 run on three screens. Cabinet: as they stand in the arcade, the side ones turned towards the driver, with a gap between. Cabinet, closer: a larger middle screen, and the side ones run past the TV's edges. The game menu's Screens changes it too.",
      K_CHOICE, APPLY_NOW, SP_NONE, false, INT_FIELD(f355_view), NAOMI_F355_VIEWS, 5, 0, NULL},
-    {NULL, "F355 Challenge Twin", "F355 Challenge Twin had two linked seats. Two players: both seats, side by side on the TV, each with its own controller. Automatic: two players when a second controller is on as the game starts.",
+    {NULL, "Split screen", "For two players, each with their own screen side by side on the TV and their own controller: F355 Challenge Twin and Virtual-On against each other, SlashOut together. Automatic: two players when a second controller is on as the game starts.",
      K_CHOICE, APPLY_NEXT_GAME, SP_NONE, false, INT_FIELD(f355_seats), NAOMI_F355_SEATS, 3, 0, NULL},
 };
 

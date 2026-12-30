@@ -45,6 +45,12 @@ bool naomi_game_maracas(const char *path);
 bool naomi_game_maracas_2000(const char *path);
 /* Gun Survivor 2: a mounted gun, slid to walk and turned to look (naomi_gunstand_pad) */
 bool naomi_game_gunstand(const char *path);
+/* Virtual-On Oratorio Tangram: two levers, each with a trigger and a turbo button (naomi_twinstick_pad) */
+bool naomi_game_twinstick(const char *path);
+/* The controller as Virtual-On's levers, after the button mapping (naomi_game_buttons): the right stick is the right
+ * lever, whose four directions Flycast reads from R1 (up), L1 (down), R2 (left) and L2 (right). The left one is the
+ * D-pad, as in any game. */
+void naomi_twinstick_pad(PadState *p);
 /* A game's own places for its buttons (a driving game's gears on L1 and R1, Gun Survivor 2's trigger on R2): for each
  * button the one it presses in the game, NULL for a game without any. Settings' button mapping comes before it, and the
  * game menu's Buttons page replaces it. */

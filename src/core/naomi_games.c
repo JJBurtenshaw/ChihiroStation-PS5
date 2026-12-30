@@ -193,6 +193,13 @@ bool naomi_game_gunstand(const char *path)
     return arcade_game_info(path, &info) && !strcmp(info.controls, "Gun controller");
 }
 
+/* NaomiStation: Virtual-On Oratorio Tangram */
+bool naomi_game_twinstick(const char *path)
+{
+    ArcadeGame info;
+    return arcade_game_info(path, &info) && !strcmp(info.controls, "Twin sticks");
+}
+
 /* A steering wheel's paddles, left and right, by the game's main set: the cabinet's gear lever (or shift paddles), down and
  * up, on the buttons Flycast reads it from (naomi_roms_input.h, by libretro.cpp's nao_joymap and aw_joymap). True when
  * they are gears. */
@@ -256,6 +263,20 @@ const signed char *naomi_game_buttons(const char *path)
         own[up] = BTN_R1;
         return own;
     }
+    if (naomi_game_twinstick(path))
+    {
+        /* Virtual-On: each lever's trigger on its side's trigger, its turbo button on L1 or R1 (Cross, Circle, Square
+         * and Triangle to Flycast). The four buttons are the right lever's directions, as the right stick is. */
+        own[BTN_L2] = BTN_CROSS;
+        own[BTN_L1] = BTN_CIRCLE;
+        own[BTN_R2] = BTN_SQUARE;
+        own[BTN_R1] = BTN_TRIANGLE;
+        own[BTN_TRIANGLE] = BTN_R1;
+        own[BTN_CROSS] = BTN_L1;
+        own[BTN_SQUARE] = BTN_R2;
+        own[BTN_CIRCLE] = BTN_L2;
+        return own;
+    }
     if (!naomi_game_gunstand(path))
         return NULL;
     /* Gun Survivor 2: its trigger (Circle to Flycast) on R2, and its button (Cross) on L2 too, so both can be pressed with
@@ -289,6 +310,23 @@ void naomi_gunstand_pad(PadState *p, int deadzone)
     p->ry = 0;
     if (p->buttons & BIT(BTN_START))
         p->buttons |= BIT(BTN_CROSS);
+}
+
+void naomi_twinstick_pad(PadState *p)
+{
+    const int far = 16000; /* as the left stick on the D-pad (main.c): two directions at once on a diagonal */
+    const uint32_t up = BIT(BTN_R1), down = BIT(BTN_L1), left = BIT(BTN_R2), right = BIT(BTN_L2);
+    if (abs(p->rx) > far || abs(p->ry) > far)
+    {
+        /* the stick, not the buttons with it: a lever is never pushed two opposite ways */
+        p->buttons &= ~(up | down | left | right);
+        p->buttons |= (p->ry < -far ? up : 0) | (p->ry > far ? down : 0) | (p->rx < -far ? left : 0) |
+                      (p->rx > far ? right : 0);
+    }
+    if ((p->buttons & (up | down)) == (up | down))
+        p->buttons &= ~(up | down);
+    if ((p->buttons & (left | right)) == (left | right))
+        p->buttons &= ~(left | right);
 }
 
 /* The sets that can't be played on one cabinet here, and why (Details): Settings > Library > Hide non-working games
@@ -382,6 +420,18 @@ bool arcade_game_info(const char *path, ArcadeGame *out)
                 str_copy(out->about, sizeof(out->about),
                          "A typing game: plug a USB keyboard into the PS5 to play it, for one player. The controller's "
                          "touchpad still inserts a coin.");
+            if (!strcasecmp(GAMES[i].name, "vonot"))
+            {
+                str_copy(out->controls, sizeof(out->controls), "Twin sticks");
+                out->buttons = 0;
+                str_copy(out->about, sizeof(out->about),
+                         "The cabinet has two levers: the left stick and the right stick. L2 and R2 are their triggers, L1 and "
+                         "R1 their turbo buttons. For two players in split screen, turn on a second controller before "
+                         "starting: one presses Start, then the other joins to fight them.");
+            }
+            if (!strcasecmp(GAMES[i].name, "slasho"))
+                str_copy(out->about, sizeof(out->about),
+                         "Two players can play together in split screen: turn on a second controller before starting the game.");
             if (!strcmp(out->controls, "Gun controller"))
                 str_copy(out->about, sizeof(out->about),
                          "The cabinet has one mounted gun: slid to walk, turned to look. The left stick walks and sidesteps, the "

@@ -329,10 +329,14 @@ them: L3 and R3 never reach a game.
   Star Horse, Derby Owners Club, Dragon Treasure, Driving Simulator, Mushiking, Dinosaur King, Love and Berry
   and others.
 - **Ferrari F355 Challenge** (Deluxe) and **F355 Challenge 2** run on their four linked boards and three screens. **F355
-  Challenge Twin** is for one player on one screen, or for two in split screen, each seat with its own controller: two
-  when a second controller is on as the game starts, or as Settings > Graphics > F355 Challenge Twin says. They have no save states, and take about a minute to start, as in the
-  arcade. **Screens** in the game menu picks how the three are shown. f355.zip needs f355dlx.zip beside it, the others
+  Challenge Twin** is for one player on one screen, or for two in split screen. They have no save states, and take about a
+  minute to start, as in the arcade. **Screens** in the game menu picks how the three are shown. f355.zip needs f355dlx.zip beside it, the others
   f355bios.zip.
+- **Split screen** for two players, each with their own controller: F355 Challenge Twin and **Virtual-On Oratorio
+  Tangram** against each other (in Virtual-On one presses Start, then the other joins), **SlashOut** together. A second
+  controller on as the game starts, or Settings > Graphics > Split screen, picks it. No save states in split screen.
+- **Virtual-On Oratorio Tangram** is played with both sticks, its two levers: L2 and R2 are their triggers, L1 and R1 their
+  turbo buttons.
 - The medal pushers (UNO the Medal, Puyo Puyo! The Medal Edition...) start, but their medals aren't simulated.
 - The controller doesn't rumble: Flycast sends none for these boards.
 
