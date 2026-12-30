@@ -741,6 +741,30 @@ static bool pad_on(int device)
     return err == 0 && b.d.connected;
 }
 
+static int trigger_h[SwanStationPS5_MAX_PADS] = {-2, -2, -2, -2}; /* the handle its trigger effect was last sent to */
+
+/* A controller that was off (or asleep) when its trigger effect was sent doesn't have it once it is on: looked at once
+ * a second, and the effect sent again (plat_pad_triggers) when it comes on */
+static void triggers_after_wake(void)
+{
+    static uint64_t looked;
+    static bool was_on[SwanStationPS5_MAX_PADS];
+    const uint64_t now = plat_ticks_us();
+    if (now - looked < 1000000ull)
+        return;
+    looked = now;
+    for (int i = 0; i < SwanStationPS5_MAX_PADS; ++i)
+    {
+        const int h = pad_handle(i);
+        Ps5PadBuffer b;
+        memset(&b, 0, sizeof(b));
+        const bool on = h >= 0 && scePadReadState(h, &b) == 0 && b.d.connected;
+        if (on && !was_on[i])
+            trigger_h[i] = -2;
+        was_on[i] = on;
+    }
+}
+
 static const int ps5_buttons[] = {
     BTN_CROSS, BTN_CIRCLE, BTN_SQUARE, BTN_TRIANGLE, BTN_MENU /* touchpad */, -1 /* none */,
     BTN_START /* Options */, BTN_L3, BTN_R3, BTN_L1, BTN_R1, BTN_UP, BTN_DOWN, BTN_LEFT,
@@ -802,6 +826,7 @@ void plat_poll(PadState pads[SwanStationPS5_MAX_PADS], bool *quit)
         refresh_controllers();
         first = false;
     }
+    triggers_after_wake();
     memset(pads, 0, sizeof(PadState) * SwanStationPS5_MAX_PADS);
     for (int i = 0; i < SwanStationPS5_MAX_PADS; ++i)
     {
@@ -910,7 +935,6 @@ void plat_pad_triggers(int port, PlatTrigger l2, PlatTrigger r2)
 {
     int i = physical(port);
     static PlatTrigger last[SwanStationPS5_MAX_PADS][2];
-    static int last_h[SwanStationPS5_MAX_PADS] = {-2, -2, -2, -2};
     int h = pad_handle(i);
     if (h < 0)
     {
@@ -923,9 +947,9 @@ void plat_pad_triggers(int port, PlatTrigger l2, PlatTrigger r2)
         }
         return;
     }
-    if (last_h[i] == h && !memcmp(&last[i][0], &l2, sizeof(l2)) && !memcmp(&last[i][1], &r2, sizeof(r2)))
+    if (trigger_h[i] == h && !memcmp(&last[i][0], &l2, sizeof(l2)) && !memcmp(&last[i][1], &r2, sizeof(r2)))
         return;
-    last_h[i] = h;
+    trigger_h[i] = h;
     last[i][0] = l2;
     last[i][1] = r2;
     /* one call per trigger, so a refusal says which effect it was */
@@ -940,8 +964,8 @@ void plat_pad_triggers(int port, PlatTrigger l2, PlatTrigger r2)
         memcpy(param.command[k].data, t[k]->data, sizeof(t[k]->data));
         int err = scePadSetTriggerEffect(h, &param);
         if (t[k]->mode)
-            SwanStationPS5_log("pad: trigger %s mode %u -> 0x%08x (handle %d)", k ? "R2" : "L2", (unsigned)t[k]->mode,
-                      (unsigned)err, h);
+            SwanStationPS5_log("pad: player %d's trigger %s mode %u -> 0x%08x (handle %d)", port + 1, k ? "R2" : "L2",
+                      (unsigned)t[k]->mode, (unsigned)err, h);
         if (err)
         {
             /* a refused effect leaves the trigger as it was: put it back to normal */

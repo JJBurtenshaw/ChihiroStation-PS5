@@ -3,6 +3,7 @@
 - Two players in splitscreen, as on two linked cabinets: OutRun 2, OutRun 2 Special Tours, Ollie King and both
   Wangan Midnight Maximum Tunes (Settings > Controls > Split screen; Auto when two controllers are on as the game starts)
 - Wangan Midnight Maximum Tune 1 and 2 no longer stop when the console is busy as a race loads
+- Trigger effects also reach a controller that is switched on after the game started
 
 ## 1.1.0
 
