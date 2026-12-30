@@ -126,7 +126,7 @@ void config_defaults(Settings *s)
     s->touchpad_aim = false;
     s->f355_view = 0; /* as in the cabinet */
     s->f355_seats = 0; /* two with a second controller */
-    s->split_screen = SPLIT_OFF;
+    s->split_screen = SPLIT_AUTO;
     s->racing_triggers = false;
     for (int i = 0; i < 16; ++i)
         s->button_map[i] = (int8_t)i;
@@ -564,8 +564,11 @@ static bool config_apply(Settings *s, const char *path)
             s->f355_view = atoi(value) >= 0 && atoi(value) < 5 ? atoi(value) : 0;
         else if (strcmp(key, "f355_seats") == 0)
             s->f355_seats = atoi(value) >= 0 && atoi(value) < 3 ? atoi(value) : 0;
-        else if (strcmp(key, "split_screen") == 0)
-            s->split_screen = atoi(value) >= SPLIT_AUTO && atoi(value) <= SwanStationPS5_MAX_PADS ? atoi(value) : SPLIT_OFF;
+        else if (strcmp(key, "split_players") == 0)
+            s->split_screen = atoi(value) >= SPLIT_AUTO && atoi(value) <= SwanStationPS5_MAX_PADS ? atoi(value) : SPLIT_AUTO;
+        else if (strcmp(key, "split_screen") == 0) /* 1.4.0's first test builds, which wrote their default, Off: only the
+                                                    * other values were chosen */
+            s->split_screen = atoi(value) > SPLIT_OFF && atoi(value) <= SwanStationPS5_MAX_PADS ? atoi(value) : SPLIT_AUTO;
         else if (strcmp(key, "touchpad_aim") == 0)
             s->touchpad_aim = as_bool(value);
         else if (strcmp(key, "run_ahead") == 0)
@@ -893,7 +896,7 @@ bool config_save(const Settings *s, const char *path)
 #endif
     fprintf(f, "touchpad_aim=%d\nf355_view=%d\nf355_seats=%d\n", s->touchpad_aim, s->f355_view, s->f355_seats);
 #if defined(STATION_SPLIT_SCREEN)
-    fprintf(f, "split_screen=%d\n", s->split_screen);
+    fprintf(f, "split_players=%d\n", s->split_screen);
 #endif
 #if defined(STATION_NAOMI)
     fprintf(f, "gun_shift=%d\n", s->gun_shift);
