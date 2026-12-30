@@ -7,7 +7,8 @@
 - Settings > Controls > Split screen: Auto (as many players as controllers switched on when the game starts), Off, or 2 to
   4 players
 - Sega Driving Simulator, on its three screens
-- The adaptive triggers work for every player's controller, one switched on during the game too
+- The adaptive triggers work for every player's controller, one switched on during the game too, and
+  OutTrigger's R2 feels like a gun's trigger
 
 ## 0.3.0
 

@@ -404,6 +404,7 @@ static struct
     bool touchpad_aim; /* NaomiStation: a touchscreen game pointed at with the touchpad */
 #if defined(STATION_NAOMI)
     bool gunstand;     /* Gun Survivor 2: the sticks are its mounted gun */
+    bool gunfire;      /* OutTrigger: R2 fires its gun */
     bool twinstick;    /* Virtual-On: the right stick is its right lever */
     bool maracas;      /* a maraca game, played with a controller in each hand when there are two */
     int maraca_hands;  /* the controllers that are maracas now: 0, 2 or 4 */
@@ -479,6 +480,7 @@ void controls_start(const Game *g, const Settings *s)
 #endif
 #if defined(STATION_NAOMI)
     C.gunstand = !C.gun && g && naomi_game_gunstand(g->path);
+    C.gunfire = g && naomi_game_aimball(g->path);
     C.twinstick = g && naomi_game_twinstick(g->path);
     C.maracas = s->maracas && !C.gun && g && naomi_game_maracas(g->path);
     C.maraca_heights = C.maracas && naomi_game_maracas_2000(g->path);
@@ -764,8 +766,8 @@ static void update_triggers(int port, const Settings *s)
     else if (s->trigger_effects >= 2)
         l2 = r2 = trigger_feel(s->trigger_effects);
 #if defined(STATION_NAOMI)
-    else if (s->trigger_effects == 1 && C.gunstand)
-        r2 = (PlatTrigger){TRIGGER_WEAPON, {3, 6, 6}}; /* the mounted gun's trigger; L2 is only its button */
+    else if (s->trigger_effects == 1 && (C.gunstand || C.gunfire))
+        r2 = (PlatTrigger){TRIGGER_WEAPON, {3, 6, 6}}; /* the gun's trigger; L2 is only a button */
 #endif
     else if (s->trigger_effects == 1 && C.gun && port < C.guns)
     {
