@@ -270,6 +270,42 @@ void naomi_game_paddles(const char *path, int *left, int *right)
     paddles_of(path, left, right);
 }
 
+bool naomi_game_gearbox(const char *path)
+{
+    const char *slash = strrchr(path ? path : "", '/');
+    return !strncasecmp(slash ? slash + 1 : path ? path : "", "f355", 4);
+}
+
+static struct
+{
+    int gear;        /* the lever: 0 neutral, 1 to 6 */
+    uint32_t before; /* the paddles pressed the last time */
+    float held;      /* how long the left one has been, in seconds */
+} gearbox;
+
+void naomi_gearbox_reset(void)
+{
+    memset(&gearbox, 0, sizeof(gearbox));
+}
+
+uint32_t naomi_gearbox_buttons(uint32_t buttons, float dt)
+{
+    /* the lever's positions, on the buttons Flycast reads them from (naomi_roms_input.h, f355_inputs) */
+    static const int GEARS[] = {-1, BTN_SQUARE, BTN_TRIANGLE, BTN_R1, BTN_L1, BTN_R2, BTN_L2};
+    const uint32_t paddles = buttons & (BIT(BTN_CROSS) | BIT(BTN_CIRCLE)), pressed = paddles & ~gearbox.before;
+    gearbox.before = paddles;
+    if ((pressed & BIT(BTN_CIRCLE)) && gearbox.gear < 6)
+        ++gearbox.gear;
+    if ((pressed & BIT(BTN_CROSS)) && gearbox.gear > 0)
+        --gearbox.gear;
+    gearbox.held = paddles == BIT(BTN_CROSS) ? gearbox.held + dt : 0.0f;
+    if (gearbox.held >= NAOMI_GEARBOX_HOLD)
+        gearbox.gear = 0;
+    for (int g = 1; g <= 6; ++g)
+        buttons &= ~BIT(GEARS[g]); /* R2 and L2 are the gas and the brake: they'd put it in 5th and 6th */
+    return gearbox.gear ? buttons | BIT(GEARS[gearbox.gear]) : buttons;
+}
+
 const signed char *naomi_game_buttons(const char *path)
 {
     static signed char own[16];

@@ -39,6 +39,7 @@ int scePadDeviceClassParseData(int handle, const void *data, void *out);
 #define PARSED_ANGLE 0x08
 #define PARSED_GAS 0x0e
 #define PARSED_BRAKE 0x10
+#define PARSED_CLUTCH 0x12 /* (the field after the brake's in ScePadDeviceClassData; not confirmed yet) */
 
 /* the red dial, + and -, in scePadReadState's data: the USB report's byte 54 (WheelSupport), not
  * confirmed yet */
@@ -91,7 +92,7 @@ static uint64_t dial_taken_at;
 static struct
 {
     bool connected;
-    int steer, gas, brake;
+    int steer, gas, brake, clutch;
     uint32_t buttons;
 } now_state;
 static struct
@@ -326,7 +327,7 @@ static int pedal(const uint8_t *at, bool *live)
 /* reads the wheel and drives its motor while a game wants it and it answers */
 static void wheel_run(int h)
 {
-    bool gas_live = false, brake_live = false, was = false;
+    bool gas_live = false, brake_live = false, clutch_live = false, was = false, clutch_logged = false;
     uint8_t dial_was = 0;
     int dial_logs = 0;
     for (;;)
@@ -349,7 +350,7 @@ static void wheel_run(int h)
         was = connected;
         uint32_t raw = 0, buttons = 0;
         float angle = 0.0f;
-        int gas = 0, brake = 0;
+        int gas = 0, brake = 0, clutch = 0;
         if (connected)
         {
             memcpy(&raw, data, sizeof(raw));
@@ -358,12 +359,18 @@ static void wheel_run(int h)
                 angle = 0.0f;
             gas = pedal(parsed + PARSED_GAS, &gas_live);
             brake = pedal(parsed + PARSED_BRAKE, &brake_live);
+            clutch = pedal(parsed + PARSED_CLUTCH, &clutch_live);
+            if (clutch > 0x8000 && !clutch_logged) /* (to confirm where it is on the console) */
+            {
+                SwanStationPS5_log("[ps5-wheel] the clutch pedal: pressed");
+                clutch_logged = true;
+            }
             for (size_t i = 0; i < sizeof(BUTTONS) / sizeof(BUTTONS[0]); ++i)
                 if (raw & BUTTONS[i].bit)
                     buttons |= BIT(BUTTONS[i].button);
         }
         else
-            gas_live = brake_live = false;
+            gas_live = brake_live = clutch_live = false;
         pthread_mutex_lock(&lock);
         const bool go_on = wanted;
         if (connected)
@@ -384,6 +391,7 @@ static void wheel_run(int h)
         now_state.steer = clampi((int)lroundf(angle / (range * 0.5f) * 32767.0f), -32768, 32767);
         now_state.gas = gas;
         now_state.brake = brake;
+        now_state.clutch = clutch;
         now_state.buttons = buttons;
         pthread_mutex_unlock(&lock);
         if (!go_on)
@@ -491,6 +499,14 @@ bool plat_wheel_read(int *steer, int *gas, int *brake)
     return there;
 }
 
+int plat_wheel_clutch(void)
+{
+    pthread_mutex_lock(&lock);
+    const int clutch = wanted && now_state.connected ? now_state.clutch : 0;
+    pthread_mutex_unlock(&lock);
+    return clutch;
+}
+
 bool plat_wheel_active(void)
 {
     pthread_mutex_lock(&lock);
@@ -553,6 +569,10 @@ bool plat_wheel_read(int *steer, int *gas, int *brake)
 {
     *steer = *gas = *brake = 0;
     return false;
+}
+int plat_wheel_clutch(void)
+{
+    return 0;
 }
 bool plat_wheel_active(void)
 {

@@ -263,6 +263,7 @@ next to player 1's controller. Plug it into the PS5, its switch on PS5 or PS4, a
 |---|---|
 | Wheel | steering |
 | Right, middle pedal | gas, brake |
+| Left pedal | F355 Challenge's clutch |
 | Paddles | the gears, or the game's other lever or buttons |
 | Options | start |
 | Enter (the red dial pressed) | insert coin |
@@ -275,6 +276,12 @@ first) and a reverse for it. Force feedback is what the cabinet's own drive boar
 had none, or whose board Flycast doesn't emulate, only gets a light pull to the middle. It hasn't been tried in
 NaomiStation on a console yet: the wheel's rev lights flash for a second when the app can reach it, and the session
 log says why when it can't.
+
+**F355 Challenge's levels** each have their own gearbox. Novice is automatic and Intermediate uses the paddles, L1 and R1
+(or the wheel's). Simulator, in the Deluxe and Challenge 2, has the cabinet's six-speed stick: there L1 and R1 move it one gear down or up, and it stays
+where it is. The game lights the gear beside the rev counter. It starts in neutral, so press R1 once for 1st; hold L1 for
+a second to go back to neutral, as before a second race. The clutch isn't needed to change gear. On a G29 the left pedal
+is the clutch, which hasn't been tried on a console yet.
 
 **Samba de Amigo with a controller in each hand.** With two controllers connected (four for two players), each is a
 maraca. Hold it with its back in your palm, the sticks and buttons facing down:

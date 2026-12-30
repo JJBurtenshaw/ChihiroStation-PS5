@@ -25,11 +25,11 @@ static struct
     uint32_t buttons;
     uint8_t dial;
     float angle;
-    uint16_t gas, brake;
+    uint16_t gas, brake, clutch;
     int spring, center, spring_most, damper, damper_most, resting;
     int lights;
     int force, left_most, right_most; /* the motor's, and the strongest forces each way since they were cleared */
-} fake = {.connected = true, .gas = 65535, .brake = 65535};
+} fake = {.connected = true, .gas = 65535, .brake = 65535, .clutch = 65535};
 
 #define LOCKED(what) (pthread_mutex_lock(&lock), what, pthread_mutex_unlock(&lock))
 
@@ -77,7 +77,8 @@ int scePadDeviceClassParseData(int handle, const void *data, void *out)
     (void)handle, (void)data;
     uint8_t *o = out;
     o[4] = 1;
-    LOCKED((memcpy(o + 8, &fake.angle, 4), memcpy(o + 0x0e, &fake.gas, 2), memcpy(o + 0x10, &fake.brake, 2)));
+    LOCKED((memcpy(o + 8, &fake.angle, 4), memcpy(o + 0x0e, &fake.gas, 2), memcpy(o + 0x10, &fake.brake, 2),
+            memcpy(o + 0x12, &fake.clutch, 2)));
     return 0;
 }
 
@@ -165,6 +166,39 @@ static void shoulders(const char *path, int down, int up)
     CHECK(map && map[BTN_L2] == BTN_L2 && map[BTN_R2] == BTN_R2); /* the pedals */
 }
 
+/* F355 Challenge's stick shift, moved by the paddles: each press a gear, the pedals never one */
+static void gearbox(void)
+{
+    static const uint32_t GEAR[] = {0, BIT(BTN_SQUARE), BIT(BTN_TRIANGLE), BIT(BTN_R1), BIT(BTN_L1), BIT(BTN_R2), BIT(BTN_L2)};
+    const uint32_t down = BIT(BTN_CROSS), up = BIT(BTN_CIRCLE), pedals = BIT(BTN_L2) | BIT(BTN_R2);
+    const float dt = 1.0f / 60;
+#define GEARBOX(b) naomi_gearbox_buttons(b, dt)
+    CHECK(naomi_game_gearbox("/data/roms/f355twn2.zip") && naomi_game_gearbox("F355.zip"));
+    CHECK(!naomi_game_gearbox("initd.zip") && !naomi_game_gearbox(NULL));
+    naomi_gearbox_reset();
+    CHECK(GEARBOX(pedals | BIT(BTN_START)) == BIT(BTN_START)); /* neutral, whatever the pedals do */
+    for (int g = 1; g <= 7; ++g)
+    {
+        const uint32_t in = GEAR[g < 6 ? g : 6];
+        CHECK(GEARBOX(up | pedals) == (up | in)); /* the paddle still reaches the other levels */
+        for (int i = 0; i < 90; ++i)              /* held: one gear only, and it stays there let go */
+            CHECK(GEARBOX(up) == (up | in));
+        CHECK(GEARBOX(pedals) == in);
+    }
+    CHECK(GEARBOX(down) == (down | GEAR[5]));
+    CHECK(GEARBOX(0) == GEAR[5]);
+    for (int i = 0; i < 40; ++i) /* held for less than the time neutral takes */
+        CHECK(GEARBOX(down) == (down | GEAR[4]));
+    CHECK(GEARBOX(0) == GEAR[4]);
+    for (int i = 0; i < 60; ++i)
+        GEARBOX(down);
+    CHECK(GEARBOX(0) == 0);
+    CHECK(GEARBOX(down) == down && GEARBOX(0) == 0); /* none below neutral */
+    CHECK(GEARBOX(up) == (up | GEAR[1]) && GEARBOX(0) == GEAR[1]);
+    naomi_gearbox_reset();
+    CHECK(GEARBOX(0) == 0);
+}
+
 static void paddles(const char *path, int left, int right)
 {
     int l, r;
@@ -196,15 +230,19 @@ int main(void)
     for (int i = 0; i < 700 && !READ(); ++i)
         wait_ms(10);
     CHECK(READ());
-    CHECK(gas == 0 && brake == 0 && steer == 0); /* 65535 before the first report is a pedal at rest */
+    CHECK(gas == 0 && brake == 0 && steer == 0 && plat_wheel_clutch() == 0); /* 65535 before the first report is a pedal at rest */
     play(50);
     CHECK(peek(&fake.force) == 0 && peek(&fake.resting) == 20); /* a game with no drive board */
 
-    LOCKED((fake.gas = 0, fake.brake = 0, fake.angle = 67.5f, fake.buttons = 0x80000000u | 0x4000 | 0x400 | 0x10));
+    LOCKED((fake.gas = 0, fake.brake = 0, fake.clutch = 0, fake.angle = 67.5f, fake.buttons = 0x80000000u | 0x4000 | 0x400 | 0x10));
     wait_ms(50);
     READ();
     CHECK(steer > 16300 && steer < 16450 && gas == 0 && brake == 0);
     CHECK(plat_wheel_buttons() == (BIT(BTN_CROSS) | BIT(BTN_L1) | BIT(BTN_UP)));
+    CHECK(plat_wheel_clutch() == 0);
+    LOCKED(fake.clutch = 40000);
+    wait_ms(50);
+    CHECK(plat_wheel_clutch() == 40000);
     LOCKED((fake.gas = 65535, fake.brake = 32768, fake.angle = -400.0f, fake.buttons = 0));
     wait_ms(50);
     READ();
@@ -316,6 +354,7 @@ int main(void)
     shoulders("inidv3cy.zip", BTN_CIRCLE, BTN_CROSS);
     shoulders("f355.zip", BTN_CROSS, BTN_CIRCLE);
     shoulders("f355twin.zip", BTN_CROSS, BTN_CIRCLE);
+    gearbox();
     shoulders("crzytaxi.zip", BTN_DOWN, BTN_UP);
     shoulders("ftspeed.zip", BTN_DOWN, BTN_UP);
     shoulders("maxspeed.zip", BTN_DOWN, BTN_UP);
