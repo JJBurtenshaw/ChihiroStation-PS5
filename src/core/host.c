@@ -743,6 +743,7 @@ bool stub_retro_unserialize(const void *, size_t);
 void *stub_retro_get_memory_data(unsigned);
 size_t stub_retro_get_memory_size(unsigned);
 void stub_retro_cheat_reset(void);
+void stub_split_screen(int players);
 void stub_retro_cheat_set(unsigned, bool, const char *);
 static const CoreApi STUB = CORE_API("Stub", stub_);
 #define APP_CORE (&STUB)
@@ -4812,6 +4813,9 @@ bool host_load(const char *game_path, const char *serial, const Paths *paths, co
 #endif
 #endif
     apply_settings_to_options(settings);
+#if defined(STATION_TEST_CORE) && defined(STATION_SPLIT_SCREEN)
+    stub_split_screen(host_split_players(SwanStationPS5_MAX_PADS)); /* (every test game is for up to four) */
+#endif
 #if defined(STATION_EMU_THREAD)
     emu_mode = settings->emu_thread % 3;
     emu_skip = 180; /* Automatic measures from the game's fourth second */
@@ -5313,6 +5317,20 @@ const struct retro_memory_map *host_memory_map(void)
 {
     return loaded && memory_map.num_descriptors ? &memory_map : NULL;
 }
+
+#if defined(STATION_SPLIT_SCREEN)
+static int split_players = 1;
+
+void host_set_split_players(int players)
+{
+    split_players = players;
+}
+
+int host_split_players(int game_max)
+{
+    return game_max < 2 ? 1 : split_players < game_max ? split_players : game_max;
+}
+#endif
 
 void host_set_pads(const PadState pads[SwanStationPS5_MAX_PADS])
 {

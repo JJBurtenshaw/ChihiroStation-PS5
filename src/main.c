@@ -4040,6 +4040,15 @@ void app_start_game(int index, bool resume)
     app.play_seconds = 0;
     host_set_gun(controls_gun_for(g, &app.settings));
     host_set_special(controls_special_for(g, &app.settings));
+#if defined(STATION_SPLIT_SCREEN)
+    {
+        const int players = controls_split_players(&app.settings, app.pads);
+        host_set_split_players(players);
+        SwanStationPS5_log("start: split screen %s, up to %d player(s)",
+                  app.settings.split_screen == SPLIT_AUTO ? "Auto" : app.settings.split_screen == SPLIT_OFF ? "Off" : "set",
+                  players);
+    }
+#endif
 #if defined(STATION_MD)
     host_set_md_multitap(controls_md_multitap_for(g, &app.settings));
 #endif
@@ -4205,6 +4214,9 @@ void app_start_bios(void)
     app.play_seconds = 0;
     host_set_gun(0);
     host_set_special(0);
+#if defined(STATION_SPLIT_SCREEN)
+    host_set_split_players(1);
+#endif
 #if defined(STATION_MD)
     host_set_md_multitap(0);
 #endif
