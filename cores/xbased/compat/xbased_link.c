@@ -7,8 +7,8 @@
  *   0x0606  the ring: a block's size, how many machines, which one this is, their addresses in their blocks' order
  *   0x0607  each frame: every machine's block (1 KiB) to all the others. The blocks are in the board's memory at
  *           0x1080000, one after the other; a machine writes its own there and finds the others' once it is answered
- * OutRun 2 and Special Tours use the same, but ask the board itself rather than its network part, don't ask with 0x0608
- * who is there, and have 1.5 KiB blocks, OutRun 2's (an older board's) at 0xD00000.
+ * OutRun 2, Special Tours and Ollie King use the same, but ask the board itself rather than its network part, don't ask
+ * with 0x0608 who is there, and have 1.5 KiB blocks, OutRun 2's (an older board's) at 0xD00000.
  * The machines go in step by the exchange: each one's is answered when all have asked. So it is waited for on a thread
  * of its own: the guest's CPU goes on, as with a real board, and takes the interrupt when the answer is there.
  * SPDX-License-Identifier: GPL-3.0-or-later
@@ -95,6 +95,12 @@ static uint64_t now_ns(void)
     return (uint64_t)t.tv_sec * 1000000000u + (uint64_t)t.tv_nsec;
 }
 
+/* The machine at an address, from its last number: that itself, or its last digit (Ollie King's 192.168.16.<group><id>) */
+static int machine_at(uint8_t last)
+{
+    return last > 10 ? last % 10 : last;
+}
+
 bool nc_link_command(uint16_t cmd, const uint8_t *in, uint8_t *o)
 {
     if (!nc_link_id()) {
@@ -109,7 +115,7 @@ bool nc_link_command(uint16_t cmd, const uint8_t *in, uint8_t *o)
         wr32(o + 4, 0);
         return true;
     case 0x0608: {
-        const int id = in[7];
+        const int id = machine_at(in[7]);
         bool up = false;
         if (id >= 1 && id <= MACHINES) {
             pthread_mutex_lock(&g_link->mu);
@@ -124,7 +130,7 @@ bool nc_link_command(uint16_t cmd, const uint8_t *in, uint8_t *o)
         const uint32_t size = (uint32_t)(in[4] | in[5] << 8);
         bool ok = size && size <= BLOCK && n >= 1 && n <= MACHINES && index < n && 16 + 4 * n <= 32;
         for (int i = 0; ok && i < n; i++) {
-            g_ids[i] = in[16 + 4 * i + 3];
+            g_ids[i] = machine_at(in[16 + 4 * i + 3]);
             ok = g_ids[i] >= 1 && g_ids[i] <= MACHINES;
         }
         ok = ok && g_ids[index] == g_id;
@@ -135,7 +141,11 @@ bool nc_link_command(uint16_t cmd, const uint8_t *in, uint8_t *o)
         pthread_mutex_lock(&g_link->mu);
         g_link->m[g_id].seq = 0;
         pthread_mutex_unlock(&g_link->mu);
-        nc_log("xbased-arcade", "link: a ring of %d machines, this one is number %d, blocks of %u%s", n, index, size, ok ? "" : ": refused");
+        static unsigned logged;                 /* (a game refused asks again and again) */
+        if (ok || logged++ < 10) {
+            nc_log("xbased-arcade", "link: a ring of %d machines, this one is number %d, blocks of %u%s", n, index, size,
+                   ok ? "" : ": refused");
+        }
         wr32(o + 4, ok ? 0 : 0xFFFFFFFFu);
         return true;
     }
@@ -212,6 +222,10 @@ static void *link_thread(void *arg)
         total += took;
         longest = took > longest ? took : longest;
         failed += !ok;
+        if (!ok && failed <= 20) {
+            nc_log("xbased-arcade", "link: exchange %llu failed: another machine's block didn't come in %.0f ms",
+                   (unsigned long long)n + 1, (double)took / 1e6);
+        }
         if (++n % 3600 == 0) {
             nc_log("xbased-arcade", "link: %llu exchanges, %llu failed; the last 3600 waited %.2f ms for the others, "
                    "%.1f at most", (unsigned long long)n, (unsigned long long)failed, (double)total / 3600 / 1e6,
@@ -274,6 +288,22 @@ bool nc_link_mem_write(uint32_t off, const uint8_t *buf, uint32_t len)
     return p != NULL;
 }
 
+/* Ollie King's count, group and number (from 0) as it reads them from its settings, on the stack: movzx ecx, [esp+15h] ;
+ * movzx edx, [esp+14h] ; movzx eax, [esp+16h]. The first and last become mov ecx / eax, <value>. */
+static unsigned link_code_ollie(uint8_t *code, uint32_t len)
+{
+    static const uint8_t READ[] = {0x0F, 0xB6, 0x4C, 0x24, 0x15, 0x0F, 0xB6, 0x54, 0x24, 0x14, 0x0F, 0xB6, 0x44, 0x24, 0x16};
+    uint8_t *p = memmem(code, len, READ, sizeof(READ));
+    if (!p) {
+        return 0;
+    }
+    p[0] = 0xB9, p[10] = 0xB8;
+    wr32(p + 1, LINKED);
+    wr32(p + 11, (uint32_t)g_id - 1);
+    nc_log("xbased-arcade", "link: the game's settings: machine %d of %d", g_id, LINKED);
+    return 2;
+}
+
 /* The three settings as OutRun 2 reads them for its link, one after the other:
  *     call group ; dec al ; mov [..], al ; call number ; dec al ; mov [..], al ; call count ; cmp al, 1
  * each function being mov eax, [setting] ; ret. The number's and the count's become mov eax, <value> ; ret, so the
@@ -303,5 +333,5 @@ unsigned nc_link_code(uint8_t *code, uint32_t len)
         done += 2;
         nc_log("xbased-arcade", "link: the game's settings: machine %d of %d", g_id, LINKED);
     }
-    return done;
+    return done + link_code_ollie(code, len);
 }

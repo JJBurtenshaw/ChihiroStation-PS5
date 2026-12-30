@@ -32,7 +32,7 @@ index 2e883ad..56a84c7 100644
      unsigned extension_count;
      void (*lock_queue)(void *user);
 diff --git a/native/arcade/baseboard.c b/native/arcade/baseboard.c
-index 0bc998a..24ae756 100644
+index 0bc998a..5924c82 100644
 --- a/native/arcade/baseboard.c
 +++ b/native/arcade/baseboard.c
 @@ -15,6 +15,7 @@
@@ -43,23 +43,26 @@ index 0bc998a..24ae756 100644
  #include "native/arcade/profiles.h"
  #include "native/core/nc.h"
  #include "native/core/vm.h"
-@@ -195,6 +196,54 @@ static void wheel_rest(Board *b, bool made)
+@@ -195,6 +196,57 @@ static void wheel_rest(Board *b, bool made)
      }
  }
  
-+/* Linked cabinets (xbased_link.h): each needs a PCB ID of its own, which an operator gives it in the test mode. In Maximum
-+ * Tune 2's settings (as above) it is the byte at 10, from 0: this machine's as its game starts, and in the game's own
++/* Linked cabinets (xbased_link.h): each needs a PCB ID of its own, which an operator gives it in the test mode. In the
++ * Maximum Tunes' settings (as above) it is the byte at 10, from 0: this machine's as its game starts, and in the game's own
 + * copy too when the game makes them anew. */
 +static void link_pcb_id(Board *b, bool made)
 +{
 +    const NcChihiroBootId *id = nc_chihiro_game();
 +    const int link = nc_link_id();
-+    if (!link || !id || memcmp(id->game_id, "SBKD", 4)) {
-+        return;
++    if (!link || !b->wheel_rest || !id) {
++        return;                                 /* (not a Maximum Tune) */
 +    }
++    char name[8];
++    memcpy(name, id->game_id, 4);
++    memcpy(name + 4, "0000", 4);
 +    uint8_t *m = b->nv + NV_MEM;
 +    for (uint32_t a = 0; a + 12 + 12 <= 0x10000; a += 4) {
-+        if (memcmp(m + a, "SBKD0000", 8)) {
++        if (memcmp(m + a, name, 8)) {
 +            continue;
 +        }
 +        const uint32_t size = (nc_rd32(m + a + 8) & 0xFFFF) * 4u;
@@ -98,7 +101,7 @@ index 0bc998a..24ae756 100644
  /* The Maximum Tunes want their card reader's heads cleaned every few days:
   * their settings keep the day it was last done (the first boot's at first),
   * and once that is too long ago the game stops as it starts, "Please clean
-@@ -313,6 +362,7 @@ static void nv_load(Board *b)
+@@ -313,6 +365,7 @@ static void nv_load(Board *b)
      }
      free_play(b);
      wheel_rest(b, false);
@@ -106,7 +109,7 @@ index 0bc998a..24ae756 100644
      card_cleaned(b);
  }
  
-@@ -731,6 +781,7 @@ static int board_data(NcUsbDev *d, bool in, int ep, uint8_t *buf, int len)
+@@ -731,6 +784,7 @@ static int board_data(NcUsbDev *d, bool in, int ep, uint8_t *buf, int len)
          e->remain -= n;
          if (ep == 3 && !e->remain) {
              wheel_rest(b, true);
@@ -258,6 +261,49 @@ index e715c7c..adc1f88 100644
      if (sig == SIGFPE) {
          /* A guest DIV/IDIV's divide error (fault_win.c): to the title's
           * handlers, as the Xbox kernel hands it (a divisor of zero, or a
+diff --git a/native/dev/ohci.c b/native/dev/ohci.c
+index 5f8ca85..bc846bc 100644
+--- a/native/dev/ohci.c
++++ b/native/dev/ohci.c
+@@ -134,6 +134,7 @@ typedef struct Ohci {
+     uint32_t hcca, ctrl_head, ctrl_cur, bulk_head, bulk_cur, per_cur;
+     uint32_t done;
+     int done_count;
++    unsigned wdh_waited;        /* frames held for the guest to take the done queue (done_untaken) */
+     uint32_t fi, fsmps, fit, pstart, lst;
+     uint16_t frame_number;
+     uint64_t frame_t0_ns;
+@@ -602,8 +603,30 @@ static bool service_list(Ohci *o, uint32_t head, bool periodic)
+     return active;
+ }
+ 
++/* The controller waits for the guest to take the last done queue (a second at most) before it goes on. A real one goes on
++ * and keeps what it retires meanwhile, as it does here too: but its interrupt is taken within the millisecond. With the
++ * guest's interrupts held up for many (a slow host, a long translation), the driver could cancel a transfer whose
++ * descriptor was retired and not handed over yet: it isn't at its endpoint then, and the driver walked off the end of the
++ * list (both Maximum Tunes, as a race loaded: a crash at the address 8 below RAM's). */
++#define WDH_WAIT 1000
++static bool done_untaken(Ohci *o)
++{
++    if (!(o->intr_status & INT_WDH) || !(o->intr & INT_WDH) || o->wdh_waited >= WDH_WAIT) {
++        if (!(o->intr_status & INT_WDH)) {
++            o->wdh_waited = 0;
++        }
++        return false;
++    }
++    o->wdh_waited++;
++    return true;
++}
++
+ static void frame(Ohci *o)
+ {
++    if (done_untaken(o)) {
++        update_irq(o);
++        return;
++    }
+     o->frames++;
+     if (o->frames % 10000 == 0) {
+         /* the stack's health every 10 s: a title whose USB stops polling
 diff --git a/native/hle/glue.c b/native/hle/glue.c
 index c0596f2..f813875 100644
 --- a/native/hle/glue.c

@@ -93,7 +93,8 @@ int chihiro_link_players(const char *game_path)
 {
     const char *slash = game_path ? strrchr(game_path, '/') : NULL;
     const char *name = slash ? slash + 1 : game_path;
-    static const char *const SETS[] = {"wangmid2", "outr2"}; /* Wangan Midnight Maximum Tune 2; OutRun 2, Special Tours */
+    static const char *const SETS[] = {"wangmid", "outr2", "ollie"}; /* Wangan Midnight Maximum Tune 1 and 2; OutRun 2, Special
+                                                                    * Tours; Ollie King */
     for (size_t i = 0; name && i < sizeof(SETS) / sizeof(SETS[0]); ++i)
         if (!strncasecmp(name, SETS[i], strlen(SETS[i])))
             return 2;
