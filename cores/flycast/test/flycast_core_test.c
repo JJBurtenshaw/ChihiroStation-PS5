@@ -34,6 +34,7 @@ void fc_retro_get_system_av_info(struct retro_system_av_info *);
 void fc_retro_get_system_info(struct retro_system_info *);
 void fc_retro_set_controller_port_device(unsigned, unsigned);
 void fc_retro_run(void);
+void fc_retro_reset(void);
 size_t fc_retro_serialize_size(void);
 bool fc_retro_serialize(void *, size_t);
 bool fc_retro_unserialize(const void *, size_t);
@@ -52,7 +53,11 @@ size_t fc_retro_get_memory_size(unsigned);
     bool fc##n##_retro_load_game(const struct retro_game_info *);                                                      \
     void fc##n##_retro_unload_game(void);                                                                              \
     void fc##n##_retro_run(void);                                                                                      \
+    void fc##n##_retro_reset(void);                                                                                    \
     void fc##n##_flycast_multiboard_setup(void *(*shared)(size_t), int board, int slaves);                             \
+    void fc##n##_flycast_multiboard_stop(void);                                                                        \
+    void fc##n##_flycast_link_setup(void *(*shared)(size_t), int node);                                                \
+    void fc##n##_flycast_link_stop(void);                                                                              \
     void fc##n##_flycast_multiboard_service(void);                                                                     \
     void fc##n##_flycast_multiboard_idle(void (*idle)(void));                                                          \
     void fc##n##_flycast_vulkan_share(PFN_vkGetInstanceProcAddr, VkInstance, VkDevice);
@@ -61,6 +66,8 @@ SLAVE_COPY(3)
 SLAVE_COPY(4)
 void flycast_multiboard_setup(void *(*shared)(size_t), int board, int slaves);
 void flycast_multiboard_stop(void);
+void flycast_link_setup(void *(*shared)(size_t), int node);
+void flycast_link_stop(void);
 void flycast_multiboard_service(void);
 void flycast_multiboard_idle(void (*idle)(void));
 bool flycast_booting(void);
@@ -352,6 +359,23 @@ static void *shared_memory(size_t size)
         shared_block = calloc(1, size);
     return shared_block;
 }
+/* FC_LINK=1: two linked Twin cabinets, each a master and its slave: this one's boards, then the other's master (copy 3)
+ * and slave (copy 4), with a block of their own, and one for the link between the cabinets.
+ * FC_LINK=2: two linked cabinets of one board each (Virtual-On, SlashOut): the second is copy 2 */
+static int linked;
+static void *shared_block2, *link_block;
+static void *shared_memory2(size_t size)
+{
+    if (!shared_block2)
+        shared_block2 = calloc(1, size);
+    return shared_block2;
+}
+static void *link_memory(size_t size)
+{
+    if (!link_block)
+        link_block = calloc(1, size);
+    return link_block;
+}
 static bool slave_env(int slave, unsigned cmd, void *data)
 {
     switch (cmd)
@@ -438,13 +462,14 @@ static void idle(void)
     flycast_multiboard_service();
     if (slaves_running > 0)
         fc2_flycast_multiboard_service();
-    if (slaves_running > 1)
+    if (slaves_running > 1) /* (three) */
     {
         fc3_flycast_multiboard_service();
         fc4_flycast_multiboard_service();
     }
 }
 
+static int16_t state_seat2(unsigned port, unsigned dev, unsigned idx, unsigned id);
 static bool slave_start(int slave, int slaves, const char *game)
 {
     slave_interface[slave] = hw_interface;
@@ -454,8 +479,16 @@ static bool slave_start(int slave, int slaves, const char *game)
     slave_core[slave].set_audio_sample(sample2);
     slave_core[slave].set_audio_sample_batch(slave_batch[slave]);
     slave_core[slave].set_input_poll(poll);
-    slave_core[slave].set_input_state(state2);
-    slave_core[slave].multiboard_setup(shared_memory, slave + 1, slaves);
+    const bool master2 = linked && slave == 2 - linked;
+    slave_core[slave].set_input_state(master2 ? state_seat2 : state2);
+    if (linked == 2)
+        slave_core[slave].multiboard_setup(NULL, 0, 1);
+    else if (linked && slave > 0)
+        slave_core[slave].multiboard_setup(shared_memory2, slave - 1, 1);
+    else
+        slave_core[slave].multiboard_setup(shared_memory, slave + 1, linked ? 1 : slaves);
+    if (master2)
+        (linked == 2 ? fc2_flycast_link_setup : fc3_flycast_link_setup)(link_memory, 1);
     slave_core[slave].init();
     static char path[1024];
     snprintf(path, sizeof(path), "%s", game);
@@ -464,7 +497,7 @@ static bool slave_start(int slave, int slaves, const char *game)
     const bool deluxe = !strcmp(name, "f355.zip"); /* (its BIOS set is its own) */
     snprintf(name, sizeof(path) - (size_t)(name - path), "%s",
              getenv("FC_SLAVE_BIOS") ? getenv("FC_SLAVE_BIOS") : deluxe ? "f355dlx" : "f355bios");
-    struct retro_game_info gi = {path, NULL, 0, NULL};
+    struct retro_game_info gi = {master2 ? game : path, NULL, 0, NULL};
     if (!slave_core[slave].load_game(&gi))
     {
         printf("FAIL: slave board %d's load (%s)\n", slave + 1, path);
@@ -495,16 +528,43 @@ static void haptic(int effect, float a, float b, unsigned ms)
     printf("frame %u: force feedback: %s %.3f %.3f %u ms\n", frame_now, names[effect], a, b, ms);
 }
 /* After 20 s, a coin; from 30 s, Start pressed every 2 s, as a player would, so the game leaves its title screen */
-static int16_t state(unsigned port, unsigned dev, unsigned idx, unsigned id)
+static int16_t state_of(int seat, unsigned port, unsigned dev, unsigned idx, unsigned id)
 {
+    /* FC_GAS="<from>:<to>" (FC_GAS2, the second seat's): the accelerator held between these frames (before them,
+     * pressed now and then as below);
+     * FC_STEER, FC_STEER2="<from>:<to>:<-32767 to 32767>,...": the wheel turned */
+    const char *gas = getenv(seat ? "FC_GAS2" : "FC_GAS"), *steer = getenv(seat ? "FC_STEER2" : "FC_STEER");
+    if (port == 0 && dev == RETRO_DEVICE_ANALOG && idx == RETRO_DEVICE_INDEX_ANALOG_BUTTON && gas)
+    {
+        unsigned from = 0, to = 0;
+        if (sscanf(gas, "%u:%u", &from, &to) == 2 && frame_now >= from)
+            return id == RETRO_DEVICE_ID_JOYPAD_R2 && frame_now < to ? 0x7fff : 0;
+    }
+    if (port == 0 && dev == RETRO_DEVICE_ANALOG && idx == RETRO_DEVICE_INDEX_ANALOG_LEFT && id == RETRO_DEVICE_ID_ANALOG_X)
+        for (const char *k = steer; k && *k; k = strchr(k, ','), k = k ? k + 1 : NULL)
+        {
+            unsigned from = 0, to = 0;
+            int x = 0;
+            if (sscanf(k, "%u:%u:%d", &from, &to, &x) == 3 && frame_now >= from && frame_now < to)
+                return (int16_t)x;
+        }
     /* a racing game's pedal (R2's analog side): pressed now and then, as Start is, to get through its menus */
     if (port == 0 && dev == RETRO_DEVICE_ANALOG && idx == RETRO_DEVICE_INDEX_ANALOG_BUTTON && id == RETRO_DEVICE_ID_JOYPAD_R2)
         return frame_now >= 1800 && frame_now % 240 >= 60 && frame_now % 240 < 72 ? 0x7fff : 0;
+    /* FC_BALL, FC_BALL2="<from>:<to>:<x>:<y>,...": a trackball rolled that far each frame */
+    if (port == 0 && dev == RETRO_DEVICE_MOUSE && (id == RETRO_DEVICE_ID_MOUSE_X || id == RETRO_DEVICE_ID_MOUSE_Y))
+        for (const char *k = getenv(seat ? "FC_BALL2" : "FC_BALL"); k && *k; k = strchr(k, ','), k = k ? k + 1 : NULL)
+        {
+            unsigned from = 0, to = 0;
+            int x = 0, y = 0;
+            if (sscanf(k, "%u:%u:%d:%d", &from, &to, &x, &y) == 4 && frame_now >= from && frame_now < to)
+                return (int16_t)(id == RETRO_DEVICE_ID_MOUSE_X ? x : y);
+        }
     if (port != 0 || dev != RETRO_DEVICE_JOYPAD)
         return 0;
     /* FC_KEYS="<frame>:<button id>,...": a button pressed for 6 frames from each frame (the test menu: L3 14 test,
      * R3 15 service), the coin and Start presses off */
-    const char *keys = getenv("FC_KEYS");
+    const char *keys = getenv(seat ? "FC_KEYS2" : "FC_KEYS");
     if (keys)
     {
         int mask = 0;
@@ -521,6 +581,11 @@ static int16_t state(unsigned port, unsigned dev, unsigned idx, unsigned id)
         return (int16_t)((coin ? 1 << RETRO_DEVICE_ID_JOYPAD_SELECT : 0) | (start ? 1 << RETRO_DEVICE_ID_JOYPAD_START : 0));
     return (id == RETRO_DEVICE_ID_JOYPAD_SELECT && coin) || (id == RETRO_DEVICE_ID_JOYPAD_START && start);
 }
+static int16_t state(unsigned port, unsigned dev, unsigned idx, unsigned id) { return state_of(0, port, dev, idx, id); }
+static int16_t state_seat2(unsigned port, unsigned dev, unsigned idx, unsigned id)
+{
+    return state_of(1, port, dev, idx, id);
+}
 
 static double now(void)
 {
@@ -536,6 +601,7 @@ int main(int argc, char **argv)
         printf("usage: %s <game.zip> <system folder> [frames] [picture every N frames]\n", argv[0]);
         return 2;
     }
+    setvbuf(stdout, NULL, _IOLBF, 0);
     const char *game = argv[1];
     sysdir = argv[2];
     const unsigned total = argc > 3 ? (unsigned)atoi(argv[3]) : 1800, every = argc > 4 ? (unsigned)atoi(argv[4]) : 600;
@@ -554,9 +620,12 @@ int main(int argc, char **argv)
     fc_retro_init();
     if (getenv("FC_WHEEL"))
         flycast_haptic_callback(haptic);
-    const int multiboard = getenv("FC_MULTIBOARD") ? atoi(getenv("FC_MULTIBOARD")) >= 3 ? 3 : 1 : 0; /* slaves */
+    linked = getenv("FC_LINK") ? atoi(getenv("FC_LINK")) >= 2 ? 2 : 1 : 0;
+    const int multiboard = linked ? linked == 2 ? 1 : 3 : getenv("FC_MULTIBOARD") ? atoi(getenv("FC_MULTIBOARD")) >= 3 ? 3 : 1 : 0; /* slaves */
     if (multiboard)
-        flycast_multiboard_setup(shared_memory, 0, multiboard);
+        flycast_multiboard_setup(linked == 2 ? NULL : shared_memory, 0, linked ? 1 : multiboard);
+    if (linked)
+        flycast_link_setup(link_memory, 0);
     struct retro_game_info gi = {game, NULL, 0, NULL};
     if (!fc_retro_load_game(&gi))
     {
@@ -590,6 +659,22 @@ int main(int argc, char **argv)
     bool picture = false;
     for (frame_now = 1; frame_now <= total; ++frame_now)
     {
+        /* FC_RESET=<frame>: Reset, as the app does it: player 2's seat after player 1's */
+        if (getenv("FC_RESET") && frame_now == (unsigned)atoi(getenv("FC_RESET")))
+        {
+            printf("frame %u: reset\n", frame_now);
+            if (multiboard)
+                flycast_multiboard_stop();
+            if (linked)
+            {
+                if (linked == 1)
+                    fc3_flycast_multiboard_stop();
+                flycast_link_stop();
+            }
+            fc_retro_reset();
+            if (linked)
+                (linked == 2 ? fc2_retro_reset : fc3_retro_reset)();
+        }
         const bool booting = flycast_booting();
         fc_retro_run();
         if (booting && !flycast_booting())
@@ -610,8 +695,28 @@ int main(int argc, char **argv)
                 snprintf(path, sizeof(path), "slave%d-%05u.ppm", i + 1, frame_now);
                 picture = write_picture_of(&slave_shown[i], path) || picture;
             }
+            /* two linked seats' screens side by side, as the app shows them */
+            const Shown *const seat1 = linked == 2 ? &shown : &slave_shown[0];
+            const Shown *const seat2 = linked == 2 ? &slave_shown[0] : &slave_shown[2];
+            if (linked && seat1->whole.image_view && seat2->whole.image_view)
+            {
+                const struct retro_vulkan_image screens[3] = {seat1->whole, seat2->whole, seat1->whole};
+                const struct retro_vulkan_image *two =
+                    wall_draw(&hw_interface, screens, (int)fw, (int)fh, WALL_TWO, 1920, 1080);
+                if (two)
+                {
+                    const Shown both = {.image = two->create_info.image,
+                                        .layout = two->image_layout,
+                                        .format = two->create_info.format};
+                    const unsigned w = fw, h = fh;
+                    snprintf(path, sizeof(path), "two-%05u.ppm", frame_now);
+                    fw = 1920, fh = 1080;
+                    write_picture_of(&both, path);
+                    fw = w, fh = h;
+                }
+            }
             /* a deluxe cabinet's three screens in one picture, each view of the app's (wall<view>-<n>.ppm) */
-            for (int view = 0; multiboard == 3 && view < WALL_VIEWS; ++view)
+            for (int view = 0; multiboard == 3 && !linked && view < WALL_VIEWS; ++view)
             {
                 struct retro_vulkan_image screens[3];
                 bool ready = true;
@@ -642,8 +747,9 @@ int main(int argc, char **argv)
 
     size_t ss = fc_retro_serialize_size();
     void *st = malloc(ss);
-    bool ok = ss && fc_retro_serialize(st, ss) && fc_retro_unserialize(st, ss);
-    printf("state %zu bytes: %s\n", ss, ok ? "saved and restored" : "FAIL");
+    /* (a game on linked boards has no states in the app: one board stopped alone may wait for another for ever) */
+    bool ok = multiboard || (ss && fc_retro_serialize(st, ss) && fc_retro_unserialize(st, ss));
+    printf("state %zu bytes: %s\n", ss, multiboard ? "not for linked boards" : ok ? "saved and restored" : "FAIL");
     for (unsigned i = 0; i < 10; ++i)
     {
         fc_retro_run();
@@ -654,6 +760,12 @@ int main(int argc, char **argv)
     wall_close();
     if (multiboard)
     {
+        if (linked)
+        {
+            flycast_link_stop();
+            if (linked == 1)
+                fc3_flycast_multiboard_stop();
+        }
         flycast_multiboard_stop();
         flycast_multiboard_idle(NULL);
         fc2_flycast_multiboard_idle(NULL);
