@@ -4082,12 +4082,16 @@ void host_set_arcade_set(const char *path)
  * master reads the second controller, both seats' screens are shown side by side, and each is heard from its side.
  *
  * Virtual-On, SlashOut, Spikers Battle, Spawn and OutTrigger link cabinets of one board each, by the same network boards (mb_pair): two seats too, but no
- * slaves: the app's copies are player 1's board and player 2's, both the game itself. */
+ * slaves: the app's copies are player 1's board and player 2's, both the game itself.
+ *
+ * Sega Driving Simulator (mb_sim) is one car over three screens, a complete board for each, all running the game (its
+ * ROM is kept once) and linked by the same network boards, in a ring of three: the app's copies are the middle screen's
+ * board, which has the car's controls, then the right one's and the left one's. */
 void flycast_multiboard_setup(void *(*shared)(size_t size), int board, int slaves);
 void flycast_multiboard_stop(void);
 void flycast_multiboard_service(void);
 void flycast_multiboard_idle(void (*idle)(void));
-void flycast_link_setup(void *(*shared)(size_t size), int node);
+void flycast_link_setup(void *(*shared)(size_t size), int node, int count);
 void flycast_link_stop(void);
 
 #define MB_SLAVES 3
@@ -4110,7 +4114,7 @@ typedef struct
     void (*reset)(void);
     void (*setup)(void *(*shared)(size_t size), int board, int slaves);
     void (*stop)(void);
-    void (*link_setup)(void *(*shared)(size_t size), int node);
+    void (*link_setup)(void *(*shared)(size_t size), int node, int count);
     void (*service)(void);
     void (*idle)(void (*idle)(void));
     void (*vulkan_share)(PFN_vkGetInstanceProcAddr gipa, VkInstance instance, VkDevice device);
@@ -4131,7 +4135,7 @@ typedef struct
     void fc##n##_retro_reset(void);                                                                                    \
     void fc##n##_flycast_multiboard_setup(void *(*shared)(size_t size), int board, int slaves);                        \
     void fc##n##_flycast_multiboard_stop(void);                                                                        \
-    void fc##n##_flycast_link_setup(void *(*shared)(size_t size), int node);                                           \
+    void fc##n##_flycast_link_setup(void *(*shared)(size_t size), int node, int count);                                \
     void fc##n##_flycast_multiboard_service(void);                                                                     \
     void fc##n##_flycast_multiboard_idle(void (*idle)(void));                                                          \
     void fc##n##_flycast_vulkan_share(PFN_vkGetInstanceProcAddr gipa, VkInstance instance, VkDevice device);
@@ -4160,6 +4164,7 @@ typedef struct
 static int mb_slaves;     /* the other boards running, besides the first master: 0, 1 or 3 */
 static bool mb_twin;      /* they are two linked seats, one for each player */
 static bool mb_pair;      /* (with mb_twin) seats of one board each: no slaves */
+static bool mb_sim;       /* they are the side screens of a cabinet whose first board draws the middle one */
 static bool mb_rendering; /* their renderers made (mb_hw.context_reset) */
 static int mb_view;       /* what is shown: MULTIBOARD_* (host.h) */
 static struct retro_hw_render_callback mb_hw[MB_SLAVES];
@@ -4212,6 +4217,8 @@ static int mb_set_slaves(const char *set)
 {
     if (mb_pair)
         return 1; /* (player 2's board) */
+    if (!strcasecmp(set, "sgdrvsim"))
+        return 2;
     if (!strcasecmp(set, "f355") || !strcasecmp(set, "f355twn2") || mb_twin)
         return 3;
     return !strcasecmp(set, "f355twin") || !strcasecmp(set, "f355twinp") ? 1 : 0;
@@ -4272,7 +4279,7 @@ static size_t mb_sound_add(int board, const int16_t *data, size_t frames)
 {
     const size_t at = mb_sound_has[board], room = MB_SOUND_MAX - at, n = frames < room ? frames : room;
     /* two seats: each louder on its own side, and both together about as loud as one alone (in 256ths) */
-    const bool seat2 = board != MB_MASTER && board >= MB_SEAT2;
+    const bool seat2 = mb_twin && board != MB_MASTER && board >= MB_SEAT2;
     const int left = !mb_twin ? 256 : seat2 ? 77 : 205, right = !mb_twin ? 256 : seat2 ? 205 : 77;
     for (size_t i = 0; i < n; ++i)
     {
@@ -4461,12 +4468,10 @@ static void mb_idle(void)
 static void mb_slaves_end(int count)
 {
     flycast_multiboard_stop(); /* none waits for the others from here */
-    if (mb_twin)
-    {
+    if (mb_twin || mb_sim)
         flycast_link_stop();
-        if (count > MB_SEAT2)
-            MB_CORES[MB_SEAT2].stop();
-    }
+    if (mb_twin && count > MB_SEAT2)
+        MB_CORES[MB_SEAT2].stop();
     flycast_multiboard_idle(NULL);
     for (int i = 0; i < count; ++i)
         MB_CORES[i].idle(NULL);
@@ -4485,7 +4490,9 @@ static bool mb_start(const char *game_path, int slaves, char *error, size_t erro
     char *slash = strrchr(path, '/'), *name = slash ? slash + 1 : path;
     const char *bios = strcasecmp(naomi_set, "f355") ? "f355bios" : "f355dlx";
     snprintf(name, sizeof(path) - (size_t)(name - path), "%s", bios);
-    if (mb_pair)
+    if (mb_sim)
+        SwanStationPS5_log("host: multiboard: three linked boards, a screen each");
+    else if (mb_pair)
         SwanStationPS5_log("host: multiboard: two linked cabinets");
     else if (mb_twin)
         SwanStationPS5_log("host: multiboard: two linked seats, their screen boards from %s", path);
@@ -4502,21 +4509,23 @@ static bool mb_start(const char *game_path, int slaves, char *error, size_t erro
         c->set_input_poll(mb_poll);
         const bool seat2 = mb_twin && i == MB_SEAT2; /* (its master: the game itself) */
         c->set_input_state(seat2 ? mb_input_seat2 : mb_input);
-        if (mb_pair)
+        if (mb_pair || mb_sim)
             c->setup(NULL, 0, 1);
         else if (mb_twin && i >= MB_SEAT2)
             c->setup(mb_shared_seat2, i - MB_SEAT2, 1);
         else
             c->setup(mb_shared, i + 1, mb_twin ? 1 : slaves);
-        c->link_setup(seat2 ? mb_shared_seats : NULL, seat2 ? 1 : -1);
+        c->link_setup(seat2 || mb_sim ? mb_shared_seats : NULL, seat2 ? 1 : mb_sim ? i + 1 : -1, mb_sim ? 3 : 2);
         c->init();
-        struct retro_game_info info = {seat2 ? game_path : path, NULL, 0, NULL};
+        struct retro_game_info info = {seat2 || mb_sim ? game_path : path, NULL, 0, NULL};
         if (!c->load_game(&info))
         {
             c->deinit();
             mb_slaves_end(i);
             if (seat2)
                 snprintf(error, error_size, "Player 2's side of the game didn't start.");
+            else if (mb_sim)
+                snprintf(error, error_size, "The game's side screens didn't start.");
             else
                 snprintf(error, error_size, "The game's screen boards didn't start: %s.zip is needed beside the game.",
                          bios);
@@ -4544,6 +4553,8 @@ static int mb_shown_board(void)
         return -1;
     if (mb_view == MULTIBOARD_MAIN)
         return MB_MASTER;
+    if (mb_sim)
+        return mb_view < MULTIBOARD_MIDDLE ? -1 : MB_MASTER;
     return mb_slaves == MB_SLAVES && mb_view < MULTIBOARD_MIDDLE ? -1 : 0;
 }
 
@@ -4565,7 +4576,9 @@ static void mb_show(bool changed)
     }
     bool fresh = changed, started = true;
     struct retro_vulkan_image screens[MB_SLAVES];
-    int from[MB_SLAVES] = {0, 1, 2}; /* the boards shown */
+    int from[MB_SLAVES] = {0, 1, 2}; /* the boards shown: in the middle, on the left and on the right */
+    if (mb_sim)
+        from[0] = MB_MASTER, from[1] = 1, from[2] = 0;
     if (mb_twin) /* player 1's and player 2's screen boards, or main boards (the third isn't drawn) */
     {
         const bool main_boards = mb_view == MULTIBOARD_MAIN;
@@ -4646,18 +4659,19 @@ static void mb_reset(void)
 {
     flycast_multiboard_stop();
     if (mb_twin)
-    {
         MB_CORES[MB_SEAT2].stop();
+    if (mb_twin || mb_sim)
         flycast_link_stop();
-    }
     core->reset();
     if (mb_twin)
         MB_CORES[MB_SEAT2].reset();
+    for (int i = 0; mb_sim && i < mb_slaves; ++i)
+        MB_CORES[i].reset();
 }
 
 int host_multiboard_screens(void)
 {
-    return mb_slaves && mb_twin ? 2 : mb_slaves;
+    return mb_slaves && mb_twin ? 2 : mb_slaves && mb_sim ? 3 : mb_slaves;
 }
 
 bool host_multiboard_views(void)
@@ -4803,12 +4817,13 @@ bool host_load(const char *game_path, const char *serial, const Paths *paths, co
 #if defined(SwanStationPS5_VULKAN)
     mb_twin = mb_set_twin(naomi_set, settings->f355_seats);
     mb_pair = mb_twin && mb_set_pair(naomi_set);
+    mb_sim = !strcasecmp(naomi_set, "sgdrvsim");
     if (mb_set_slaves(naomi_set))
     {
         mb_blocks_clear();
-        flycast_multiboard_setup(mb_pair ? NULL : mb_shared, 0, mb_twin ? 1 : mb_set_slaves(naomi_set));
+        flycast_multiboard_setup(mb_pair || mb_sim ? NULL : mb_shared, 0, mb_twin ? 1 : mb_set_slaves(naomi_set));
     }
-    flycast_link_setup(mb_twin ? mb_shared_seats : NULL, mb_twin ? 0 : -1);
+    flycast_link_setup(mb_twin || mb_sim ? mb_shared_seats : NULL, mb_twin || mb_sim ? 0 : -1, mb_sim ? 3 : 2);
 #endif
 #endif
     apply_settings_to_options(settings);
@@ -5138,6 +5153,22 @@ const char *flycast_control_name(int lightgun, unsigned id, int pedal);
 bool host_booting(void)
 {
     return loaded && flycast_booting();
+}
+
+/* The first board has the car's switches; the game tells the dashboard its needles from a side screen's */
+bool flycast_drive_panel(HostCar *out);
+bool fc2_flycast_drive_panel(HostCar *out);
+bool fc3_flycast_drive_panel(HostCar *out);
+bool host_car(HostCar *out)
+{
+    if (!loaded || !flycast_drive_panel(out))
+        return false;
+    HostCar side[2];
+    fc2_flycast_drive_panel(&side[0]);
+    fc3_flycast_drive_panel(&side[1]);
+    for (int i = 0; i < 2 && out->speed < 0; ++i)
+        out->speed = side[i].speed, out->rpm = side[i].rpm;
+    return true;
 }
 
 /* Flycast's names are in capitals ("LIGHT PUNCH"): as the app writes its own ("Light Punch"), the short ones left */
