@@ -346,6 +346,7 @@ static void game_map_load(const Game *g)
     game_map_on = false;
 #if defined(STATION_NAOMI)
     game_own_buttons = g ? naomi_game_buttons(g->path) : NULL;
+    naomi_gearbox_reset();
 #endif
     str_copy(game_map_id, sizeof(game_map_id), g ? g->id : "");
     if (!game_map_id[0])
@@ -4935,6 +4936,10 @@ static void game_screen(PadState *pads)
         pads[i].buttons = map_buttons(pads[i].buttons & ~BIT(BTN_MENU));
 #if defined(STATION_WHEEL) && defined(STATION_NAOMI)
         pads[i].buttons |= wheel_paddle_buttons(pads[i].wheel_paddles);
+#endif
+#if defined(STATION_NAOMI)
+        if (i == 0 && app.game && naomi_game_gearbox(app.game->path))
+            pads[i].buttons = naomi_gearbox_buttons(pads[i].buttons, app.dt);
 #endif
 #if defined(STATION_GAME_BUTTONS)
         {

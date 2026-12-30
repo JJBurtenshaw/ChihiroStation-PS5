@@ -231,9 +231,13 @@ mkdir -p "$work"
 "$lld" -r -o "$work/xbased.o" "${objects[@]}"
 "$nm" --defined-only --extern-only "$work/xbased.o" | awk '{print $NF}' | grep -E '^retro_' | sort -u >"$work/api.txt"
 grep -q '^retro_run$' "$work/api.txt" || { echo "no retro_* symbols in xbased's core" >&2; exit 1; }
-sed 's/.*/& xbased_&/' "$work/api.txt" >"$work/rename.txt"
 "$objcopy" --keep-global-symbols="$work/api.txt" "$work/xbased.o" "$work/xbased-local.o"
-"$objcopy" --redefine-syms="$work/rename.txt" "$work/xbased-local.o" "$work/xbased-ps5.o"
+# twice, xbased_retro_* and xbased2_retro_*: xbased is one machine for the whole program, and linked cabinets are two
+# (src/core/chihiro_linked.c). Everything else of a copy is its own.
 rm -f "$out/libxbased.a"
-"$ar" rcs "$out/libxbased.a" "$work/xbased-ps5.o"
+for copy in xbased xbased2; do
+    sed "s/.*/& ${copy}_&/" "$work/api.txt" >"$work/rename-$copy.txt"
+    "$objcopy" --redefine-syms="$work/rename-$copy.txt" "$work/xbased-local.o" "$work/$copy-ps5.o"
+    "$ar" rcs "$out/libxbased.a" "$work/$copy-ps5.o"
+done
 ls -l "$out/libxbased.a"

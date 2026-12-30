@@ -12,6 +12,11 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* Settings > Controls > Split screen before it is set: Auto, unless the app's profile says otherwise (docs/STATION.md) */
+#if !defined(STATION_SPLIT_DEFAULT)
+#define STATION_SPLIT_DEFAULT SPLIT_AUTO
+#endif
+
 void config_defaults(Settings *s)
 {
     memset(s, 0, sizeof(*s));
@@ -126,7 +131,7 @@ void config_defaults(Settings *s)
     s->touchpad_aim = false;
     s->f355_view = 0; /* as in the cabinet */
     s->f355_seats = 0; /* two with a second controller */
-    s->split_screen = SPLIT_AUTO;
+    s->split_screen = STATION_SPLIT_DEFAULT;
     s->racing_triggers = false;
     for (int i = 0; i < 16; ++i)
         s->button_map[i] = (int8_t)i;
@@ -565,10 +570,15 @@ static bool config_apply(Settings *s, const char *path)
         else if (strcmp(key, "f355_seats") == 0)
             s->f355_seats = atoi(value) >= 0 && atoi(value) < 3 ? atoi(value) : 0;
         else if (strcmp(key, "split_players") == 0)
-            s->split_screen = atoi(value) >= SPLIT_AUTO && atoi(value) <= SwanStationPS5_MAX_PADS ? atoi(value) : SPLIT_AUTO;
-        else if (strcmp(key, "split_screen") == 0) /* 1.4.0's first test builds, which wrote their default, Off: only the
-                                                    * other values were chosen */
-            s->split_screen = atoi(value) > SPLIT_OFF && atoi(value) <= SwanStationPS5_MAX_PADS ? atoi(value) : SPLIT_AUTO;
+            s->split_screen = atoi(value) >= SPLIT_AUTO && atoi(value) <= SwanStationPS5_MAX_PADS ? atoi(value) : STATION_SPLIT_DEFAULT;
+        else if (strcmp(key, "split_screen") == 0) /* the name it was first saved under */
+        {
+            s->split_screen = atoi(value) >= SPLIT_AUTO && atoi(value) <= SwanStationPS5_MAX_PADS ? atoi(value) : STATION_SPLIT_DEFAULT;
+#if defined(STATION_STUB)
+            if (s->split_screen == SPLIT_OFF) /* the default 1.4.0's first test builds wrote for everyone, not a choice */
+                s->split_screen = STATION_SPLIT_DEFAULT;
+#endif
+        }
         else if (strcmp(key, "touchpad_aim") == 0)
             s->touchpad_aim = as_bool(value);
         else if (strcmp(key, "run_ahead") == 0)
