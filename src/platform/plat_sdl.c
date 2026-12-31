@@ -923,6 +923,23 @@ void plat_pad_triggers(int port, PlatTrigger l2, PlatTrigger r2)
         }
         return;
     }
+    /* The driver lists a controller for every signed-in user, switched on or not (pad_on), and one that is off keeps no
+     * effect: those switched on during the game (another player's, or one that had gone to sleep) are given theirs then */
+    static uint64_t looked[SwanStationPS5_MAX_PADS];
+    static bool on[SwanStationPS5_MAX_PADS];
+    const uint64_t now = plat_ticks_us();
+    if (!looked[i] || now - looked[i] >= 500000)
+    {
+        looked[i] = now;
+        Ps5PadBuffer b;
+        memset(&b, 0, sizeof(b));
+        const bool is_on = scePadReadState(h, &b) == 0 && b.d.connected;
+        if (is_on != on[i])
+            last_h[i] = -2;
+        on[i] = is_on;
+    }
+    if (!on[i])
+        return;
     if (last_h[i] == h && !memcmp(&last[i][0], &l2, sizeof(l2)) && !memcmp(&last[i][1], &r2, sizeof(r2)))
         return;
     last_h[i] = h;
@@ -940,8 +957,8 @@ void plat_pad_triggers(int port, PlatTrigger l2, PlatTrigger r2)
         memcpy(param.command[k].data, t[k]->data, sizeof(t[k]->data));
         int err = scePadSetTriggerEffect(h, &param);
         if (t[k]->mode)
-            SwanStationPS5_log("pad: trigger %s mode %u -> 0x%08x (handle %d)", k ? "R2" : "L2", (unsigned)t[k]->mode,
-                      (unsigned)err, h);
+            SwanStationPS5_log("pad: player %d: trigger %s mode %u -> 0x%08x (handle %d)", port + 1, k ? "R2" : "L2",
+                      (unsigned)t[k]->mode, (unsigned)err, h);
         if (err)
         {
             /* a refused effect leaves the trigger as it was: put it back to normal */
