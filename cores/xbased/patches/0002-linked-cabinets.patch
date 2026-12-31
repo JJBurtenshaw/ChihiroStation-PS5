@@ -1,3 +1,188 @@
+diff --git a/hw/xbox/hle/util/thread.c b/hw/xbox/hle/util/thread.c
+index 8d06f5a..c370f93 100644
+--- a/hw/xbox/hle/util/thread.c
++++ b/hw/xbox/hle/util/thread.c
+@@ -6,6 +6,9 @@
+ #include <errno.h>
+ #include <stdio.h>
+ #include <stdlib.h>
++#include <string.h>
++
++void nc_log(const char *tag, const char *fmt, ...);
+ 
+ static void monotonic_cond_init(pthread_cond_t *c)
+ {
+@@ -121,13 +124,24 @@ void hle_event_wait(HleEvent *e)
+     pthread_mutex_unlock(&e->m);
+ }
+ 
+-void hle_thread_create(HleThread *t, const char *name, void *(*fn)(void *), void *arg, int mode)
++bool hle_thread_create(HleThread *t, const char *name, void *(*fn)(void *), void *arg, int mode)
+ {
+-    pthread_attr_t attr;
+-    pthread_attr_init(&attr);
+-    pthread_attr_setstacksize(&attr, 8u << 20);
+-    pthread_create(&t->t, &attr, fn, arg);
+-    pthread_attr_destroy(&attr);
++    /* (a host out of room for another 8 MiB stack, the PS5 with two linked machines: a smaller one, else none, said) */
++    int err = 0;
++    for (size_t stack = 8u << 20; stack >= 1u << 20; stack /= 2) {
++        pthread_attr_t attr;
++        pthread_attr_init(&attr);
++        pthread_attr_setstacksize(&attr, stack);
++        err = pthread_create(&t->t, &attr, fn, arg);
++        pthread_attr_destroy(&attr);
++        if (!err) {
++            break;
++        }
++        nc_log("xbased-hle", "thread %s with a %zu MiB stack refused: %s", name ? name : "?", stack >> 20, strerror(err));
++    }
++    if (err) {
++        return false;
++    }
+     if (name) {
+         char n[16];
+         snprintf(n, sizeof(n), "%s", name);
+@@ -136,6 +150,7 @@ void hle_thread_create(HleThread *t, const char *name, void *(*fn)(void *), void
+     if (mode == HLE_THREAD_DETACHED) {
+         pthread_detach(t->t);
+     }
++    return true;
+ }
+ 
+ void *hle_thread_join(HleThread *t)
+diff --git a/hw/xbox/hle/util/thread.h b/hw/xbox/hle/util/thread.h
+index c84ef98..2458f4d 100644
+--- a/hw/xbox/hle/util/thread.h
++++ b/hw/xbox/hle/util/thread.h
+@@ -86,7 +86,8 @@ void hle_event_wait(HleEvent *e);
+ 
+ /* An 8 MiB stack (the code was written for desktop thread stacks; bionic's
+  * default is 1 MiB), named for the profilers. */
+-void hle_thread_create(HleThread *t, const char *name, void *(*fn)(void *), void *arg, int mode);
++/* False when the host has no room for it. */
++bool hle_thread_create(HleThread *t, const char *name, void *(*fn)(void *), void *arg, int mode);
+ void *hle_thread_join(HleThread *t);
+ 
+ /* The monotonic clock. */
+diff --git a/hw/xbox/hle/vk/back.c b/hw/xbox/hle/vk/back.c
+index 25bcad2..fde8c8a 100644
+--- a/hw/xbox/hle/vk/back.c
++++ b/hw/xbox/hle/vk/back.c
+@@ -16,6 +16,7 @@
+ #include "hw/xbox/hle/shader/glsl_compile.h"
+ #include "hw/xbox/hle/vk/back_int.h"
+ #include "hw/xbox/hle/vk/batch.h"
++#include "hw/xbox/hle/vk/gpl.h"
+ #include "hw/xbox/hle/vk/pcache.h"
+ #include "hw/xbox/hle/vk/pipeasync.h"
+ #include "hw/xbox/hle/hitch.h"
+@@ -2928,6 +2929,7 @@ static void *render_thread(void *opaque)
+                 hle_ring_consume(r);
+                 continue;
+             }
++            hle_stage = "running the game's commands";
+             dispatch(h);
+             hle_ring_consume(r);
+             g_back.st.cmds++;
+@@ -2939,6 +2941,7 @@ static void *render_thread(void *opaque)
+                 reap();
+             }
+         }
++        hle_stage = "nothing to do: the game sent it nothing";
+         hle_prof_end(HLE_PROF_BACK, t0);
+         uint32_t used = hle_ring_used(r);
+         if (used > g_back.st.ring_hw) {
+diff --git a/hw/xbox/hle/vk/gpl.c b/hw/xbox/hle/vk/gpl.c
+index 9f74200..f315c8e 100644
+--- a/hw/xbox/hle/vk/gpl.c
++++ b/hw/xbox/hle/vk/gpl.c
+@@ -211,6 +211,9 @@ static HlePbResult part_get(unsigned kind, uint64_t key, const VkGraphicsPipelin
+     return own ? HLE_PB_OK : HLE_PB_FAILED;
+ }
+ 
++/* Where the render thread is, for the log when a linked machine stops (xbased_libretro.c, speed_log) */
++const char *volatile hle_stage = "not started";
++
+ /* The render thread's builds: their pixel part made by a thread of its own
+  * while the render thread makes the vertex part */
+ static struct {
+@@ -262,7 +265,10 @@ static bool side_start(uint64_t key, const VkGraphicsPipelineCreateInfo *ci, con
+     if (!g_side.started) {
+         hle_sem_init(&g_side.go, 0);
+         hle_sem_init(&g_side.done, 0);
+-        hle_thread_create(&g_side.th, "hle.gplside", side_main, NULL, HLE_THREAD_DETACHED);
++        if (!hle_thread_create(&g_side.th, "hle.gplside", side_main, NULL, HLE_THREAD_DETACHED)) {
++            return false;   /* (left busy, so not tried again: the render thread builds both parts. It waited for ever
++                             * for the thread that wasn't there, 1.2.0-beta5's linked machine 1) */
++        }
+         g_side.started = true;
+     }
+     g_side.key = key;
+@@ -324,6 +330,9 @@ HlePbResult hle_gpl_build(const HleGplDesc *d, bool cache_only, bool side, VkPip
+             return r;
+         }
+     }
++    if (side) {
++        hle_stage = "building a pipeline's parts";
++    }
+     const bool beside = side && !cache_only && !d->have_only && side_start(keys[PART_FS], ci[PART_FS], d, &fs_st);
+     for (unsigned k = 0; k < PART_N && r == HLE_PB_OK; k++) {
+         if (k == PART_FS && beside) {
+@@ -336,6 +345,7 @@ HlePbResult hle_gpl_build(const HleGplDesc *d, bool cache_only, bool side, VkPip
+         }
+     }
+     if (beside) {                               /* (its state is on this stack: waited for whatever) */
++        hle_stage = "waiting for a pipeline's pixel part";
+         hle_sem_wait(&g_side.done);
+         libs[PART_FS] = g_side.out;
+         *built_ms += g_side.ms;
+@@ -356,6 +366,9 @@ HlePbResult hle_gpl_build(const HleGplDesc *d, bool cache_only, bool side, VkPip
+             .layout = d->layout };
+         hle_drvcrash_build_enter();
+         hle_drvcrash_link_enter();
++        if (side) {
++            hle_stage = "the driver linking a pipeline";
++        }
+         const VkResult vr = T.vkCreateGraphicsPipelines(g_hvk.dev, hle_pcache_get(), 1, &link, NULL, out);
+         hle_drvcrash_link_leave();
+         hle_drvcrash_build_leave();
+diff --git a/hw/xbox/hle/vk/gpl.h b/hw/xbox/hle/vk/gpl.h
+index c0a4fa2..f2c5e01 100644
+--- a/hw/xbox/hle/vk/gpl.h
++++ b/hw/xbox/hle/vk/gpl.h
+@@ -51,6 +51,7 @@ typedef struct HleGplDesc {
+ /* The device links libraries (caps.gpl with dynamic vertex input and extended
+  * dynamic state) and XBASED_HLE_GPL is not 0. */
+ bool hle_gpl_on(void);
++extern const char *volatile hle_stage;      /* where the render thread is (gpl.c) */
+ /* The pipeline from its parts, those missing built (cache_only: from the
+  * caches only, HLE_PB_COMPILE when one would compile); *built_ms: the time
+  * spent building parts. Any thread; side (the render thread's builds only,
+diff --git a/hw/xbox/hle/vk/pipeasync.c b/hw/xbox/hle/vk/pipeasync.c
+index 3bfcf17..bfa68d4 100644
+--- a/hw/xbox/hle/vk/pipeasync.c
++++ b/hw/xbox/hle/vk/pipeasync.c
+@@ -18,6 +18,7 @@
+ 
+ #include "hw/xbox/hle/vk/pipeasync.h"
+ #include "hw/xbox/hle/vk/vkdev.h"
++#include "xbased_link.h"
+ 
+ #include "native/core/props.h"
+ #include "hw/xbox/hle/prop.h"
+@@ -231,7 +232,10 @@ unsigned hle_pipe_build_threads(bool in_game, unsigned least)
+         const char *e = getenv("XBASED_HLE_BUILD_THREADS");
+         forced = e && *e ? atol(e) : 0;
+     }
+-    const long n = forced > 0 ? forced : in_game ? ncpu - 2 : ncpu;
++    long n = forced > 0 ? forced : in_game ? ncpu - 2 : ncpu;
++    if (nc_link_id() && in_game) {
++        n = MIN(n, 3);      /* (linked cabinets: every thread of this program's is there twice) */
++    }
+     return (unsigned)MIN(MAX(n, (long)least), (long)HLE_BUILD_THREADS_MAX);
+ }
+ 
 diff --git a/hw/xbox/hle/vk/vkdev.c b/hw/xbox/hle/vk/vkdev.c
 index bbddea5..82d0d31 100644
 --- a/hw/xbox/hle/vk/vkdev.c

@@ -118,6 +118,10 @@ or 2 (wangmid, wangmid2), OutRun 2 (outr2), Special Tours (outr2st) or Ollie Kin
 - **Address space.** A linked guest reserves its own 4 GiB and nothing around them (`xbased_ps5_reserve_linked`). The PS5
   refused the second machine's 8 GiB in 1.2.0-beta3, after 12 for the first and the heap's 16: a black screen, machine 1
   waiting for the other. If a machine still doesn't start, the app goes back to the shelf and says the game stopped.
+- **Threads.** Linked, each machine has 3 pipeline builders instead of 14, and a thread the console refuses is said in the
+  log (`hle_thread_create`). 1.2.0-beta5 stopped at OutRun 2's TOTAL NODES screen, machine 1 black: what Linux shows when
+  the thread for a pipeline's pixel part can't start and the render thread waits for it. It builds that part itself now.
+  A linked machine with no picture for 5 s logs where its render thread is (`hle_stage`).
 - **The link** (`cores/xbased/compat/xbased_link.c`): the game sends a 1 KiB block to every other machine each frame
   through the media board's network part (commands 0x0415, 0x0608, 0x0606, 0x0607), not the console's NIC. The exchange
   is answered from a thread of its own: answered on the guest's CPU, it held interrupts back and the game crashed.

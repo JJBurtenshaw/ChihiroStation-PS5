@@ -1112,6 +1112,8 @@ static void rumble(void)
     was_r = r;
 }
 
+extern const char *volatile hle_stage; /* hw/xbox/hle/vk/gpl.c */
+
 /* Linked: every 5 s each machine's own rate, the pictures it made */
 static void speed_log(void)
 {
@@ -1127,6 +1129,8 @@ static void speed_log(void)
     {
         const double s = (double)(t - since) / 1e9;
         say("linked machine %d: %.1f pictures a second (the app: %.1f frames)", nc_link_id(), g_pictures / s, calls / s);
+        if (!g_pictures)
+            say("linked machine %d: its render thread: %s", nc_link_id(), hle_stage);
         since = t, g_pictures = calls = 0;
     }
 }

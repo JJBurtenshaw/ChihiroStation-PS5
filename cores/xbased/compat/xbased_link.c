@@ -244,7 +244,13 @@ bool nc_link_exchange(const uint8_t *in, void (*done)(const uint8_t *answer))
     static bool started;
     if (!started) {
         pthread_t t;
-        if (pthread_create(&t, NULL, link_thread, NULL) != 0) {
+        const int err = pthread_create(&t, NULL, link_thread, NULL);
+        if (err != 0) {
+            static bool said;
+            if (!said) {
+                nc_log("xbased-arcade", "link: no thread for the exchange (%s)", strerror(err));
+            }
+            said = true;
             return false;
         }
         pthread_setname_np(t, "chihiro link");
