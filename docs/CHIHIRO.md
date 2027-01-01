@@ -125,14 +125,21 @@ or 2 (wangmid, wangmid2), OutRun 2 (outr2), Special Tours (outr2st) or Ollie Kin
 - **The link** (`cores/xbased/compat/xbased_link.c`): the game sends a 1 KiB block to every other machine each frame
   through the media board's network part (commands 0x0415, 0x0608, 0x0606, 0x0607), not the console's NIC. The exchange
   is answered from a thread of its own: answered on the guest's CPU, it held interrupts back and the game crashed.
+- **Out of step.** A machine waits up to 10 s for the other's block. One that gives up goes on, and the other, two or more
+  exchanges behind when it comes, goes on from there. With 3 s and no catching up, a slow load of Ollie King's race left
+  both waiting 3 s for every picture (1.2.0-beta6 on a PS5).
+- **The disc** on an NFS share is read once for both machines: every open of a file shares one cache (`take_cache`,
+  src/nfs/nfs.cpp). Before, each open had its own part of the 1 GB, none held the whole disc, and Special Tours fell to
+  43 fps as the next road loaded.
+- **Machine 2's shaders** start as a copy of machine 1's when those are more (`seed_shaders`).
 - **PCB IDs** 1 and 2 are put in the game's settings as it starts (`link_pcb_id`, arcade/baseboard.c). Each machine has
   its own settings and cards, in `<saves>/xbased-hdd-linked1` and `-linked2`.
 - **OutRun 2, Special Tours and Ollie King** use the same commands with 1.5 KiB blocks, asked of the board itself (\??\mbcom's
   0x900200) and, in OutRun 2, with the blocks at 0xD00000. No interrupt may come between 0x0607 and its answer: the
   library takes the first for the answer's. The machines' number and count aren't put in the settings but in the game's
   code as it loads (`nc_link_code`). Ollie King's addresses are 192.168.16.<group><id>.
-- **Ollie King's controls:** Cross is the cabinet's Left button and Circle its Right; the menus take those, not the
-  board's lean. The linked race is the right-hand choice (通信対戦) of its first menu, picked on both machines.
+- **Ollie King's controls:** Cross is the cabinet's Left button and Circle its Right, and so are the D-pad's left and right
+  (which leaned the board before: the left stick does); the menus take those, not the lean. The linked race is the right-hand choice (通信対戦) of its first menu, picked on both machines.
 - **Late interrupts.** With the guest's interrupts held up for tens of ms, both Maximum Tunes' USB driver cancelled a
   transfer the controller had finished but not reported, and crashed 8 below RAM's address. The controller now waits
   for the guest to take what it reported last (patch 0002, dev/ohci.c, `done_untaken`).

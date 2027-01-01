@@ -28,7 +28,8 @@
 #define MEM_AT 0x1080000u       /* the blocks in the board's memory */
 #define MEM_AT_3 0xD00000u      /* and in a Type-3 board's */
 #define NET_AT 0x1040200u       /* where the game writes its own address as text */
-#define WAIT_MS 3000            /* the others' blocks this long in coming: the link has failed */
+#define WAIT_MS 10000           /* the others' blocks this long in coming: the link has failed (a race loading from a slow
+                                 * drive takes one machine seconds longer than the other) */
 
 typedef struct Link {
     pthread_mutex_t mu;
@@ -159,9 +160,19 @@ static bool exchange(void)
     if (!g_n) {
         return false;
     }
-    const uint32_t q = ++g_seq;
     Link *l = g_link;
     pthread_mutex_lock(&l->mu);
+    uint32_t q = ++g_seq;
+    /* A machine that gave up waiting for this one has gone on without it. Two or more ahead, its block for this exchange
+     * is gone and each would wait for the other from then on (Ollie King, a race that took one of them over 6 s to load:
+     * 3 s for each picture after it). So this one goes on from where the others are. */
+    for (int i = 0; i < g_n; i++) {
+        const uint32_t theirs = l->m[g_ids[i]].seq;
+        if (i != g_index && theirs > q + 1) {
+            nc_log("xbased-arcade", "link: %u exchanges behind machine %d: caught up", theirs - q, g_ids[i]);
+            g_seq = q = theirs;
+        }
+    }
     memcpy(l->m[g_id].block[q & 1], g_mem + (uint32_t)g_index * g_size, g_size);
     l->m[g_id].seq = q;
     pthread_cond_broadcast(&l->cv);

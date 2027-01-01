@@ -141,9 +141,15 @@ struct Block
     size_t len = 0;
 };
 
-// What a file has read from the server and what a thread reads ahead for it (temporary: it goes with the file).
+struct File;
+
+// What a file has read from the server and what a thread reads ahead for it (temporary: it goes with the file). A file
+// opened more than once has one cache for all its opens, so that it is read, and kept in memory, once.
 struct Cache
 {
+    File *src = nullptr; // the file as the cache reads it, with a handle of its own: any of the opens may end first
+    int users = 0;       // (g_cache_mutex)
+    std::map<uint64_t, int> missing; // the blocks reads are waiting for, and how many: they come before any other
     std::mutex m;
     std::condition_variable cv;
     std::map<uint64_t, Block> blocks; // by block number
@@ -521,12 +527,56 @@ File *new_file()
 }
 
 std::atomic<int> g_workers{0}; // files with a thread reading ahead
+std::mutex g_cache_mutex;
+std::vector<Cache *> g_caches; // the ones in use
+
+// The cache of a file just opened: the one its other opens have, or a new one
+bool take_cache(File *f)
+{
+    std::lock_guard<std::mutex> g(g_cache_mutex);
+    for (Cache *c : g_caches)
+        if (c->src->share == f->share && c->src->rel == f->rel && c->src->size == f->size && c->src->mtime == f->mtime &&
+            !c->failed)
+        {
+            ++c->users;
+            f->cache = c;
+            return true;
+        }
+    Cache *c = new (std::nothrow) Cache();
+    File *src = new (std::nothrow) File();
+    if (!c || !src)
+    {
+        delete c;
+        delete src;
+        return false;
+    }
+    src->share = f->share;
+    src->rel = f->rel;
+    src->size = f->size;
+    src->mtime = f->mtime;
+    src->copy_path = f->copy_path;
+    src->local_fd = f->local_fd; /* (only whether it has a copy: not its to close) */
+    src->cache = c;
+    src->gen = -1; /* opened by the first read (fetch_block) */
+    c->src = src;
+    c->users = 1;
+    g_caches.push_back(c);
+    f->cache = c;
+    return true;
+}
 
 void free_cache(File *f)
 {
     Cache *c = f->cache;
     if (!c)
         return;
+    f->cache = nullptr;
+    {
+        std::lock_guard<std::mutex> g(g_cache_mutex);
+        if (--c->users > 0)
+            return;
+        g_caches.erase(std::find(g_caches.begin(), g_caches.end(), c));
+    }
     if (c->worker_on)
     {
         {
@@ -539,8 +589,15 @@ void free_cache(File *f)
     }
     for (auto &entry : c->blocks)
         free(entry.second.data);
+    File *src = c->src;
+    if (src->fh && !src->share->dead)
+    {
+        std::lock_guard<std::mutex> g(src->share->lock);
+        if (src->gen == src->share->gen && src->share->ctx)
+            nfs_close(src->share->ctx, src->fh);
+    }
+    delete src;
     delete c;
-    f->cache = nullptr;
 }
 
 void free_file(File *f)
@@ -713,8 +770,7 @@ File *open_file(const char *path, int *error)
         *error = -rc;
         return nullptr;
     }
-    f->cache = new (std::nothrow) Cache();
-    if (!f->cache)
+    if (!take_cache(f))
     {
         free_file(f);
         *error = ENOMEM;
@@ -972,9 +1028,18 @@ void read_ahead(File *f)
     {
         const uint64_t at = c->want;
         const size_t cap = cache_cap();
-        const uint64_t ahead = (cap / kBlock) * 7 / 8; // what would be dropped at once is not read
+        // what would be dropped at once is not read (nothing is when the whole file fits)
+        const uint64_t ahead = f->size <= cap ? blocks : (cap / kBlock) * 7 / 8;
         uint64_t target = ~0ull;
-        if (!c->blocks.count(at) && at < blocks)
+        for (const auto &m : c->missing)
+            if (!c->blocks.count(m.first) && m.first < blocks)
+            {
+                target = m.first;
+                break;
+            }
+        if (target != ~0ull)
+            ;
+        else if (!c->blocks.count(at) && at < blocks)
             target = at;
         else
             for (uint64_t k = at + 1; k < blocks && k < at + ahead; ++k)
@@ -1031,7 +1096,7 @@ void read_ahead(File *f)
             c->blocks[target] = b;
             c->bytes += b.len;
         }
-        trim(c, c->want, cap);
+        trim(c, c->missing.count(target) ? target : c->want, cap); // (kept for the read that waits for it)
         c->cv.notify_all();
     }
     c->failed = c->failed || f->share->dead;
@@ -1065,16 +1130,19 @@ size_t block_bytes(File *f, uint64_t number, size_t offset, uint8_t *dst, size_t
         {
             c->worker_on = true;
             ++g_workers;
-            c->worker = std::thread(read_ahead, f);
+            c->worker = std::thread(read_ahead, c->src);
         }
         if (c->worker_on)
         {
+            ++c->missing[number];
             c->cv.notify_all();
             c->cv.wait_for(lk, std::chrono::milliseconds(100));
+            if (--c->missing[number] == 0)
+                c->missing.erase(number);
             continue;
         }
         lk.unlock();
-        Block b = fetch_block(f, number);
+        Block b = fetch_block(c->src, number);
         lk.lock();
         if (!b.data)
             return 0;

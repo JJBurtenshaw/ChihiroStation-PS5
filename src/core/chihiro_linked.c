@@ -20,6 +20,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <dirent.h>
+#include <sys/stat.h>
 
 #define COPY(p)                                                                                                        \
     void p##retro_set_environment(retro_environment_t);                                                                \
@@ -513,6 +515,51 @@ static void context_destroy(void)
     /* (the device stays the cores' until the app restarts) */
 }
 
+/* ---------------------------------------------------------------- machine 2's shaders */
+
+/* Each machine keeps the shaders and pipelines it has built in a folder of its own, and the first one's has those of
+ * every game played alone: machine 2 built them again in the middle of a race (30-40 ms each). So before they start,
+ * what machine 2 has less of it gets from machine 1's folder. */
+static void seed_shaders(void)
+{
+    static const char BASE[] = "/data/local/tmp/native";
+    static const char *const DIRS[] = {"hle_pipeline_cache", "hle_spirv"};
+    char from[700], to[700], part[720];
+    snprintf(to, sizeof(to), "%s/hle-link2", BASE);
+    mkdir(to, 0755);
+    for (int i = 0; i < 2; ++i)
+    {
+        snprintf(to, sizeof(to), "%s/hle-link2/%s", BASE, DIRS[i]);
+        mkdir(to, 0700);
+        snprintf(from, sizeof(from), "%s/hle/%s", BASE, DIRS[i]);
+        DIR *d = opendir(from);
+        for (struct dirent *e; d && (e = readdir(d));)
+        {
+            struct stat a, b;
+            snprintf(from, sizeof(from), "%s/hle/%s/%s", BASE, DIRS[i], e->d_name);
+            snprintf(to, sizeof(to), "%s/hle-link2/%s/%s", BASE, DIRS[i], e->d_name);
+            if (stat(from, &a) != 0 || !S_ISREG(a.st_mode) || (stat(to, &b) == 0 && b.st_size >= a.st_size))
+                continue;
+            snprintf(part, sizeof(part), "%s.part", to);
+            FILE *in = fopen(from, "rb"), *out = in ? fopen(part, "wb") : NULL;
+            void *data = out ? malloc((size_t)a.st_size) : NULL;
+            bool ok = data && fread(data, 1, (size_t)a.st_size, in) == (size_t)a.st_size &&
+                      fwrite(data, 1, (size_t)a.st_size, out) == (size_t)a.st_size;
+            free(data);
+            if (in)
+                fclose(in);
+            if (out)
+                ok = fclose(out) == 0 && ok;
+            if (ok && rename(part, to) == 0)
+                say("machine 2 starts with machine 1's %s/%s (%lld KB)", DIRS[i], e->d_name, (long long)a.st_size / 1024);
+            else if (out)
+                remove(part);
+        }
+        if (d)
+            closedir(d);
+    }
+}
+
 /* ---------------------------------------------------------------- the core host.c drives */
 
 void chihiro_retro_set_environment(retro_environment_t cb)
@@ -570,6 +617,7 @@ bool chihiro_retro_load_game(const struct retro_game_info *game)
         return false;
     linked = true;
     say("two machines of %s", game->path);
+    seed_shaders();
     xbased_retro_chihiro_link_make(block);
     xbased_retro_chihiro_link_join(block, 1);
     xbased2_retro_chihiro_link_join(block, 2);
