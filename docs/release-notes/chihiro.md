@@ -3,6 +3,9 @@
 - Two players in splitscreen, as on two linked cabinets: OutRun 2, OutRun 2 Special Tours, Ollie King and both
   Wangan Midnight Maximum Tunes (Settings > Controls > Split screen; Auto when two controllers are on as the game starts)
 - Wangan Midnight Maximum Tune 1 and 2 no longer stop when the console is busy as a race loads
+- Games on a network share: a disc is read and kept in memory once, not once for each time the game has it open, so
+  there is less waiting for the server during a race (most of all in splitscreen)
+- Ollie King's menus also take the D-pad's left and right
 - Trigger effects also reach a controller that is switched on after the game started
 
 ## 1.1.0

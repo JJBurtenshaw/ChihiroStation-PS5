@@ -855,6 +855,7 @@ static const Control GUN[] = {{"Trigger", 0}, {"Weapon change", 5}, {"Pedal", 4}
 static const Control GUN_GHOST[] = {{"Trigger", 0}, {"Action", 5}, {"Weapon change", 4}}; /* Ghost Squad */
 static const Control GUN_HOTD[] = {{"Trigger", 0}, {"Reload", 5}};                       /* House of the Dead III */
 static char g_set[256]; /* the game's set (buttons_load) */
+static const Control BOARD[] = {{"Left", 0}, {"Right", 1}};                                  /* Ollie King */
 static const Control BUTTONS[] = {{"Button 1", 0}, {"Button 2", 1}, {"Button 3", 2},
                                   {"Button 4", 3}, {"Button 5", 4}, {"Button 6", 5}};
 
@@ -869,6 +870,8 @@ static const Control *controls(int *count)
         return !strncasecmp(g_set, "ghostsq", 7) ? LIST(GUN_GHOST)
                : !strncasecmp(g_set, "hotd3", 5) ? LIST(GUN_HOTD)
                                                  : LIST(GUN);
+    if (kind == NC_ARC_BOARD)
+        return LIST(BOARD);
     return LIST(BUTTONS);
 #undef LIST
 }
@@ -1021,6 +1024,14 @@ static void read_pads(void)
         s.ly = stick(p, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_Y, true);
         s.rx = stick(p, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X, false);
         s.ry = stick(p, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_Y, true);
+        if (kind == NC_ARC_BOARD)
+        {
+            /* Ollie King's menus take only its Left and Right buttons, which nobody looks for on Cross and Circle: the
+             * d-pad presses them too, and no longer leans the board, which the left stick does */
+            s.analog[0] = s.buttons & NC_PAD_DPAD_LEFT ? 0xFF : s.analog[0];
+            s.analog[1] = s.buttons & NC_PAD_DPAD_RIGHT ? 0xFF : s.analog[1];
+            s.buttons &= (uint16_t)~(NC_PAD_DPAD_LEFT | NC_PAD_DPAD_RIGHT);
+        }
         if (p == 0 && kind == NC_ARC_DRIVE && nc_link_id() < 2)
         {
             /* a steering wheel: the cabinet's own, unless the stick is held over; the pedal pressed further counts */
