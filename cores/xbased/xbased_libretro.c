@@ -1141,10 +1141,11 @@ static void show_frame(void)
 
 static void play_sound(void)
 {
-    /* a frame's worth (48000 / 60 = 800) and a little over, so the ring never grows: the APU waits at its high
-     * watermark instead. Taking all there was (up to 2048) queued ~200 ms at the host, which dropped it (beta16). */
-    static int16_t buf[2 * 2048];
-    int frames = xbased_ps5_audio_take(buf, 816);
+    /* a frame's worth (48000 / 60 = 800), no more: the APU keeps the ring filled to its watermarks, and runs as fast as
+     * it is drained. Taking all there was (up to 2048) queued ~200 ms at the host, which dropped it (beta16); 816, 2% too
+     * many, did so every ten seconds or so, a gap each time. */
+    static int16_t buf[2 * 800];
+    int frames = xbased_ps5_audio_take(buf, 800);
     if (frames > 0 && audio_batch_cb)
         audio_batch_cb(buf, (size_t)frames);
 }
