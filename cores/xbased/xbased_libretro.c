@@ -444,12 +444,12 @@ static void load_count_begin(const char *saves, const char *chd)
             g_load_total = total;
         fclose(f);
     }
-    /* a game's first start: what it read where it was tried (xbased on Linux, linked), until its own count is there */
+    /* a game's first start: what it read where it was tried (linked, on Linux and a PS5), until its own count is there */
     static const struct
     {
         const char *disc;
         double mb;
-    } measured[] = {{"gdx-0004a.chd", 5.5}, {"gdx-0014a.chd", 6.1}, {"gdx-0016a.chd", 33.9}};
+    } measured[] = {{"gdx-0004a.chd", 5.5}, {"gdx-0014a.chd", 6.1}, {"gdx-0016a.chd", 33.9}, {"gdx-0007.chd", 9.6}};
     for (size_t i = 0; !g_load_total && !g_load_kind[0] && i < sizeof(measured) / sizeof(measured[0]); i++)
         if (!strcasecmp(slash ? slash + 1 : chd, measured[i].disc))
             g_load_total = (uint64_t)(measured[i].mb * 1048576.0);
