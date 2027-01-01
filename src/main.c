@@ -20,6 +20,9 @@
 
 #include "config.h"
 #include "core/host.h"
+#if defined(STATION_CHIHIRO)
+#include "core/chihiro_games.h"
+#endif
 #include "core/swanstation_options.h"
 #include "bezels.h"
 #include "black_frames.h"
@@ -5104,13 +5107,18 @@ static void game_screen(PadState *pads)
         bool map = app.settings.stick_dpad == STICK_DPAD_ALWAYS ||
                    (app.settings.stick_dpad == STICK_DPAD_AUTO && !app.settings.analog);
 #endif
+        bool map_up_down = true;
+#if defined(STATION_CHIHIRO)
+        /* OutRun 2's view change is on the cabinet's switch for down: steering with the stick pulled down pressed it */
+        map_up_down = !(app.game && chihiro_game_outrun(app.game->path));
+#endif
         if (map)
         {
             const int16_t dead = 16000;
             if (pads[i].lx < -dead) pads[i].buttons |= BIT(BTN_LEFT);
             if (pads[i].lx > dead) pads[i].buttons |= BIT(BTN_RIGHT);
-            if (pads[i].ly < -dead) pads[i].buttons |= BIT(BTN_UP);
-            if (pads[i].ly > dead) pads[i].buttons |= BIT(BTN_DOWN);
+            if (map_up_down && pads[i].ly < -dead) pads[i].buttons |= BIT(BTN_UP);
+            if (map_up_down && pads[i].ly > dead) pads[i].buttons |= BIT(BTN_DOWN);
         }
     }
     controls_apply(pads, &app.settings, app.dt);
