@@ -584,3 +584,61 @@ index 740cb95..283865d 100644
  }
  
  void nc_kernel_section_fixups(NcKernel *k, uint32_t va, uint32_t len, const char *name)
+diff --git a/native/kernel/ke.c b/native/kernel/ke.c
+index 2c1a34e..fbcf0c9 100644
+--- a/native/kernel/ke.c
++++ b/native/kernel/ke.c
+@@ -490,9 +490,32 @@ static NcThread *g_flip_hold_thread;
+ static volatile uint32_t g_frame_timeouts;
+ #define FRAME_HOLD_MAX_NS 50000000ull
+ 
++/* Whether a wait that has run out is given a moment more: an interrupt is up, or its ISR or a DPC is still to run, and
++ * that may be what the thread waits for. With the guest's CPU held up past the timeout (a slow or busy host, a long
++ * translation), the thread was told its wait timed out while the interrupt that ends it was up all along: both Maximum
++ * Tunes wait 100 ms for a controller's answer, cancelled the transfer that had just finished, and the USB driver walked off
++ * the end of its list (a crash at the address 8 below RAM's). LATE_MAX_NS at most, from the first wait put off. */
++#define LATE_MAX_NS  50000000ull
++#define LATE_STEP_NS 200000ull
++static uint64_t g_late_since;
++static bool signal_underway(const NcKernel *k)
++{
++    if (k->in_isr || k->in_dpc || nc_dpc_pending()) {
++        return true;
++    }
++    const uint32_t lines = nc_irq_lines();
++    for (unsigned l = 0; lines >> l; l++) {
++        if ((lines & (1u << l)) && k->irq_obj[l]) {
++            return true;
++        }
++    }
++    return false;
++}
++
+ static uint64_t check_waits(NcKernel *k, int inc)
+ {
+     const uint64_t now = nc_ke_now_ns();
++    bool put_off = false;
+     uint64_t earliest = 0;
+     for (unsigned i = 0; i < NC_MAX_THREADS; i++) {
+         NcThread *t = &k->threads[i];
+@@ -521,6 +544,12 @@ static uint64_t check_waits(NcKernel *k, int inc)
+             if (t->state == NC_T_READY && t == g_flip_hold_thread) {
+                 g_flip_hold_thread = NULL;
+             }
++        } else if (t->wait.deadline_ns && now >= t->wait.deadline_ns && t->wait.count && signal_underway(k) &&
++                   (!g_late_since || now - g_late_since < LATE_MAX_NS)) {
++            put_off = true;
++            if (!earliest || now + LATE_STEP_NS < earliest) {
++                earliest = now + LATE_STEP_NS;
++            }
+         } else if (t->wait.deadline_ns && now >= t->wait.deadline_ns) {
+             /* A delay ends successfully; a wait times out. */
+             nc_context_set_gpr(&t->ctx, NC_EAX, t->wait.count ? NC_STATUS_TIMEOUT : NC_STATUS_SUCCESS);
+@@ -529,6 +558,7 @@ static uint64_t check_waits(NcKernel *k, int inc)
+             earliest = t->wait.deadline_ns;
+         }
+     }
++    g_late_since = !put_off ? 0 : g_late_since ? g_late_since : now;
+     k->wait_due_ns = earliest;
+     return earliest;
+ }
