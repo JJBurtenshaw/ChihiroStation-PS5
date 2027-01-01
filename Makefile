@@ -214,7 +214,8 @@ APP_CORE_LICENSES ?= build/xbased-ps5/src/LICENSE:LICENSE-xbased.txt build/xbase
 	build/xbased-ps5/src/licenses/nv2a_vsh_cpu.license.txt:xbased-nv2a_vsh_cpu.license.txt \
 	build/xbased-ps5/src/licenses/amd-fsr1.license.txt:xbased-amd-fsr1.license.txt \
 	cores/xbased/patches/0001-ps5-host.patch:xbased-ps5-host.patch \
-	cores/xbased/patches/0002-linked-cabinets.patch:xbased-linked-cabinets.patch systems/chihiro/SOURCE.txt:SOURCE.txt
+	cores/xbased/patches/0002-linked-cabinets.patch:xbased-linked-cabinets.patch \
+	cores/xbased/patches/0003-loading-count.patch:xbased-loading-count.patch systems/chihiro/SOURCE.txt:SOURCE.txt
 else ifeq ($(APP_CORE),odin)
 # OdinStation: Odin's archive (tools/build-odin.sh) and, as StubStation's, no libchdr; the other systems' data left out.
 # Odin's game list (odin-games.json) is copied into systems/odin/assets by tools/build-odin.sh and goes with the art.
