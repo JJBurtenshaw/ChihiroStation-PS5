@@ -37,6 +37,12 @@ const ChihiroGame *chihiro_game(const char *path)
     return find(path);
 }
 
+bool chihiro_game_outrun(const char *path)
+{
+    const ChihiroGame *g = find(path);
+    return g && (!strcmp(g->name, "outr2") || !strncmp(g->name, "outr2st", 7));
+}
+
 /* Every Chihiro game is a disc read as it plays (its CHD, in MAME's folder of the set's name): nothing is copied from an
  * NFS share before it starts (src/main.c, nfs_copy_begin). 0 for a set on the list, -1 for one that isn't. */
 int arcade_sets_of(const char *name, char *out, size_t size)

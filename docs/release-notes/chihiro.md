@@ -7,6 +7,8 @@
   there is less waiting for the server during a race (most of all in splitscreen)
 - Ollie King's menus also take the D-pad's left and right
 - Trigger effects also reach a controller that is switched on after the game started
+- OutRun 2 and OutRun 2 Special Tours: pulling the left stick down no longer changes the view (Triangle does)
+- Settings > Controls > Left stick as D-pad is off at first, and off once after this update: turn it on again if you use it
 
 ## 1.1.0
 
