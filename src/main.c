@@ -2407,6 +2407,7 @@ static BlackFramePhase black_frame_phase;
 bool chihiro_retro_booting(void);
 void chihiro_retro_loaded(uint64_t *done, uint64_t *total);
 bool xbased_retro_chihiro_in_test(void);
+bool xbased_retro_chihiro_opening(void);
 static const char *relaunch_text; /* the title is about to start again for the game's test menu, or back: what it says */
 
 static void draw_core_loading(void)
@@ -2425,7 +2426,8 @@ static void draw_core_loading(void)
         since = 0;
         return;
     }
-    static uint64_t last_done, last_move;
+    static uint64_t last_done, last_move, speed_at, speed_from;
+    static double speed; /* MB a second, over the last one */
     static float shown;
     const uint64_t now = plat_ticks_us();
     uint64_t done, total;
@@ -2434,6 +2436,9 @@ static void draw_core_loading(void)
     {
         since = now;
         last_move = now;
+        speed_at = now;
+        speed_from = done;
+        speed = 0.0;
         shown = 0.0f;
     }
     if (done != last_done)
@@ -2441,19 +2446,27 @@ static void draw_core_loading(void)
         last_done = done;
         last_move = now;
     }
+    if (now - speed_at >= 1000000u)
+    {
+        speed = (double)(done - speed_from) / 1048576.0 / ((double)(now - speed_at) / 1e6);
+        speed_at = now;
+        speed_from = done;
+    }
     /* (never back, and no 100% before the picture: this start can read a little more than the last) */
     if (total)
         shown = fmaxf(shown, fminf((float)((double)done / (double)total), 0.99f));
     char line[160], wait[200] = "";
-    const int seconds = (int)((now - since) / 1000000u), still = (int)((now - last_move) / 1000000u);
+    const int still = (int)((now - last_move) / 1000000u);
     if (total && done <= total)
-        snprintf(line, sizeof(line), tr("%.1f of %.1f MB  \xc2\xb7  %d s"), done / 1048576.0, total / 1048576.0, seconds);
+        snprintf(line, sizeof(line), tr("%.1f of %.1f MB  \xc2\xb7  %.1f MB/s"), done / 1048576.0, total / 1048576.0, speed);
     else
-        snprintf(line, sizeof(line), tr("%.1f MB loaded  \xc2\xb7  %d s"), done / 1048576.0, seconds);
+        snprintf(line, sizeof(line), tr("%.1f MB loaded  \xc2\xb7  %.1f MB/s"), done / 1048576.0, speed);
     if (still >= 20 && app.game && !strncmp(app.game->path, "/nfs/", 5))
         snprintf(wait, sizeof(wait), tr("No data from the share for %u s."), (unsigned)still);
     shelf_draw_launch_backdrop();
-    shelf_draw_loading_screen(xbased_retro_chihiro_in_test() ? tr("Opening the test menu...") : tr("Loading"),
+    shelf_draw_loading_screen(xbased_retro_chihiro_in_test()   ? tr("Opening the test menu...")
+                              : xbased_retro_chihiro_opening() ? tr("Reading what is in it")
+                                                               : tr("Loading"),
                               total ? shown : -1.0f, line, wait,
                               total ? NULL : tr("The next start of this game will show how far along it is"), 1.0f, true);
 }

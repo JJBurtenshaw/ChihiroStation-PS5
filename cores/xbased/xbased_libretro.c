@@ -444,6 +444,15 @@ static void load_count_begin(const char *saves, const char *chd)
             g_load_total = total;
         fclose(f);
     }
+    /* a game's first start: what it read where it was tried (linked, on Linux and a PS5), until its own count is there */
+    static const struct
+    {
+        const char *disc;
+        double mb;
+    } measured[] = {{"gdx-0004a.chd", 5.5}, {"gdx-0014a.chd", 6.1}, {"gdx-0016a.chd", 33.9}, {"gdx-0007.chd", 9.6}};
+    for (size_t i = 0; !g_load_total && !g_load_kind[0] && i < sizeof(measured) / sizeof(measured[0]); i++)
+        if (!strcasecmp(slash ? slash + 1 : chd, measured[i].disc))
+            g_load_total = (uint64_t)(measured[i].mb * 1048576.0);
 }
 
 /* the first picture: the count is this start's whole one */
@@ -1285,6 +1294,12 @@ void retro_chihiro_loaded(uint64_t *done, uint64_t *total)
     const uint64_t end = __atomic_load_n(&g_load_done, __ATOMIC_RELAXED);
     *done = end ? end : nc_chd_bytes_read() - g_load_from;
     *total = g_load_total;
+}
+
+/* the disc being opened (its files listed), before the game itself runs */
+bool retro_chihiro_opening(void)
+{
+    return __atomic_load_n(&g_core_state, __ATOMIC_ACQUIRE) == 0;
 }
 
 /* before retro_load_game: the state the game boots into */
