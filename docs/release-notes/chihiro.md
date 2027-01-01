@@ -5,6 +5,7 @@
 - Wangan Midnight Maximum Tune 1 and 2 no longer stop when the console is busy as a race loads
 - Trigger effects also reach a controller that is switched on after the game started
 - OutRun 2 and OutRun 2 Special Tours: pulling the left stick down no longer changes the view (Triangle does)
+- Settings > Controls > Left stick as D-pad is off at first, and off once after this update: turn it on again if you use it
 
 ## 1.1.0
 
