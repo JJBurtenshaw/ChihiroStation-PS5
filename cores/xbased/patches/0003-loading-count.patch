@@ -1,0 +1,41 @@
+diff --git a/native/core/chd_image.c b/native/core/chd_image.c
+index a5cd670..1366350 100644
+--- a/native/core/chd_image.c
++++ b/native/core/chd_image.c
+@@ -298,6 +298,15 @@ bool nc_chd_gdrom(int fd)
+     return r;
+ }
+ 
++/* ChihiroStation: the bytes read from CHDs since the program started (whole hunks: what the wait is for), for its
++ * loading screen */
++static uint64_t g_read_bytes;
++
++uint64_t nc_chd_bytes_read(void)
++{
++    return __atomic_load_n(&g_read_bytes, __ATOMIC_RELAXED);
++}
++
+ /* c->mu held: hunk n's bytes */
+ static const uint8_t *hunk(Chd *c, uint64_t n)
+ {
+@@ -312,6 +321,7 @@ static const uint8_t *hunk(Chd *c, uint64_t n)
+         return NULL;
+     }
+     c->cached[slot] = (int64_t)n;
++    __atomic_fetch_add(&g_read_bytes, c->hunk_bytes, __ATOMIC_RELAXED);
+     return c->cache[slot];
+ }
+ 
+diff --git a/native/core/chd_image.h b/native/core/chd_image.h
+index 8674b57..b40e83e 100644
+--- a/native/core/chd_image.h
++++ b/native/core/chd_image.h
+@@ -28,6 +28,8 @@ bool nc_chd_gdrom(int fd);
+ /* len bytes of the image it holds at off; zeros past its end. False: a
+  * hunk that can't be read. Any thread. */
+ bool nc_chd_read(int fd, void *buf, size_t len, uint64_t off);
++/* ChihiroStation: the bytes read from CHDs so far (any thread) */
++uint64_t nc_chd_bytes_read(void);
+ /* the image's bytes (0: not a CHD) */
+ uint64_t nc_chd_size(int fd);
+ /* A reader of fd's CHD of its own, its hunks decompressed beside the other

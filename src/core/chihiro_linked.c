@@ -40,7 +40,8 @@
     void p##retro_chihiro_render_scale(int scale);                                                                     \
     void p##retro_chihiro_button_set(int index, int choice);                                                           \
     void p##retro_chihiro_buttons_reset(void);                                                                         \
-    bool p##retro_chihiro_booting(void);
+    bool p##retro_chihiro_booting(void);                                                                               \
+    void p##retro_chihiro_loaded(uint64_t *done, uint64_t *total);
 COPY(xbased_)
 COPY(xbased2_)
 #undef COPY
@@ -713,5 +714,16 @@ void chihiro_retro_buttons_reset(void)
 bool chihiro_retro_booting(void)
 {
     return xbased_retro_chihiro_booting() || (linked && xbased2_retro_chihiro_booting());
+}
+/* what has been read from the disc for it, and what the last start read (0: not known), both machines' together */
+void chihiro_retro_loaded(uint64_t *done, uint64_t *total)
+{
+    xbased_retro_chihiro_loaded(done, total);
+    if (!linked)
+        return;
+    uint64_t done2, total2;
+    xbased2_retro_chihiro_loaded(&done2, &total2);
+    *done += done2;
+    *total = *total && total2 ? *total + total2 : 0;
 }
 #endif /* STATION_XBASED */

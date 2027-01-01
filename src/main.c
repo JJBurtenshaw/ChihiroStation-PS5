@@ -2398,9 +2398,11 @@ static bool speed_changed; /* fast forward or rewind: not the game's normal spee
 static BlackFramePhase black_frame_phase;
 
 #if defined(STATION_XBASED)
-/* ChihiroStation: from the boot until the game's first picture, a card at the bottom with a moving bar (xbased
- * says nothing of how far along it is: it reads the disc as the game asks) */
-bool xbased_retro_chihiro_booting(void);
+/* ChihiroStation: from the boot until the game's first picture, the arcade apps' loading screen over its title screen,
+ * where the shelf's launch left it. How far along: what has been read from the disc, of what the game's last start read
+ * (xbased reads the disc as the game asks, so a game's first start only says how much has come) */
+bool chihiro_retro_booting(void);
+void chihiro_retro_loaded(uint64_t *done, uint64_t *total);
 bool xbased_retro_chihiro_in_test(void);
 static const char *relaunch_text; /* the title is about to start again for the game's test menu, or back: what it says */
 
@@ -2415,30 +2417,42 @@ static void draw_core_loading(void)
         text_draw(rx + 28, ry + 24, 26, FONT_BOLD, TH_TEXT, ALIGN_LEFT, tr(relaunch_text));
         return;
     }
-    if (!xbased_retro_chihiro_booting())
+    if (!chihiro_retro_booting())
     {
         since = 0;
         return;
     }
+    static uint64_t last_done, last_move;
+    static float shown;
     const uint64_t now = plat_ticks_us();
+    uint64_t done, total;
+    chihiro_retro_loaded(&done, &total);
     if (!since)
+    {
         since = now;
-    const float t = (now - since) / 1e6f;
-    if (t < 0.6f)
-        return; /* (a quick start shows none) */
-    const float a = fminf((t - 0.6f) / 0.3f, 1.0f);
-    const float w = 520, h = 96, x = plat_width() * 0.5f - w * 0.5f, y = plat_height() - h - 72;
-    draw_rrect(x, y, w, h, TH_RADIUS, argb_alpha(TH_CARD_A(0xe8), a));
-    char line[64];
-    snprintf(line, sizeof(line), "%s  %d s",
-             xbased_retro_chihiro_in_test() ? tr("Opening the test menu...") : tr("Loading the game..."), (int)t);
-    text_draw(x + 28, y + 22, 26, FONT_BOLD, argb_alpha(TH_TEXT, a), ALIGN_LEFT, line);
-    const float bx = x + 28, by = y + h - 30, bw = w - 56, seg = bw * 0.28f;
-    draw_rrect(bx, by, bw, 8, 4, argb_alpha(0x40ffffffu, a));
-    const float phase = fmodf(t * 0.6f, 1.0f), sx = bx - seg + (bw + seg) * phase;
-    const float l = fmaxf(sx, bx), r = fminf(sx + seg, bx + bw);
-    if (r > l)
-        draw_rrect(l, by, r - l, 8, 4, argb_alpha(TH_FOCUS | 0xff000000u, a));
+        last_move = now;
+        shown = 0.0f;
+    }
+    if (done != last_done)
+    {
+        last_done = done;
+        last_move = now;
+    }
+    /* (never back, and no 100% before the picture: this start can read a little more than the last) */
+    if (total)
+        shown = fmaxf(shown, fminf((float)((double)done / (double)total), 0.99f));
+    char line[160], wait[200] = "";
+    const int seconds = (int)((now - since) / 1000000u), still = (int)((now - last_move) / 1000000u);
+    if (total && done <= total)
+        snprintf(line, sizeof(line), tr("%.1f of %.1f MB  \xc2\xb7  %d s"), done / 1048576.0, total / 1048576.0, seconds);
+    else
+        snprintf(line, sizeof(line), tr("%.1f MB loaded  \xc2\xb7  %d s"), done / 1048576.0, seconds);
+    if (still >= 20 && app.game && !strncmp(app.game->path, "/nfs/", 5))
+        snprintf(wait, sizeof(wait), tr("No data from the share for %u s."), (unsigned)still);
+    shelf_draw_launch_backdrop();
+    shelf_draw_loading_screen(xbased_retro_chihiro_in_test() ? tr("Opening the test menu...") : tr("Loading"),
+                              total ? shown : -1.0f, line, wait,
+                              total ? NULL : tr("The next start of this game will show how far along it is"), 1.0f, true);
 }
 #endif
 
