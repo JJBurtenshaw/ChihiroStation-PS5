@@ -3098,6 +3098,17 @@ static bool draw_app_logo(float alpha, float rise)
 #endif
 
 #if defined(STATION_ARCADE_SHELF)
+/* The game the loading screen is for: the running one while its core starts (a game started straight from launch, as
+ * Reset does, never passed the shelf), else the shelf's */
+static int loading_game(void)
+{
+    if (app.screen != SCREEN_GAME || !app.game || app.game_index < 0 || app.game_index >= app.library.count)
+        return selected_game();
+    if (!covers_get(app.game_index))
+        covers_update(app.game_index); /* (the shelf is what asks for the covers) */
+    return app.game_index;
+}
+
 /* The arcade Stations' loading screen, LindberghStation's (its src/lindbergh_ui.c, lbh_ui_loading), the same in every
  * arcade app: what is happening, small, over the game's name; a bar across the middle of the screen; under it how far it
  * is, with a small spinner left of that line that turns as long as the app draws. Over what is on the screen (the
@@ -3112,7 +3123,7 @@ void shelf_draw_loading_screen(const char *heading, float progress, const char *
     const float w = (float)plat_width(), h = (float)plat_height();
     const uint32_t now = SDL_GetTicks();
     draw_rect(0, 0, w, h, argb_alpha(0xff000000u, 0.6f * alpha));
-    const int game = selected_game();
+    const int game = loading_game();
     const float bw = w * 0.5f, bx = (w - bw) * 0.5f, by = h * 0.5f, bh = 14.0f;
     if (heading && heading[0])
         text_draw(w * 0.5f, by - 150, 26, FONT_REGULAR, argb_alpha(TH_TEXT_DIM, alpha), ALIGN_CENTER, heading);
@@ -3160,7 +3171,7 @@ void shelf_draw_loading_screen(const char *heading, float progress, const char *
  * load (host_load, on a thread of its own: NaomiStation) */
 void shelf_draw_launch_backdrop(void)
 {
-    const int game = selected_game();
+    const int game = loading_game();
     draw_rect(0, 0, plat_width(), plat_height(), 0xff000000u);
     if (game >= 0)
     {

@@ -31,6 +31,7 @@
 #include "xbased_link.h"
 #include "native/hle/hle_native.h"
 #include "native/arcade/profiles.h"
+#include "native/core/chd_image.h"
 #include "native/core/core.h"
 #include "native/dev/usb.h"
 #include "native/kernel/kernel.h"
@@ -408,8 +409,58 @@ static void *prof_thread(void *arg)
 
 static void buttons_load(const char *game_path);
 static uint64_t g_boot_ns;
+static const char *g_load_kind = ""; /* what this boot loads besides the game itself (load_count_begin) */
 static bool g_relaunch_boot; /* this boot goes on with what the game's last run asked for (retro_chihiro_relaunch_at_boot) */
 static char g_boot_state[1100]; /* the state the game boots into (retro_chihiro_state_at_boot) */ /* when booting began, until the first picture (say) */
+
+/* How much of the game has loaded, for the app's loading screen: the bytes read from its disc from the boot to its first
+ * picture. xbased reads the disc as the game asks, so only the last start says how many there will be: each start leaves
+ * its count in <saves>/xbased-loading/<disc>.txt for the next. */
+static uint64_t g_load_from, g_load_done, g_load_total; /* the count as the boot began, at the first picture; the last start's */
+static char g_load_file[1400];
+
+static void load_count_begin(const char *saves, const char *chd)
+{
+    g_load_from = nc_chd_bytes_read();
+    g_load_done = g_load_total = 0;
+    g_load_file[0] = '\0';
+    if (!saves)
+        return;
+    char dir[1100];
+    snprintf(dir, sizeof(dir), "%s/xbased-loading", saves);
+    mkdir(dir, 0777);
+    const char *slash = strrchr(chd, '/');
+    /* (a linked machine, the test menu and a state each read other amounts) */
+    snprintf(g_load_file, sizeof(g_load_file), "%s/%s%s%s.txt", dir, slash ? slash + 1 : chd,
+             nc_link_id() > 1   ? "-linked2"
+             : nc_link_id() == 1 ? "-linked1"
+                                 : "",
+             g_load_kind);
+    FILE *f = fopen(g_load_file, "r");
+    unsigned long long total = 0;
+    if (f)
+    {
+        if (fscanf(f, "%llu", &total) == 1)
+            g_load_total = total;
+        fclose(f);
+    }
+}
+
+/* the first picture: the count is this start's whole one */
+static void load_count_end(void)
+{
+    const uint64_t done = nc_chd_bytes_read() - g_load_from;
+    say("%.1f MB read from the disc for it (the last start: %.1f MB)", done / 1048576.0, g_load_total / 1048576.0);
+    __atomic_store_n(&g_load_done, done, __ATOMIC_RELAXED);
+    if (!done || done == g_load_total || !g_load_file[0])
+        return;
+    FILE *f = fopen(g_load_file, "w");
+    if (f)
+    {
+        fprintf(f, "%llu\n", (unsigned long long)done);
+        fclose(f);
+    }
+}
 
 static void *core_thread(void *arg)
 {
@@ -676,6 +727,7 @@ bool retro_load_game(const struct retro_game_info *game)
         g_log_fd = fileno(log);
     }
     say("loading %s", game->path);
+    g_load_kind = "";
     fault_bench();
     {
         struct retro_rumble_interface ri = {0};
@@ -699,12 +751,14 @@ bool retro_load_game(const struct retro_game_info *game)
     {
         say("the game boots into the state %s", g_boot_state);
         nc_core_set_loadstate(g_boot_state);
+        g_load_kind = "-state";
         g_boot_state[0] = '\0';
     }
     if (g_relaunch_boot)
     {
         say("the game goes on with the program it asked for (its test mode, or the game after it)");
         nc_core_set_relaunch(true);
+        g_load_kind = "-relaunch";
         g_relaunch_boot = false;
     }
     xbased_ps5_name_file(chd);
@@ -732,6 +786,7 @@ bool retro_load_game(const struct retro_game_info *game)
         mkdir(hdd, 0777);
         nc_io_set_hdd_root(hdd);
     }
+    load_count_begin(saves, chd);
 
     enum retro_pixel_format fmt = RETRO_PIXEL_FORMAT_XRGB8888;
     environ_cb(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &fmt);
@@ -746,6 +801,7 @@ bool retro_load_game(const struct retro_game_info *game)
         return false;
     }
     environ_cb(RETRO_ENVIRONMENT_SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE, (void *)&negotiation);
+    g_boot_ns = now_ns(); /* (booting from here on: the loading screen stays up until core_thread starts) */
     say("loaded; waiting for the host's Vulkan device");
     return true;
 }
@@ -1044,6 +1100,7 @@ static void show_frame(void)
         if (g_boot_ns)
         {
             say("the game's first picture, %.1f s after booting", (now_ns() - g_boot_ns) / 1e9);
+            load_count_end();
             g_boot_ns = 0;
         }
     }
@@ -1219,6 +1276,14 @@ void retro_chihiro_free_play(bool on)
 bool retro_chihiro_booting(void)
 {
     return __atomic_load_n(&g_boot_ns, __ATOMIC_RELAXED) != 0 && __atomic_load_n(&g_core_state, __ATOMIC_ACQUIRE) >= 0;
+}
+
+/* the app's loading screen: the bytes read from the disc for this start, and those the last one read (0: none known) */
+void retro_chihiro_loaded(uint64_t *done, uint64_t *total)
+{
+    const uint64_t end = __atomic_load_n(&g_load_done, __ATOMIC_RELAXED);
+    *done = end ? end : nc_chd_bytes_read() - g_load_from;
+    *total = g_load_total;
 }
 
 /* before retro_load_game: the state the game boots into */
