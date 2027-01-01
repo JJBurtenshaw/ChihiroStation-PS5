@@ -103,8 +103,8 @@ chds/outr2/gdx-0004a.chd  ... or in MAME's CHDs folder beside the ROMs one
 
 ## Linked cabinets in splitscreen
 
-Settings > Controls > Split screen (the Station apps' shared setting) runs two linked machines of Maximum Tune 2
-(wangmid2), OutRun 2 (outr2) or Special Tours (outr2st), and their clones, side by side. The setting starts as Auto:
+Settings > Controls > Split screen (the Station apps' shared setting) runs two linked machines of Maximum Tune 1
+or 2 (wangmid, wangmid2), OutRun 2 (outr2), Special Tours (outr2st) or Ollie King (ollie), and their clones, side by side. The setting starts as Auto:
 
 - **Two copies of the core.** xbased keeps one machine in some 480 statics over 74 files. `tools/build-xbased.sh` packs
   its object twice, everything local but `xbased_retro_*` and `xbased2_retro_*`, so each copy has all of its own: guest
@@ -115,14 +115,26 @@ Settings > Controls > Split screen (the Station apps' shared setting) runs two l
   host's queue lock.
 - **Faults.** The second copy's handler passes on what isn't at its guest's addresses or in its translated code to the
   first's. Only the first has the crash report.
+- **Address space.** A linked guest reserves its own 4 GiB and nothing around them (`xbased_ps5_reserve_linked`). The PS5
+  refused the second machine's 8 GiB in 1.2.0-beta3, after 12 for the first and the heap's 16: a black screen, machine 1
+  waiting for the other. If a machine still doesn't start, the app goes back to the shelf and says the game stopped.
+- **Threads.** Linked, each machine has 3 pipeline builders instead of 14, and a thread the console refuses is said in the
+  log (`hle_thread_create`). 1.2.0-beta5 stopped at OutRun 2's TOTAL NODES screen, machine 1 black: what Linux shows when
+  the thread for a pipeline's pixel part can't start and the render thread waits for it. It builds that part itself now.
+  A linked machine with no picture for 5 s logs where its render thread is (`hle_stage`).
 - **The link** (`cores/xbased/compat/xbased_link.c`): the game sends a 1 KiB block to every other machine each frame
   through the media board's network part (commands 0x0415, 0x0608, 0x0606, 0x0607), not the console's NIC. The exchange
   is answered from a thread of its own: answered on the guest's CPU, it held interrupts back and the game crashed.
 - **PCB IDs** 1 and 2 are put in the game's settings as it starts (`link_pcb_id`, arcade/baseboard.c). Each machine has
   its own settings and cards, in `<saves>/xbased-hdd-linked1` and `-linked2`.
-- **OutRun 2 and Special Tours** use the same commands with 1.5 KiB blocks, asked of the board itself (\??\mbcom's
+- **OutRun 2, Special Tours and Ollie King** use the same commands with 1.5 KiB blocks, asked of the board itself (\??\mbcom's
   0x900200) and, in OutRun 2, with the blocks at 0xD00000. No interrupt may come between 0x0607 and its answer: the
   library takes the first for the answer's. The machines' number and count aren't put in the settings but in the game's
-  code as it loads (`nc_link_code`).
+  code as it loads (`nc_link_code`). Ollie King's addresses are 192.168.16.<group><id>.
+- **Ollie King's controls:** Cross is the cabinet's Left button and Circle its Right; the menus take those, not the
+  board's lean. The linked race is the right-hand choice (通信対戦) of its first menu, picked on both machines.
+- **Late interrupts.** With the guest's interrupts held up for tens of ms, both Maximum Tunes' USB driver cancelled a
+  transfer the controller had finished but not reported, and crashed 8 below RAM's address. The controller now waits
+  for the guest to take what it reported last (patch 0002, dev/ohci.c, `done_untaken`).
 - **Logs:** machine 2's is `/data/ChihiroStation/xbased2.log`. Every 5 s each says its pictures a second ("linked
   machine"), and every 3600 exchanges how long it waited for the other.

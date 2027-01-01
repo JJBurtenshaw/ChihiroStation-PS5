@@ -22,7 +22,7 @@
 #if defined(STATION_XBASED)
 #define STATION_SPLIT_SCREEN 2                          /* two linked cabinets (src/core/chihiro_linked.c) */
 #define STATION_SPLIT_DEFAULT SPLIT_AUTO
-#define STATION_SPLIT_HELP "Two linked cabinets side by side, each player with their own controller, in OutRun 2, OutRun 2 Special Tours and Wangan Midnight Maximum Tune 2. Auto: when two controllers are on as the game starts. OutRun 2: both press Start. Maximum Tune 2: one player starts a race with Accept VS, then the other steps on the gas. Drawn at 2x with Internal resolution on Auto. No test menu or save states. The other games start as usual."
+#define STATION_SPLIT_HELP "Two linked cabinets side by side, each player with their own controller, in OutRun 2, OutRun 2 Special Tours, Ollie King and both Wangan Midnight Maximum Tunes. Auto: when two controllers are on as the game starts. OutRun 2: both press Start. Ollie King: both press Start, then both pick the right-hand mode with Circle. Maximum Tune: one player starts a race with Accept VS, then the other steps on the gas. Drawn at 2x with Internal resolution on Auto. No test menu or save states. The other games start as usual."
 #endif
 #define STATION_GAME_HELP 1                             /* the buttons' help as a game starts (Settings > Controls) */
 #define STATION_NON_GAMES 1                             /* Settings > Library > Hide non-games (firmware and update discs) */
