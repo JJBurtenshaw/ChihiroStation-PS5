@@ -10,7 +10,7 @@ Since 1.0.0 (1.1.0 was only ever a test version, so its changes are here too).
   once the game has been started before (at once in OutRun 2, Special Tours, Maximum Tune 2 and Ollie King)
 - Logitech G29 steering wheel (its switch on PS4 or PS5) in the driving games: steering, pedals, paddles and buttons, with
   force feedback in OutRun 2 and Maximum Tune. Its red dial inserts a coin and sets the force's strength, and its D-pad
-  and buttons work the shelf and the menus. Not yet confirmed on a console: reports are welcome
+  and buttons work the shelf and the menus
 - Settings > Controls > Steering wheel: on or off, rotation, force feedback strength and direction
 - French, Brazilian Portuguese, Latin American Spanish and Japanese: coins, the test menu, the loading messages, the
   steering wheel and the pictures, which were still in English

@@ -44,7 +44,7 @@ Since 1.0.0:
 
 - **Two players in splitscreen** in the five games whose cabinets link (see [Splitscreen](#splitscreen)).
 - **A loading screen** that says how much of the game has loaded, and how fast.
-- **Logitech G29 steering wheel** support, still to be confirmed on a console (see [Racing wheel](#racing-wheel)).
+- **Logitech G29 steering wheel** support, with force feedback (see [Racing wheel](#racing-wheel)).
 - **Left stick as D-pad** (Settings > Controls) is now off at first, and is turned off once by the update. Pulling the
   stick down in OutRun 2 no longer changes the view.
 - **Fixed**: the sound dropping out every ten seconds or so, Maximum Tune stopping at *"Please clean the card R/W"*, and
@@ -69,7 +69,7 @@ The full list is in [`docs/release-notes/chihiro.md`](docs/release-notes/chihiro
   another button for that game. The gun games are aimed with the motion sensor (Settings > Controls > Gyro aiming) or
   the left stick, and L3 centres the sight. L2 and R2 are analog pedals in the racing games.
 - **A Logitech G29 steering wheel** in the driving games: steering, pedals, paddles and buttons, with force feedback in
-  OutRun 2 and Maximum Tune. It is new and still to be confirmed on a console (see [Racing wheel](#racing-wheel)).
+  OutRun 2 and Maximum Tune (see [Racing wheel](#racing-wheel)).
 - **Force feedback** on the DualSense's motors: OutRun 2 and OutRun 2 Special Tours (hits, rough ground, changes of road
   and spins, on the side they come from) and both Maximum Tunes (crashes and scraping a wall). The other games send
   none (Settings > Controls > Vibration).
@@ -172,8 +172,6 @@ With Internal resolution on Auto, splitscreen is drawn at 2x. It has no test men
 keep their own saved data, apart from the single-player game's.
 
 ### Racing wheel
-
-> The wheel support is new and hasn't been confirmed on a console yet: reports, good or bad, are welcome.
 
 A **Logitech G29** (its switch on **PS4** or **PS5**) is found by itself in the driving games (both OutRun 2s, both
 Maximum Tunes and Crazy Taxi High Roller), and is player 1's controller there as well as the DualSense: the steering, the
