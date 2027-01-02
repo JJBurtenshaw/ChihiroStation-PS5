@@ -17,7 +17,7 @@ typedef struct
     char version[96];  /* this set's ("Japan, Revision A"), "" for none */
     char maker[48];
     int year;          /* 0 unknown */
-    int rank;          /* the order of the game's sets: 0 its main (parent) set */
+    int rank;          /* the order of the game's sets: 0 its main (parent) set, less for one that goes before it */
     char board[32];    /* its arcade board or system ("Model 3 Step 2.1", "Naomi 2", "Atomiswave") */
     char media[16];    /* what the game came on ("Cartridge", "GD-ROM"), "" when the board says it */
     char about[240];   /* a line about the game, for Details ("" for none) */
@@ -29,6 +29,68 @@ typedef struct
 
 /* What the game list knows of the game at path (or of a file name); false when it isn't a game it knows. */
 bool arcade_game_info(const char *path, ArcadeGame *out);
+
+#if defined(STATION_NAOMI)
+/* NaomiStation (src/core/naomi_games.c): a game aimed at the screen, with a light gun or a touchscreen; a touchscreen's */
+bool naomi_game_aimed(const char *path);
+bool naomi_game_touchscreen(const char *path);
+/* a typing game: played with a USB keyboard */
+bool naomi_game_keyboard(const char *path);
+/* a driving game, its cabinet's a steering wheel or handlebars; the game's own buttons (BTN_*) for a steering wheel's
+ * paddles, its gears for most, else L1 and R1 */
+bool naomi_game_wheel(const char *path);
+/* Samba de Amigo: played with maracas */
+bool naomi_game_maracas(const char *path);
+/* its ver. 2000, whose five player heights each have their own middle (naomi_maraca_middle) */
+bool naomi_game_maracas_2000(const char *path);
+/* Gun Survivor 2: a mounted gun, slid to walk and turned to look (naomi_gunstand_pad) */
+bool naomi_game_gunstand(const char *path);
+/* Virtual-On Oratorio Tangram: two levers, each with a trigger and a turbo button (naomi_twinstick_pad) */
+bool naomi_game_twinstick(const char *path);
+/* The controller as Virtual-On's levers, after the button mapping (naomi_game_buttons): the right stick is the right
+ * lever, whose four directions Flycast reads from R1 (up), L1 (down), R2 (left) and L2 (right). The left one is the
+ * D-pad, as in any game. */
+void naomi_twinstick_pad(PadState *p);
+/* OutTrigger: a joystick to walk and a trackball to aim, the left stick and the right one */
+bool naomi_game_aimball(const char *path);
+/* NaomiStation: the players a set (its name, "vonot") can have in split screen, a linked cabinet each; 1: none */
+int naomi_linked_players(const char *set);
+/* How far a stick's axis rolls the trackball this frame, slower near the middle; what is less than a whole step is kept in
+ * rest for the next frame */
+int naomi_aimball_roll(int16_t axis, float *rest);
+/* A game's own places for its buttons (a driving game's gears on L1 and R1, Gun Survivor 2's trigger on R2): for each
+ * button the one it presses in the game, NULL for a game without any. Settings' button mapping comes before it, and the
+ * game menu's Buttons page replaces it. */
+const signed char *naomi_game_buttons(const char *path);
+/* The controller as Gun Survivor 2's gun, after the button mapping: the left stick slides it (walks and sidesteps), the
+ * right stick turns it, and Options is its button too, which starts the game. deadzone: Flycast's for the sticks, %, taken
+ * off each stick here, and added again for Flycast to take off. */
+void naomi_gunstand_pad(PadState *p, int deadzone);
+#define NAOMI_DEADZONE 15 /* Flycast's dead zone for the sticks, % (its default) */
+void naomi_game_paddles(const char *path, int *left, int *right);
+/* F355 Challenge: a six-speed stick shift too, which its Simulator level reads instead of the paddles (and the other levels
+ * don't read). The app keeps the lever: the paddles, as the game's buttons after the mapping, move it a gear down or up,
+ * and the left one held for NAOMI_GEARBOX_HOLD seconds puts it in neutral. Given player 1's buttons once a frame, gives
+ * them back with the lever's position; naomi_gearbox_reset as a game starts. */
+bool naomi_game_gearbox(const char *path);
+void naomi_gearbox_reset(void);
+uint32_t naomi_gearbox_buttons(uint32_t buttons, float dt);
+#define NAOMI_GEARBOX_HOLD 0.8f
+/* The force feedback of the cabinet's drive board (src/core/naomi_wheel.c): each effect as Flycast asks for it, from any
+ * thread, and what they come to, sent to the wheel (plat_wheel_force) each frame the game runs */
+enum
+{
+    NAOMI_WHEEL_STOP,
+    NAOMI_WHEEL_TORQUE, /* a: -1 to 1, positive to the left */
+    NAOMI_WHEEL_DAMPER, /* a: the most it may pull, 0 to 1, b: how fast it comes to it */
+    NAOMI_WHEEL_SPRING, /* the same */
+    NAOMI_WHEEL_SHAKE   /* a: strength, b: Hz, for ms */
+};
+void naomi_wheel_effect(int effect, float a, float b, unsigned ms);
+void naomi_wheel_frame(void);
+/* the wheel (-32768 to 32767) as a stick past Flycast's dead zone (%), which it takes off again: a wheel has none */
+int16_t naomi_wheel_stick(int steer, int deadzone);
+#endif
 
 #if defined(STATION_ARCADE_ART)
 /* Where a set's title screen (snap false) or gameplay picture (snap true) is downloaded from; false for a set not on

@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <unistd.h>
 #if defined(__FreeBSD__) || defined(__PROSPERO__)
 #include <machine/sysarch.h>
 #endif
@@ -146,6 +147,54 @@ void *xbased_ps5_reserve_guest(size_t len)
         nc_log("xbased-ps5", "vm: %p is in the GPU's window, again", at);
     }
     nc_log("xbased-ps5", "vm: no 4 GiB-aligned room for the guest's %zu GiB (last %#x)", len >> 30, (unsigned)last_rc);
+    return NULL;
+}
+
+/* A linked machine's address space (xbased_link.h): the same, but only the guest's own 4 GiB, and none kept around it.
+ * With 8 GiB each and 4 GiB more around the first for its alignment, the second machine's was refused (1.2.0-beta3).
+ * The kernel's own place if that is aligned, then each 4 GiB-aligned address in turn; it takes one as where to start
+ * looking, so a place it gives elsewhere goes back. Then 8 GiB where the kernel likes, all but the aligned 4 given back. Both machines may be here at
+ * once, one's try in the other's way: again, a few times. */
+void *xbased_ps5_reserve_linked(size_t len)
+{
+    const uintptr_t step = 0x100000000ull;
+    int last_rc = 0;
+    for (unsigned pass = 0; pass < 5; pass++) {
+        for (uintptr_t next = 0x200000000ull; next < 0x4000000000ull; next += step) {
+            void *at = next == 0x200000000ull ? NULL : (void *)next; /* (first where the kernel itself would) */
+            const int rc = sceKernelReserveVirtualRange(&at, len, 0, 0x10000);
+            if (rc != 0 || !at) {
+                last_rc = rc;
+                continue;
+            }
+            if (usable((uintptr_t)at, len)) {
+                nc_log("xbased-ps5", "vm: the linked guest's %zu GiB at %p", len >> 30, at);
+                return at;
+            }
+            munmap(at, len);
+        }
+        void *at = NULL;
+        const int rc = sceKernelReserveVirtualRange(&at, len + step, 0, 0x10000);
+        if (rc == 0 && at) {
+            const uintptr_t lo = (uintptr_t)at, a = (lo + step - 1) & ~(step - 1), end = lo + len + step;
+            if (usable(a, len)) {
+                if (a > lo) {
+                    munmap(at, a - lo);
+                }
+                if (end > a + len) {
+                    munmap((void *)(a + len), end - (a + len));
+                }
+                nc_log("xbased-ps5", "vm: the linked guest's %zu GiB at %p (from %p)", len >> 30, (void *)a, at);
+                return (void *)a;
+            }
+            munmap(at, len + step);
+        } else {
+            last_rc = rc;
+        }
+        usleep(20000);
+    }
+    nc_log("xbased-ps5", "vm: no 4 GiB-aligned room for the linked guest's %zu GiB (last %#x)", len >> 30,
+           (unsigned)last_rc);
     return NULL;
 }
 

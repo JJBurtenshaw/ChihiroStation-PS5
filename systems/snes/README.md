@@ -1,4 +1,6 @@
-<p align="center"><img src="systems/snes/art/cyclestation-logo.png" width="240" alt="CycleStation logo"></p>
+<p align="center">
+  <img src="systems/snes/assets/logo.png" width="60%" alt="CycleStation for PlayStation 5" />
+</p>
 
 # CycleStation-PS5
 

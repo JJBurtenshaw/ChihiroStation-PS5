@@ -11,8 +11,14 @@
 
 #include "cheats.h"
 #include "core/host.h"
+#include "libretro.h"
 #if defined(STATION_CHIHIRO)
 #include "core/chihiro_games.h"
+#endif
+#if defined(STATION_NAOMI)
+#include "arcade.h"
+#include "core/naomi_maracas.h"
+#include "ui/text.h"
 #endif
 #include "gamedb.h"
 #include "platform/platform.h"
@@ -240,6 +246,14 @@ bool controls_saturn_pad2_automatic(const Settings *s)
 }
 #endif
 
+#if defined(STATION_SPLIT_SCREEN)
+int controls_split_players(const Settings *s)
+{
+    const int players = s->split_screen == SPLIT_AUTO ? plat_split_pads() : s->split_screen;
+    return players < 1 ? 1 : players > STATION_SPLIT_SCREEN ? STATION_SPLIT_SCREEN : players;
+}
+#endif
+
 #if defined(STATION_MD)
 int controls_md_multitap_for(const Game *g, const Settings *s)
 {
@@ -284,6 +298,9 @@ bool controls_gun2_for(const Game *g, const Settings *s)
 #elif defined(SwanStationPS5_CORE_YMIR)
     /* YmirStation: a Virtua Gun in port 2 too (Settings > Controls > Player 2 controller, or Automatic for a gun game) */
     return controls_gun_for(g, s) && controls_saturn_pad_for(1, g, s) == SATURN_VIRTUA_GUN;
+#elif defined(STATION_NAOMI)
+    /* NaomiStation: the cabinets' two guns (or a touchscreen's two players): player 2's aimed by the second controller */
+    return controls_gun_for(g, s) != 0;
 #else
     (void)g, (void)s;
     return false;
@@ -353,6 +370,13 @@ int controls_gun_for(const Game *g, const Settings *s)
         const ChihiroGame *game = chihiro_game(g->path);
         return game && !strcmp(game->controls, "Light guns") ? 1 : 0;
     }
+#elif defined(STATION_NAOMI)
+    /* NaomiStation: the light gun and touchscreen games (the game list's controls, from Flycast's lists) aimed by
+     * tilting the controller (Settings > Controls > Light gun; Automatic: those games), or a touchscreen's by the
+     * touchpad (Touchpad for touchscreen games) */
+    if (s->lightgun == 1 || !g)
+        return 0;
+    return s->lightgun == 2 || naomi_game_aimed(g->path) ? 1 : 0;
 #elif defined(SwanStationPS5_STATION)
     (void)g, (void)s;
     return 0; /* no light gun on this system */
@@ -377,6 +401,18 @@ static struct
     int special;       /* 1 NeGcon (analog gas and brake), 2 a mouse on the touchpad */
     bool was_touching;
     uint16_t last_x, last_y;
+    bool touchpad_aim; /* NaomiStation: a touchscreen game pointed at with the touchpad */
+#if defined(STATION_NAOMI)
+    bool gunstand;     /* Gun Survivor 2: the sticks are its mounted gun */
+    bool gunfire;      /* OutTrigger: R2 fires its gun */
+    bool twinstick;    /* Virtual-On: the right stick is its right lever */
+    bool maracas;      /* a maraca game, played with a controller in each hand when there are two */
+    int maraca_hands;  /* the controllers that are maracas now: 0, 2 or 4 */
+    Maraca maraca[SwanStationPS5_MAX_PADS];
+    bool maraca_heights;    /* the game's player heights each have their own middle, read from its memory */
+    float maraca_middle[2]; /* players 1 and 2's */
+    float maraca_look;      /* seconds until they are read again */
+#endif
     int guns;          /* the players holding a gun: 1 (player 1), or 2 (players 1 and 2, controls_gun2_for) */
     struct
     {
@@ -387,6 +423,24 @@ static struct
         bool held;     /* the player's controller is connected (no crosshair for a gun no one holds) */
     } aim[2];          /* each gun's, player 1's and player 2's */
 } C;
+
+#if defined(STATION_WHEEL)
+void controls_wheel(const Game *g, const Settings *s)
+{
+    static const int DEGREES[] = {180, 270, 360, 540, 900};
+#if defined(STATION_NAOMI)
+    const bool driving = g && naomi_game_wheel(g->path);
+#else
+    const ChihiroGame *game = g ? chihiro_game(g->path) : NULL;
+    const bool driving = game && strstr(game->controls, "Steering wheel");
+#endif
+    if (s->wheel && driving)
+        plat_wheel_start(DEGREES[s->wheel_range >= 0 && s->wheel_range < 5 ? s->wheel_range : 1], s->wheel_force,
+                         s->wheel_force_invert);
+    else
+        plat_wheel_stop();
+}
+#endif
 
 void controls_start(const Game *g, const Settings *s)
 {
@@ -405,31 +459,77 @@ void controls_start(const Game *g, const Settings *s)
         const ChihiroGame *game = g ? chihiro_game(g->path) : NULL;
         C.pedal = game && strstr(game->controls, "pedals");
         C.racing = C.pedal;
+#if defined(STATION_WHEEL)
+        controls_wheel(g, s);
+#endif
+    }
+#endif
+#if defined(STATION_NAOMI)
+    {
+        /* NaomiStation: the driving cabinets, whose pedals are on R2 and L2 (from the game list's controls) */
+        C.pedal = g && naomi_game_wheel(g->path);
+        C.racing = C.pedal;
+#if defined(STATION_WHEEL)
+        controls_wheel(g, s);
+#endif
     }
 #endif
     C.special = controls_special_for(g, s);
-    plat_pad_motion(C.gun != 0);
-    plat_pad_touch(C.special == 2);
+#if defined(STATION_NAOMI)
+    C.touchpad_aim = C.gun && s->touchpad_aim && g && naomi_game_touchscreen(g->path);
+#endif
+#if defined(STATION_NAOMI)
+    C.gunstand = !C.gun && g && naomi_game_gunstand(g->path);
+    C.gunfire = g && naomi_game_aimball(g->path);
+    C.twinstick = g && naomi_game_twinstick(g->path);
+    C.maracas = s->maracas && !C.gun && g && naomi_game_maracas(g->path);
+    C.maraca_heights = C.maracas && naomi_game_maracas_2000(g->path);
+    plat_pad_motion((C.gun != 0 && !C.touchpad_aim) || C.maracas);
+#else
+    plat_pad_motion(C.gun != 0 && !C.touchpad_aim);
+#endif
+    plat_pad_touch(C.special == 2 || C.touchpad_aim);
     if (C.gun || C.pedal)
         SwanStationPS5_log("controls: %s%s%s", C.gun ? (C.gun == 1 ? STATION_GUN_NAME " " : STATION_GUN2_NAME " ") : "",
                   C.guns == 2 ? "(two: players 1 and 2) " : "", C.racing ? "racing" : C.pedal ? "pedal" : "");
 }
 
-void controls_stop(void)
+static void pads_stop(void)
 {
     PlatTrigger off = {0};
     for (int i = 0; i < SwanStationPS5_MAX_PADS; ++i)
         plat_pad_triggers(i, off, off);
     plat_pad_motion(false);
     plat_pad_touch(false);
+#if defined(STATION_NAOMI)
+    plat_pad_speakers(false);
+#endif
     memset(&C, 0, sizeof(C));
+}
+
+void controls_stop(void)
+{
+#if defined(STATION_WHEEL)
+    plat_wheel_stop();
+#endif
+#if defined(STATION_SPLIT_SCREEN)
+    plat_split_pads_end();
+#endif
+    pads_stop();
 }
 
 void controls_reconfigure(const Game *g, const Settings *s)
 {
     int gun = controls_gun_for(g, s), special = controls_special_for(g, s);
-    controls_stop();
+#if defined(STATION_NAOMI)
+    Maraca maraca[SwanStationPS5_MAX_PADS]; /* the middle heights set in this game are kept */
+    memcpy(maraca, C.maraca, sizeof(maraca));
+#endif
+    pads_stop(); /* (a steering wheel is kept: controls_start gives it the new settings) */
     controls_start(g, s);
+#if defined(STATION_NAOMI)
+    memcpy(C.maraca, maraca, sizeof(maraca));
+#endif
     host_set_gun(gun);
     host_set_special(special);
 #if defined(STATION_MD)
@@ -525,7 +625,17 @@ static void update_gun(PadState *p, float dt, int player)
 {
 #define A C.aim[player]
     float tx, ty;
-    if (p->motion)
+    if (C.touchpad_aim)
+    {
+        /* the touchpad is the screen: a finger on it points there and touches (R2 touches too, where it last was) */
+        if (p->touching)
+        {
+            A.x = p->touch_x / 1919.0f * 2.0f - 1.0f;
+            A.y = p->touch_y / 1079.0f * 2.0f - 1.0f;
+            p->buttons |= BIT(BTN_R2);
+        }
+    }
+    else if (p->motion)
     {
         if (!A.centred)
         {
@@ -655,12 +765,16 @@ static void update_triggers(int port, const Settings *s)
     }
     else if (s->trigger_effects >= 2)
         l2 = r2 = trigger_feel(s->trigger_effects);
+#if defined(STATION_NAOMI)
+    else if (s->trigger_effects == 1 && (C.gunstand || C.gunfire))
+        r2 = (PlatTrigger){TRIGGER_WEAPON, {3, 6, 6}}; /* the gun's trigger; L2 is only a button */
+#endif
     else if (s->trigger_effects == 1 && C.gun && port < C.guns)
     {
         PlatTrigger click = {TRIGGER_WEAPON, {3, 6, 6}}; /* a gun's trigger: resists, then gives */
         l2 = r2 = click;
     }
-#if defined(STATION_CHIHIRO)
+#if defined(STATION_CHIHIRO) || defined(STATION_NAOMI)
     else if (s->trigger_effects == 1 && C.pedal)
 #else
     else if (s->trigger_effects == 1 && C.pedal && (C.special == 1 || s->racing_triggers))
@@ -674,8 +788,94 @@ static void update_triggers(int port, const Settings *s)
     plat_pad_triggers(port, l2, r2);
 }
 
+#if defined(STATION_NAOMI)
+/* A controller in each hand: the first two are player 1's left and right maracas, the next two player 2's. With one
+ * controller, or without the motion sensor, it is a plain pad (the sticks and Cross and Circle are the maracas). */
+static bool apply_maracas(PadState pads[SwanStationPS5_MAX_PADS], const Settings *s, float dt)
+{
+    int hands = 0;
+    while (C.maracas && hands < SwanStationPS5_MAX_PADS && pads[hands].motion && pads[hands + 1].motion)
+        hands += 2;
+    if (hands != C.maraca_hands)
+        SwanStationPS5_log("controls: maracas: %d controllers", hands);
+    C.maraca_hands = hands;
+    plat_pad_speakers(hands && s->maraca_sound);
+    if (!hands)
+        return false;
+    const PadState in[SwanStationPS5_MAX_PADS] = {pads[0], pads[1], pads[2], pads[3]};
+    for (int i = 0; i < hands; ++i)
+    {
+        Maraca *m = &C.maraca[i];
+        if (naomi_maraca_update(m, &in[i], s, i & 1, dt) && s->maraca_sound)
+            plat_pad_rattle(i, 0.4f + 0.6f * m->strength);
+    }
+    if ((C.maraca_look -= dt) <= 0) /* not each frame: looking waits for the core's */
+    {
+        C.maraca_look = 0.5f;
+        const void *ram = C.maraca_heights ? host_memory_data(RETRO_MEMORY_SYSTEM_RAM) : NULL;
+        const size_t size = ram ? host_memory_size(RETRO_MEMORY_SYSTEM_RAM) : 0;
+        for (int i = 0; i < 2; ++i)
+        {
+            const float middle = naomi_maraca_middle(ram, size, i);
+            if (middle != C.maraca_middle[i])
+                SwanStationPS5_log("controls: maracas: player %d's middle %.2f", i + 1, middle);
+            C.maraca_middle[i] = middle;
+        }
+    }
+    naomi_maracas_pad(&pads[0], &in[0], &in[1], &C.maraca[0], &C.maraca[1], s->maraca_reverse, C.maraca_middle[0],
+                      NAOMI_DEADZONE);
+    if (hands == 4)
+        naomi_maracas_pad(&pads[1], &in[2], &in[3], &C.maraca[2], &C.maraca[3], s->maraca_reverse, C.maraca_middle[1],
+                          NAOMI_DEADZONE);
+    else
+        pads[1] = in[2]; /* player 2 with one controller: a plain pad */
+    memset(&pads[2], 0, 2 * sizeof(pads[0]));
+    return hands == 4;
+}
+
+bool controls_maraca_centre(int pad, bool held, float dt)
+{
+    return pad < C.maraca_hands && naomi_maraca_centre(&C.maraca[pad], held, dt);
+}
+
+bool controls_maracas_active(void)
+{
+    return C.maraca_hands != 0;
+}
+
+void controls_draw_maracas(const Settings *s)
+{
+    if (!C.maraca_hands || !s->maraca_show)
+        return;
+    const float w = 120, h = 190, gap = 16, y = plat_height() - h - 48.0f;
+    const float x0 = (plat_width() - (C.maraca_hands * (w + gap) - gap)) * 0.5f;
+    for (int i = 0; i < C.maraca_hands; ++i)
+    {
+        const Maraca *m = &C.maraca[i];
+        const float x = x0 + i * (w + gap), cx = x + w * 0.5f;
+        const int height = s->maraca_reverse ? -m->height : m->height;
+        char text[24];
+        snprintf(text, sizeof(text), "%s%d", i & 1 ? "R" : "L", i / 2 + 1);
+        draw_rrect(x, y, w, h, 16, 0xc0181c24u);
+        text_draw(cx, y + 10, 22, FONT_BOLD, 0xffffffffu, ALIGN_CENTER, text);
+        for (int k = 0; k < 3; ++k)
+        {
+            const bool here = height == MARACA_HIGH - k;
+            /* the hand's own side, or the other */
+            draw_circle(cx + ((i & 1) != m->crossed ? 28.0f : -28.0f), y + 58 + k * 36, here ? 15 : 9,
+                        !here ? 0x60ffffffu : m->since < 0.15f ? 0xffffd60au : 0xff34d058u);
+        }
+        snprintf(text, sizeof(text), "%+d°", (int)lroundf(m->tilt));
+        text_draw(cx, y + h - 34, 22, FONT_REGULAR, 0xffffffffu, ALIGN_CENTER, text);
+    }
+}
+#endif
+
 void controls_apply(PadState pads[SwanStationPS5_MAX_PADS], const Settings *s, float dt)
 {
+#if defined(STATION_NAOMI)
+    const bool all_maracas = apply_maracas(pads, s, dt);
+#endif
     for (int i = 0; i < SwanStationPS5_MAX_PADS; ++i)
     {
         PadState *p = &pads[i];
@@ -683,6 +883,10 @@ void controls_apply(PadState pads[SwanStationPS5_MAX_PADS], const Settings *s, f
             C.aim[i].held = p->connected;
         if (!p->connected)
             continue;
+#if defined(STATION_NAOMI)
+        if (C.maraca_hands && (i == 0 || all_maracas))
+            continue; /* two controllers' already: no stick or trigger of its own */
+#endif
         shape_stick(&p->lx, &p->ly, s->stick_deadzone, s->stick_response);
         shape_stick(&p->rx, &p->ry, s->stick_deadzone, s->stick_response);
         /* in every game when it's on; with a NeGcon the triggers are analog already: no digital remap */
@@ -696,6 +900,12 @@ void controls_apply(PadState pads[SwanStationPS5_MAX_PADS], const Settings *s, f
         }
         if (C.gun && i < C.guns)
             update_gun(p, dt, i);
+#if defined(STATION_NAOMI)
+        if (C.gunstand)
+            naomi_gunstand_pad(p, NAOMI_DEADZONE);
+        if (C.twinstick)
+            naomi_twinstick_pad(p);
+#endif
         if (C.special == 2 && i == 0)
         {
             /* the touchpad moves the pointer by how far the finger slid; the

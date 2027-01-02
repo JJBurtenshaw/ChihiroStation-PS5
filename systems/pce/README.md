@@ -1,4 +1,6 @@
-<p align="center"><img src="systems/pce/art/turbostation-logo.png" width="240" alt="TurboStation logo"></p>
+<p align="center">
+  <img src="systems/pce/assets/logo.png" width="60%" alt="TurboStation for PlayStation 5" />
+</p>
 
 # TurboStation-PS5
 

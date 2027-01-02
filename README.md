@@ -1,5 +1,3 @@
-<!-- ChihiroStation's README: the README.md of the ChihiroStation repository (release-station.sh copies it there; its paths
-     are from the repository's root). -->
 <p align="center">
   <img src="systems/chihiro/assets/logo.png" width="60%" alt="ChihiroStation for PlayStation 5" />
 </p>
@@ -38,24 +36,44 @@ the shelf. The other Chihiro sets don't play: the Gundam Card Builders and Quest
 the cabinet games that need a touch panel or a shop's network of cabinets (the Sega Golf Clubs, the Mahjong MJs and
 Gundam Battle Operating Simulator). Settings > Library > Hide non-games, on at first, leaves them off the shelf.
 
+## What's new in 1.2.0
+
+Since 1.0.0:
+
+- **Two players in splitscreen** in the five games whose cabinets link (see [Splitscreen](#splitscreen)).
+- **A loading screen** that says how much of the game has loaded, and how fast.
+- **Logitech G29 steering wheel** support, with force feedback (see [Racing wheel](#racing-wheel)).
+- **Left stick as D-pad** (Settings > Controls) is now off at first, and is turned off once by the update. Pulling the
+  stick down in OutRun 2 no longer changes the view.
+- **Fixed**: the sound dropping out every ten seconds or so, Maximum Tune stopping at *"Please clean the card R/W"*, and
+  the test menus, which stopped the game.
+
+The full list is in [`docs/release-notes/chihiro.md`](docs/release-notes/chihiro.md).
+
 ## Highlights
 
 - **xbased on the PS5**: its x86 translator, its Vulkan renderer, the media board and the JVS I/O board, with the
   games' own saved data kept for each game.
+- **Two players in splitscreen**, as on two linked cabinets: OutRun 2, OutRun 2 Special Tours, Ollie King and both
+  Maximum Tunes (see [Splitscreen](#splitscreen)).
 - **Sharp on a 4K TV**: Settings > Display > Internal resolution draws the games' 3D at 2, 3 or 4 times their 640x480.
   Auto, the default, picks 4x on a 4K screen, 3x on 1440p and 2x on 1080p, and each game can keep its own.
-- **Quick starts**: the disc's folders are kept in memory and read at the media board's pace, so a game's first
-  picture comes in a few seconds, with a loading card until then.
+- **Quick starts**: the disc's folders are kept in memory and read at the media board's pace, with a loading
+  screen until the first picture: how much has been read, how fast, and a percentage once the game has been started
+  before.
 - **Coins as on a cabinet**: the touchpad puts a coin in and Options starts. Settings > Controls > Free play plays every
   game without coins.
 - **DualSense controls**: every game's buttons named on the game menu's Buttons page, where each can be moved to
   another button for that game. The gun games are aimed with the motion sensor (Settings > Controls > Gyro aiming) or
   the left stick, and L3 centres the sight. L2 and R2 are analog pedals in the racing games.
+- **A Logitech G29 steering wheel** in the driving games: steering, pedals, paddles and buttons, with force feedback in
+  OutRun 2 and Maximum Tune (see [Racing wheel](#racing-wheel)).
 - **Force feedback** on the DualSense's motors: OutRun 2 and OutRun 2 Special Tours (hits, rough ground, changes of road
   and spins, on the side they come from) and both Maximum Tunes (crashes and scraping a wall). The other games send
   none (Settings > Controls > Vibration).
 - **Enable Test Menu** (game menu, off for every game at first): D-pad up presses the board's TEST button and D-pad
-  down its SERVICE button, for the operator menus.
+  down its SERVICE button, for the operator menus. As on the arcade board, Test restarts into the game's test menu and
+  its Exit restarts the game: a few seconds of black each time.
 - **Save states** from the game menu. xbased loads a state only as its game starts, so loading one (or Reset) restarts
   the app into the game: a few seconds of black, then the game where it was saved.
 
@@ -63,6 +81,8 @@ Gundam Battle Operating Simulator). Settings > Library > Hide non-games, on at f
 
 - **Games on NFS shares**, listed beside the console's own. A MAME ROMs folder and its CHDs folder can be added as two
   shares as they are: the shelf shows only the Chihiro sets.
+- **Five languages**: English, French, Brazilian Portuguese, Latin American Spanish and Japanese (Settings > System >
+  Language).
 - **Themes**: Xbox, Chihiro, Debug Kit, GD-ROM, Midnight (true black for OLED screens) and Crystal.
 - **Trigger effects**: R2 and L2 firm up like pedals in the racing games, or give one feel in every game
   (Settings > Controls > Trigger effects).
@@ -110,7 +130,8 @@ Gundam Battle Operating Simulator). Settings > Library > Hide non-games, on at f
 ├── covers/                   title screens of your own
 ├── buttons/                  each game's buttons
 ├── logs/                     the logs (send them with bug reports)
-└── xbased.log                the emulator's own log
+├── xbased.log                the emulator's own log
+└── xbased2.log               the second machine's, in splitscreen
 ```
 
 Each game stands as its title screen: Skraper's `media/screenshottitle/<set>.png` beside the games, or a picture picked
@@ -126,9 +147,46 @@ in Details with Square. With none, it gets a poster with its name, maker and yea
 | Motion sensor | The gun's sight (Settings > Controls > Gyro aiming) |
 | R2 / L2 | Accelerator / brake, or trigger in the gun games |
 | Cross, Circle, Square, Triangle, L1, R1 | The game's buttons, named on the game menu's Buttons page |
+| D-pad left / right | Left / Right in Ollie King's menus, as Cross and Circle |
+| D-pad up / down | Test / Service, with Enable Test Menu on in the game menu |
 | L3 + R3, held | The game menu (Settings > Controls changes it) |
 
 In the gun games, a shot off the screen (or with L2 or Square held) reloads.
+
+The left stick doesn't move the D-pad unless Settings > Controls > Left stick as D-pad is on. In OutRun 2, Triangle
+changes the view.
+
+### Splitscreen
+
+OutRun 2, OutRun 2 Special Tours, Ollie King and both Maximum Tunes run as two linked cabinets side by side, each player
+with their own controller. Settings > Controls > Split screen is on **Auto** at first: two machines when two controllers
+are on as the game starts, one otherwise. To race each other:
+
+- **OutRun 2 and Special Tours**: both press Start.
+- **Ollie King**: both press Start, then both pick the right-hand mode with Circle.
+- **Maximum Tune 1 and 2**: one player starts a race with Accept VS, then the other steps on the gas.
+
+With Internal resolution on Auto, splitscreen is drawn at 2x. It has no test menu or save states, and the two machines
+keep their own saved data, apart from the single-player game's.
+
+### Racing wheel
+
+A **Logitech G29** (its switch on **PS4** or **PS5**) is found by itself in the driving games (both OutRun 2s, both
+Maximum Tunes and Crazy Taxi High Roller), and is player 1's controller there as well as the DualSense: the steering, the
+pedals and its buttons, the paddles shifting gears as R1 and L1 do. Plug it in and let it finish its calibration spin
+before starting a game. The steering turns 270 degrees lock to lock; Settings > Controls > Wheel rotation changes it, and
+Steering wheel there turns the wheel off. The clutch pedal and a separate gear stick aren't used.
+
+**Force feedback**: the game's own motor board turns the wheel in OutRun 2 and Maximum Tune, as on the cabinet, sent
+straight to the wheel over USB. Crazy Taxi High Roller sends no force, so the wheel only centres itself. As each game
+finds the wheel its RPM lights flash for a second, which shows the wheel is taking the commands. Settings > Controls >
+Wheel force feedback sets the strength (70% at first, 0% turns it off), and Reverse wheel force is for a wheel that pulls
+the wrong way. Turning the red dial during a game changes the strength by 5 % a click: it shows on screen and on the RPM
+lights, and is kept for next time.
+
+**On the wheel**: pressing the red dial (Enter) inserts a coin, and the wheel's D-pad and buttons work the shelf, the
+settings and the game menu (L3 + R3 held opens it; Cross confirms, Circle goes back). Don't run the WheelPad payload at
+the same time: it takes the wheel over and shows it as a DualSense instead.
 
 ## Logs
 
@@ -139,6 +197,9 @@ emulator, each from the last run. To fetch them over etaHEN's FTP server (replac
 curl -sS --fail -o ChihiroStation.log "ftp://192.168.1.10:2121/data/ChihiroStation/logs/ChihiroStation.log"
 curl -sS --fail -o xbased.log "ftp://192.168.1.10:2121/data/ChihiroStation/xbased.log"
 ```
+
+The app starts again after each game, and the log from the game is then `logs/ChihiroStation.old.log`: fetch it before
+opening the app again. In splitscreen, the second machine's log is `/data/ChihiroStation/xbased2.log`.
 
 ## Building
 
@@ -152,8 +213,9 @@ SYSTEM=chihiro bash tools/station/build-one.sh   # dist/PPSA98662/ and dist/Chih
 ```
 
 - `tools/build-xbased.sh` fetches xbased 1.3.9 (into `XBASED_SOURCE`, `~/xbased` by default) and its third-party
-  sources, applies `cores/xbased/patches/0001-ps5-host.patch` (every change made to xbased for the PS5), and builds it
-  with the core (`cores/xbased/xbased_libretro.c`) with the PS5's clang for Zen 2.
+  sources, applies the patches in `cores/xbased/patches/` (every change made to xbased for the PS5: the port itself, the
+  linked cabinets and the loading count), and builds it with the core (`cores/xbased/xbased_libretro.c`)
+  with the PS5's clang for Zen 2.
 - `RC=N` builds a release candidate, `X.Y.Z-rcN`.
 
 ## Not done yet
@@ -167,6 +229,10 @@ SYSTEM=chihiro bash tools/station/build-one.sh   # dist/PPSA98662/ and dist/Chih
 - [xbased](https://github.com/crazyriddler/xbased) by crazyriddler, GPL-3.0-or-later.
 - The Station interface: [SwanStationPS5](https://github.com/darkxex/SwanStationPS5) by AngelXex, reworked by
   JJBurtenshaw as [StubStation-PS5](https://github.com/JJBurtenshaw/StubStation-PS5).
+- The steering wheel: how the PS5 reads a G29 from [WheelSupport](https://github.com/Shadow1363/WheelSupport) by
+  Shadow1363 (GPL-3.0-or-later) and [VIVR](https://github.com/thenayr/vivr) by thenayr (GPL-3.0), whose USB force
+  feedback, after [OmniPad-PS5](https://github.com/diegobarbosaa/OmniPad-PS5), this follows; the wheel's commands from
+  Linux's hid-lg4ff and [new-lg4ff](https://github.com/berarma/new-lg4ff) (GPL-2.0-or-later).
 - Everything else, with its licence: [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) and
   [`systems/chihiro/THIRD-PARTY.txt`](systems/chihiro/THIRD-PARTY.txt).
 

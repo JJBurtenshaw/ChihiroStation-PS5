@@ -2,6 +2,7 @@
  * SwanStationPS5 - the in-game menu (a side panel over the paused game) and cheats.
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
+#include "../core/chihiro_linked.h"
 #include "../app.h"
 #include "../core/host.h"
 #include "../covers.h"
@@ -33,17 +34,32 @@ bool app_game_screenshot(int where, char *msg, size_t size); /* main.c: the game
 int xbased_retro_chihiro_buttons_count(void);
 const char *xbased_retro_chihiro_button_name(int index);
 int xbased_retro_chihiro_button_get(int index);
-void xbased_retro_chihiro_button_set(int index, int choice);
-void xbased_retro_chihiro_buttons_reset(void);
+void chihiro_retro_button_set(int index, int choice);
+void chihiro_retro_buttons_reset(void);
 #define embedded_buttons_count xbased_retro_chihiro_buttons_count
 #define embedded_button_name xbased_retro_chihiro_button_name
 #define embedded_button_get xbased_retro_chihiro_button_get
-#define embedded_button_set xbased_retro_chihiro_button_set
-#define embedded_buttons_reset xbased_retro_chihiro_buttons_reset
+#define embedded_button_set chihiro_retro_button_set
+#define embedded_buttons_reset chihiro_retro_buttons_reset
 #define embedded_button_choices(i) 0
 #define GAME_BUTTONS_PAGE 1
 #elif defined(STATION_EMBEDDED)
 #define GAME_BUTTONS_PAGE 1
+#elif defined(STATION_GAME_BUTTONS)
+/* NaomiStation: the same page, its controls named by Flycast (src/main.c, app_buttons_count) */
+#define embedded_buttons_count app_buttons_count
+#define embedded_button_name app_button_name
+#define embedded_button_get app_button_get
+#define embedded_button_set app_button_set
+#define embedded_buttons_reset app_buttons_reset
+#define embedded_button_choices(i) 0
+#define GAME_BUTTONS_PAGE 1
+#define GAME_PAD_BUTTONS APP_PAD_BUTTONS
+#define GAME_PAD_BUTTON_COUNT app_button_pads()
+#endif
+#if defined(GAME_BUTTONS_PAGE) && !defined(GAME_PAD_BUTTONS)
+#define GAME_PAD_BUTTONS EMBED_PAD_BUTTONS
+#define GAME_PAD_BUTTON_COUNT EMBED_PAD_BUTTON_COUNT
 #endif
 
 #include <math.h>
@@ -74,6 +90,40 @@ enum Item
     MI_QUIT,
     MI_COUNT
 };
+
+#if defined(STATION_NAOMI)
+/* F355 Challenge, Sega Driving Simulator: how the three screens are shown (kept: Settings' Three-screen games), or the main board's picture
+ * (its test menu; for this time only). The Twin has one screen, or two
+ * players': those or the main boards'. */
+static const char *multiboard_view_name(void)
+{
+    static const char *const NAMES[MULTIBOARD_VIEWS] = {"Cabinet",  "Cabinet, closer",    "In a row, with gaps",
+                                                        "In a row", "Middle screen only", "Main board"};
+    const int view = host_multiboard_view();
+    if (host_multiboard_screens() == 2)
+        return view == MULTIBOARD_MAIN ? tr("Main boards") : tr("Split screen");
+    return host_multiboard_screens() < 3 && view != MULTIBOARD_MAIN ? tr("Screen board") : tr(NAMES[view]);
+}
+
+static void multiboard_view_step(int by)
+{
+    const int view = host_multiboard_view();
+    if (host_multiboard_screens() < 3)
+        host_multiboard_view_set(view == MULTIBOARD_MAIN ? app.settings.f355_view : MULTIBOARD_MAIN);
+    else
+    {
+        const int next = (view + by + MULTIBOARD_VIEWS) % MULTIBOARD_VIEWS;
+        host_multiboard_view_set(next);
+        if (next != MULTIBOARD_MAIN)
+        {
+            app.settings.f355_view = app.global.f355_view = next;
+            app_save_settings();
+        }
+    }
+    app_toast(multiboard_view_name());
+    sfx_play(SFX_CLICK);
+}
+#endif
 
 /* slot thumbnails, loaded when the menu opens */
 static PlatTexture *thumbs[10];
@@ -190,9 +240,22 @@ static bool item_shown_now(int i)
 #if defined(STATION_XBASED)
     if (i == MI_BUTTONS) /* the game's cabinet controls (buttons_page) */
         return app.game != NULL && xbased_retro_chihiro_buttons_count() > 0;
+#elif defined(STATION_GAME_BUTTONS)
+    if (i == MI_BUTTONS)
+        return app.game != NULL && app_buttons_count() > 0;
 #elif defined(STATION_MENU_REMAP)
     if (i == MI_BUTTONS) /* Settings' button mapping, from the game */
         return app.game != NULL;
+#endif
+#if defined(STATION_NAOMI)
+    if (i == MI_SCREENS) /* F355 Challenge: its three screens' layout, or the main board's picture */
+        return host_multiboard_views();
+    if ((i == MI_SAVE || i == MI_LOAD) && host_multiboard_screens() > 0) /* (several linked boards: no states) */
+        return false;
+#endif
+#if defined(STATION_XBASED)
+    if ((i == MI_SAVE || i == MI_LOAD) && chihiro_linked()) /* (two linked machines: no states) */
+        return false;
 #endif
     if (i == MI_COIN || i == MI_TEST || i == MI_BUTTONS || i == MI_SCREENS)
         return false;
@@ -328,8 +391,8 @@ static void draw_slots(float x, float y, float w, bool active)
  * and Reset to defaults at the end. {Circle} goes back to the menu. */
 static void buttons_page(uint32_t pressed)
 {
-    static const char *const PAD[] = EMBED_PAD_BUTTONS;
-    const int count = embedded_buttons_count(), rows = count + 1;
+    static const char *const PAD[] = GAME_PAD_BUTTONS;
+    const int count = embedded_buttons_count(), rows = count + 1, pads = GAME_PAD_BUTTON_COUNT;
     if (M.button_cursor >= rows)
         M.button_cursor = rows - 1;
     const int before = M.button_cursor;
@@ -346,7 +409,7 @@ static void buttons_page(uint32_t pressed)
         if (embedded_button_choices(M.button_cursor) == 2)
             c = c > 0 ? 0 : 1; /* Off and On */
         else
-            c = c < 0 ? 0 : (c + (left ? EMBED_PAD_BUTTON_COUNT - 1 : 1)) % EMBED_PAD_BUTTON_COUNT;
+            c = c < 0 ? 0 : (c + (left ? pads - 1 : 1)) % pads;
         embedded_button_set(M.button_cursor, c);
         sfx_play(SFX_CLICK);
     }
@@ -405,7 +468,7 @@ static void buttons_page(uint32_t pressed)
             draw_switch(x + w - 16 - 34 * 2.1f, y + 15, 34, c > 0 ? 1.0f : 0.0f);
             continue;
         }
-        const char *pill = c >= 0 && c < EMBED_PAD_BUTTON_COUNT ? tr(PAD[c]) : tr("Other");
+        const char *pill = c >= 0 && c < (int)(sizeof(PAD) / sizeof(PAD[0])) ? tr(PAD[c]) : tr("Other");
         draw_choice(x + w - 16, y + 12, 42, 22, TH_PILL, TH_TEXT_SOFT, pill);
     }
     static const int glyphs[] = {GLYPH_CROSS, GLYPH_CIRCLE};
@@ -591,6 +654,10 @@ void menu_screen(uint32_t pressed)
         sfx_play(SFX_CLICK);
     }
 #endif
+#if defined(STATION_NAOMI)
+    if (M.cursor == MI_SCREENS && host_multiboard_views() && (left || right))
+        multiboard_view_step(right ? 1 : -1);
+#endif
     if (M.cursor == MI_TEST_MENU && app_test_menu_offered() && (left || right))
         test_menu_toggle();
     int discs = host_disc_count();
@@ -738,7 +805,7 @@ void menu_screen(uint32_t pressed)
             M.shot_cursor = 0;
             M.shot_y = 0;
             return;
-#if defined(STATION_XBASED) && !defined(STATION_EMBEDDED)
+#if (defined(STATION_XBASED) || defined(STATION_GAME_BUTTONS)) && !defined(STATION_EMBEDDED)
         case MI_BUTTONS: /* the game's cabinet controls (buttons_page) */
             sfx_play(SFX_SELECT);
             M.buttons = true;
@@ -762,10 +829,14 @@ void menu_screen(uint32_t pressed)
             return;
         case MI_SCREENS:
         {
+#if defined(STATION_NAOMI)
+            multiboard_view_step(1);
+#else
             const bool both = embedded_screens() != 2;
             embedded_screens_set(both);
             app_toast(both ? tr("Both screens") : tr("Left screen only"));
             sfx_play(SFX_CLICK);
+#endif
             return;
         }
         case MI_COIN:
@@ -922,6 +993,14 @@ void menu_screen(uint32_t pressed)
                 value[0] = '\0';
             }
         }
+#if defined(STATION_NAOMI)
+        else if (i == MI_SCREENS)
+        {
+            str_copy(value, sizeof(value), multiboard_view_name());
+            draw_choice(x + w - 16, y + 12, 42, 22, TH_PILL, TH_TEXT_SOFT, value);
+            value[0] = '\0';
+        }
+#endif
 #if defined(STATION_EMBEDDED)
         else if (i == MI_SCREENS)
         {

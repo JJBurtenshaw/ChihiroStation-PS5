@@ -14,9 +14,15 @@
 #include "ntfs/ntfsfs.h"
 #include "drives.h"
 #include "app.h"
+#if defined(STATION_WHEEL) && defined(STATION_NAOMI)
+#include "arcade.h"
+#endif
 
 #include "config.h"
 #include "core/host.h"
+#if defined(STATION_CHIHIRO)
+#include "core/chihiro_games.h"
+#endif
 #include "core/swanstation_options.h"
 #include "bezels.h"
 #include "black_frames.h"
@@ -29,6 +35,7 @@
 #include "discimport.h"
 #include "i18n.h"
 #include "platform/platform.h"
+#include "platform/ps5_wheel.h"
 #include "platform/ps5_crash.h"
 #include "platform/vk/vk_probe.h"
 #include "nfs/nfs.h"
@@ -54,6 +61,7 @@
 #include <stdio.h>
 #include <errno.h>
 #include <sys/stat.h>
+#include <fcntl.h>
 #include <unistd.h>
 #include <stdlib.h>
 #include <ctype.h>
@@ -238,6 +246,32 @@ static void test_menu_file(char *out, size_t size)
     path_join(out, size, app.paths.user, "test-menu.ini");
 }
 
+/* A file of one line for each game, "<game's id>=<value>": written again with this game's line, or without it (value
+ * NULL), the other games' as they were */
+static bool game_line_keep(const char *path, const char *id, const char *value)
+{
+    char temp[SwanStationPS5_PATH_MAX + 8];
+    snprintf(temp, sizeof(temp), "%s.tmp", path);
+    FILE *in = fopen(path, "r"), *out = fopen(temp, "w");
+    if (!out)
+    {
+        if (in)
+            fclose(in);
+        SwanStationPS5_log("settings: couldn't write %s", temp);
+        return false;
+    }
+    const size_t n = strlen(id);
+    char line[256];
+    while (in && fgets(line, sizeof(line), in))
+        if (!(strncmp(line, id, n) == 0 && line[n] == '=') && line[0] != '\n')
+            fputs(line, out);
+    if (in)
+        fclose(in);
+    if (value)
+        fprintf(out, "%s=%s\n", id, value);
+    return fclose(out) == 0 && rename(temp, path) == 0;
+}
+
 /* as a game starts (app_start_game) */
 static void test_menu_load(const Game *g)
 {
@@ -264,30 +298,170 @@ void app_test_menu_set(bool on)
     if (!app_test_menu_offered())
         return;
     test_menu_on = on;
-    /* the file again: the other games' lines as they were, this game's only when it is on */
-    char path[SwanStationPS5_PATH_MAX], temp[SwanStationPS5_PATH_MAX + 8];
+    char path[SwanStationPS5_PATH_MAX];
     test_menu_file(path, sizeof(path));
-    snprintf(temp, sizeof(temp), "%s.tmp", path);
-    FILE *in = fopen(path, "r"), *out = fopen(temp, "w");
-    if (!out)
-    {
-        if (in)
-            fclose(in);
-        SwanStationPS5_log("test menu: couldn't write %s", temp);
-        return;
-    }
-    const size_t n = strlen(test_menu_id);
-    char line[256];
-    while (in && fgets(line, sizeof(line), in))
-        if (!(strncmp(line, test_menu_id, n) == 0 && line[n] == '=') && line[0] != '\n')
-            fputs(line, out);
-    if (in)
-        fclose(in);
-    if (on)
-        fprintf(out, "%s=1\n", test_menu_id);
-    const bool ok = fclose(out) == 0 && rename(temp, path) == 0;
+    const bool ok = game_line_keep(path, test_menu_id, on ? "1" : NULL);
     SwanStationPS5_log("test menu: %s for %s%s", on ? "on" : "off", test_menu_id, ok ? "" : " (not kept: the file failed)");
 }
+
+#if defined(STATION_GAME_BUTTONS)
+/* The Buttons page (app.h): the game's own button map, for each controller button the one it presses in the game (as
+ * Settings' button_map), in <user>/buttons.ini: a line "<game's id>=<16 numbers>" for each game changed there. While a
+ * game has one it is used instead of Settings > Controls > Button mapping. */
+static bool game_map_on;
+static int8_t game_map[16];
+static char game_map_id[sizeof(((Game *)0)->id)];
+#if defined(STATION_NAOMI)
+static const int8_t *game_own_buttons; /* the game's own places for its buttons (naomi_game_buttons), or NULL */
+#endif
+static HostControl game_controls[16];
+static int game_control_count;
+
+static const int8_t *button_map_now(void)
+{
+    if (game_map_on)
+        return game_map;
+#if defined(STATION_NAOMI)
+    if (game_own_buttons)
+    {
+        /* the game's own places, for the buttons as Settings maps them */
+        static int8_t map[16];
+        for (int b = 0; b < 16; ++b)
+        {
+            const int to = app.settings.button_map[b];
+            map[b] = to >= 0 && to < 16 ? game_own_buttons[to] : -1;
+        }
+        return map;
+    }
+#endif
+    return app.settings.button_map;
+}
+
+static void game_map_file(char *out, size_t size)
+{
+    path_join(out, size, app.paths.user, "buttons.ini");
+}
+
+/* as a game starts (app_start_game) and ends (NULL) */
+static void game_map_load(const Game *g)
+{
+    char path[SwanStationPS5_PATH_MAX], line[128];
+    game_map_on = false;
+#if defined(STATION_NAOMI)
+    game_own_buttons = g ? naomi_game_buttons(g->path) : NULL;
+    naomi_gearbox_reset();
+#endif
+    str_copy(game_map_id, sizeof(game_map_id), g ? g->id : "");
+    if (!game_map_id[0])
+        return;
+    game_map_file(path, sizeof(path));
+    if (!config_peek_string(path, game_map_id, line, sizeof(line)) || !line[0])
+        return;
+    char *p = line;
+    for (int i = 0; i < 16; ++i)
+    {
+        char *end;
+        const long v = strtol(p, &end, 10);
+        if (end == p || v < -1 || v > 15)
+        {
+            SwanStationPS5_log("buttons: %s's line in buttons.ini can't be read: left out", game_map_id);
+            return;
+        }
+        game_map[i] = (int8_t)v;
+        p = *end == ',' ? end + 1 : end;
+    }
+    game_map_on = true;
+    SwanStationPS5_log("buttons: %s has its own (%s)", game_map_id, line);
+}
+
+static void game_map_keep(void)
+{
+    char path[SwanStationPS5_PATH_MAX], line[128];
+    size_t n = 0;
+    for (int i = 0; i < 16; ++i)
+        n += (size_t)snprintf(line + n, sizeof(line) - n, i ? ",%d" : "%d", game_map[i]);
+    game_map_file(path, sizeof(path));
+    const bool ok = game_map_id[0] && game_line_keep(path, game_map_id, game_map_on ? line : NULL);
+    SwanStationPS5_log("buttons: %s: %s%s", game_map_id, game_map_on ? line : "Settings' own",
+                       ok ? "" : " (not kept: the file failed)");
+}
+
+/* APP_PAD_BUTTONS' order; None in the middle: the D-pad after it, for the games that have controls there */
+static const int8_t PAD_CHOICES[] = {BTN_CROSS, BTN_CIRCLE, BTN_SQUARE, BTN_TRIANGLE, BTN_L1, BTN_R1,  BTN_L2,
+                                     BTN_R2,    -1,         BTN_UP,     BTN_DOWN,     BTN_LEFT, BTN_RIGHT};
+#define PAD_NONE 8
+
+int app_buttons_count(void)
+{
+    /* (asked again each time: Settings > Controls > Light gun may have changed since) */
+    game_control_count = app.game ? host_game_controls(game_controls, (int)(sizeof(game_controls) / sizeof(game_controls[0]))) : 0;
+    return game_control_count;
+}
+
+int app_button_pads(void)
+{
+    for (int i = 0; i < game_control_count; ++i)
+        if (game_controls[i].button >= BTN_UP && game_controls[i].button <= BTN_RIGHT)
+            return (int)sizeof(PAD_CHOICES);
+    return PAD_NONE + 1;
+}
+
+const char *app_button_name(int index)
+{
+    return index >= 0 && index < game_control_count ? game_controls[index].name : "";
+}
+
+int app_button_get(int index)
+{
+    if (index < 0 || index >= game_control_count)
+        return -1;
+    const int8_t *map = button_map_now();
+    for (int c = 0; c < (int)sizeof(PAD_CHOICES); ++c)
+        if (c != PAD_NONE && map[PAD_CHOICES[c]] == game_controls[index].button)
+            return c;
+    for (int b = 0; b < 16; ++b)
+        if (map[b] == game_controls[index].button)
+            return -1; /* on another button (Options): Settings' mapping can do that */
+    return PAD_NONE;
+}
+
+void app_button_set(int index, int choice)
+{
+    if (index < 0 || index >= game_control_count || choice < 0 || choice >= (int)sizeof(PAD_CHOICES))
+        return;
+    /* The control takes the chosen button, and what that button did goes to the control's old one, so no control is lost.
+     * Going through the choices of one control starts each time from the buttons as they were before its first change:
+     * the others aren't shuffled on the way. */
+    static int8_t before[16], after[16];
+    static int last = -1;
+    const int8_t *now = button_map_now();
+    if (last != index || memcmp(now, after, sizeof(after)) != 0)
+        memcpy(before, now, sizeof(before));
+    last = index;
+    const int control = game_controls[index].button, pad = PAD_CHOICES[choice];
+    int8_t map[16];
+    memcpy(map, before, sizeof(map));
+    bool swapped = pad < 0;
+    for (int b = 0; b < 16; ++b)
+        if (before[b] == control)
+        {
+            map[b] = swapped ? -1 : before[pad];
+            swapped = true;
+        }
+    if (pad >= 0)
+        map[pad] = (int8_t)control;
+    memcpy(game_map, map, sizeof(game_map));
+    memcpy(after, map, sizeof(after));
+    game_map_on = true;
+    game_map_keep();
+}
+
+void app_buttons_reset(void)
+{
+    game_map_on = false;
+    game_map_keep();
+}
+#endif
 
 #else
 bool app_test_menu_offered(void)
@@ -1180,6 +1354,7 @@ static Game dg;                  /* the disc played from the drive, while it is 
 static Game dp;                  /* a disc put in that is not in the library: its entry on the shelf asks again (see disc_ask_open) */
 static bool dp_active, dp_gone;
 static bool disc_after_game;
+static void restart_for_clean_memory(void);
 static int dp_removed_mark;
 static DiscId dp_id;
 static void dp_drop(void);
@@ -2226,36 +2401,74 @@ static bool speed_changed; /* fast forward or rewind: not the game's normal spee
 static BlackFramePhase black_frame_phase;
 
 #if defined(STATION_XBASED)
-/* ChihiroStation: from the boot until the game's first picture, a card at the bottom with a moving bar (xbased
- * says nothing of how far along it is: it reads the disc as the game asks) */
-bool xbased_retro_chihiro_booting(void);
+/* ChihiroStation: from the boot until the game's first picture, the arcade apps' loading screen over its title screen,
+ * where the shelf's launch left it. How far along: what has been read from the disc, of what the game's last start read
+ * (xbased reads the disc as the game asks, so a game's first start only says how much has come) */
+bool chihiro_retro_booting(void);
+void chihiro_retro_loaded(uint64_t *done, uint64_t *total);
+bool xbased_retro_chihiro_in_test(void);
+bool xbased_retro_chihiro_opening(void);
+static const char *relaunch_text; /* the title is about to start again for the game's test menu, or back: what it says */
 
 static void draw_core_loading(void)
 {
     static uint64_t since;
-    if (!xbased_retro_chihiro_booting())
+    if (relaunch_text)
+    {
+        const float rw = text_width(26, FONT_BOLD, tr(relaunch_text)) + 56, rh = 76;
+        const float rx = plat_width() * 0.5f - rw * 0.5f, ry = plat_height() - rh - 72;
+        draw_rrect(rx, ry, rw, rh, TH_RADIUS, TH_CARD_A(0xe8));
+        text_draw(rx + 28, ry + 24, 26, FONT_BOLD, TH_TEXT, ALIGN_LEFT, tr(relaunch_text));
+        return;
+    }
+    if (!chihiro_retro_booting())
     {
         since = 0;
         return;
     }
+    static uint64_t last_done, last_move, speed_at, speed_from;
+    static double speed; /* MB a second, over the last one */
+    static float shown;
     const uint64_t now = plat_ticks_us();
+    uint64_t done, total;
+    chihiro_retro_loaded(&done, &total);
     if (!since)
+    {
         since = now;
-    const float t = (now - since) / 1e6f;
-    if (t < 0.6f)
-        return; /* (a quick start shows none) */
-    const float a = fminf((t - 0.6f) / 0.3f, 1.0f);
-    const float w = 520, h = 96, x = plat_width() * 0.5f - w * 0.5f, y = plat_height() - h - 72;
-    draw_rrect(x, y, w, h, TH_RADIUS, argb_alpha(TH_CARD_A(0xe8), a));
-    char line[64];
-    snprintf(line, sizeof(line), "%s  %d s", tr("Loading the game..."), (int)t);
-    text_draw(x + 28, y + 22, 26, FONT_BOLD, argb_alpha(TH_TEXT, a), ALIGN_LEFT, line);
-    const float bx = x + 28, by = y + h - 30, bw = w - 56, seg = bw * 0.28f;
-    draw_rrect(bx, by, bw, 8, 4, argb_alpha(0x40ffffffu, a));
-    const float phase = fmodf(t * 0.6f, 1.0f), sx = bx - seg + (bw + seg) * phase;
-    const float l = fmaxf(sx, bx), r = fminf(sx + seg, bx + bw);
-    if (r > l)
-        draw_rrect(l, by, r - l, 8, 4, argb_alpha(TH_FOCUS | 0xff000000u, a));
+        last_move = now;
+        speed_at = now;
+        speed_from = done;
+        speed = 0.0;
+        shown = 0.0f;
+    }
+    if (done != last_done)
+    {
+        last_done = done;
+        last_move = now;
+    }
+    if (now - speed_at >= 1000000u)
+    {
+        speed = (double)(done - speed_from) / 1048576.0 / ((double)(now - speed_at) / 1e6);
+        speed_at = now;
+        speed_from = done;
+    }
+    /* (never back, and no 100% before the picture: this start can read a little more than the last) */
+    if (total)
+        shown = fmaxf(shown, fminf((float)((double)done / (double)total), 0.99f));
+    char line[160], wait[200] = "";
+    const int still = (int)((now - last_move) / 1000000u);
+    if (total && done <= total)
+        snprintf(line, sizeof(line), tr("%.1f of %.1f MB  \xc2\xb7  %.1f MB/s"), done / 1048576.0, total / 1048576.0, speed);
+    else
+        snprintf(line, sizeof(line), tr("%.1f MB loaded  \xc2\xb7  %.1f MB/s"), done / 1048576.0, speed);
+    if (still >= 20 && app.game && !strncmp(app.game->path, "/nfs/", 5))
+        snprintf(wait, sizeof(wait), tr("No data from the share for %u s."), (unsigned)still);
+    shelf_draw_launch_backdrop();
+    shelf_draw_loading_screen(xbased_retro_chihiro_in_test()   ? tr("Opening the test menu...")
+                              : xbased_retro_chihiro_opening() ? tr("Reading what is in it")
+                                                               : tr("Loading"),
+                              total ? shown : -1.0f, line, wait,
+                              total ? NULL : tr("The next start of this game will show how far along it is"), 1.0f, true);
 }
 #endif
 
@@ -2330,6 +2543,9 @@ void app_draw_game(uint8_t dim)
     {
 #if !defined(STATION_STEREO) /* (StereoStation's: Gearsystem draws it into each eye's picture) */
         controls_draw_crosshair(&app.settings, gx, gy, gw, gh); /* the app draws it: every core, every style */
+#endif
+#if defined(STATION_NAOMI)
+        controls_draw_maracas(&app.settings);
 #endif
         draw_timer();
 #if defined(STATION_XBASED)
@@ -3459,16 +3675,32 @@ static void game_help_draw(void)
         snprintf(menu, sizeof(menu), "%s %s", combo, tr("(hold)"));
     else
         str_copy(menu, sizeof(menu), combo);
-    const char *lines[5][2] = {{menu, tr("Game menu")}, {"{Touchpad}", tr("Insert coin")}, {"{Options}", tr("Start")}};
+    const char *lines[7][2] = {{menu, tr("Game menu")}, {"{Touchpad}", tr("Insert coin")}, {"{Options}", tr("Start")}};
     int n = 3;
+#if defined(STATION_WHEEL)
+    int steer, gas, brake;
+    if (plat_wheel_read(&steer, &gas, &brake))
+        lines[n][0] = tr("Wheel's red dial"), lines[n++][1] = tr("Press: coin, turn: force");
+#endif
+#if defined(STATION_NAOMI)
+    static char centre[48];
+    snprintf(centre, sizeof(centre), "{L3} %s", tr("(hold)"));
+    if (controls_maracas_active())
+        lines[n][0] = centre, lines[n++][1] = tr("Set the maraca's middle");
+#endif
 #if defined(STATION_TEST_MENU)
-    /* Enable Test Menu on for the game (the game menu): the D-pad's up is Test, its down Service; off, R3 is Service */
+    /* Enable Test Menu on for the game (the game menu): the D-pad's up is Test, its down Service */
     if (app_test_menu_on())
     {
+#if defined(STATION_XBASED)
+        /* (a Chihiro restarts to open its test menu; in it, Test picks) */
+        lines[n][0] = "{Up}", lines[n++][1] = xbased_retro_chihiro_in_test() ? tr("Test") : tr("Test menu (restarts)");
+#else
         lines[n][0] = "{Up}", lines[n++][1] = tr("Test menu");
+#endif
         lines[n][0] = "{Down}", lines[n++][1] = tr("Service");
     }
-#if !defined(STATION_CHIHIRO) /* (ChihiroStation's Service is the D-pad's alone) */
+#if !defined(STATION_CHIHIRO) && !defined(STATION_NAOMI) /* (theirs is the D-pad's alone: R3 never reaches a game) */
     else
         lines[n][0] = "{R3}", lines[n++][1] = tr("Service");
 #endif
@@ -3514,7 +3746,8 @@ static void game_help_draw(void)
  * sets it takes files from (cores/odin/odin_libretro.cpp, retro_odinstation_sets_of): Odin reads its files whole as it
  * builds the board, and the shelf shows how far the copy is instead of a frozen picture (NaomiStation's too: a
  * cartridge game's sets, src/core/naomi_games.c, arcade_sets_of). The copies go in
- * <cache>/nfs-game, which keeps the last game's only: starting it again copies nothing. */
+ * <cache>/nfs-game, which keeps the last game's only: starting it again copies nothing, unless
+ * the file on the share changed (copy_file). */
 static bool copy_file(const char *from, const char *to, EmbedProgressFn progress, void *user, char *error, size_t size);
 #if defined(STATION_ODIN)
 int odin_retro_odinstation_sets_of(const char *list_path, const char *name, char *out, size_t size);
@@ -3669,7 +3902,10 @@ static bool nfs_copy_begin(int index, bool resume, const Game *g, char *path, si
                 continue;
             bool keep = false;
             for (int i = 0; i < nc.count; ++i)
-                keep |= strcmp(e->d_name, nc.sets[i]) == 0;
+            {
+                const size_t n = strlen(nc.sets[i]);
+                keep |= strncmp(e->d_name, nc.sets[i], n) == 0 && (!e->d_name[n] || !strcmp(e->d_name + n, ".src"));
+            }
             if (!keep)
             {
                 char old[SwanStationPS5_PATH_MAX];
@@ -3824,6 +4060,9 @@ void app_start_game(int index, bool resume)
 #if defined(STATION_TEST_MENU)
     test_menu_load(g);
 #endif
+#if defined(STATION_GAME_BUTTONS)
+    game_map_load(g);
+#endif
     bool translated = play_prepare_patch(g);
     play_rewind_reset();
     controls_start(g, &app.settings);
@@ -3832,6 +4071,15 @@ void app_start_game(int index, bool resume)
     app.play_seconds = 0;
     host_set_gun(controls_gun_for(g, &app.settings));
     host_set_special(controls_special_for(g, &app.settings));
+#if defined(STATION_SPLIT_SCREEN)
+    {
+        const int players = controls_split_players(&app.settings);
+        host_set_split_players(players);
+        SwanStationPS5_log("start: split screen %s, up to %d player(s)",
+                  app.settings.split_screen == SPLIT_AUTO ? "Auto" : app.settings.split_screen == SPLIT_OFF ? "Off" : "set",
+                  players);
+    }
+#endif
 #if defined(STATION_MD)
     host_set_md_multitap(controls_md_multitap_for(g, &app.settings));
 #endif
@@ -3877,6 +4125,20 @@ void app_start_game(int index, bool resume)
             app_message_box(error); /* it stays until X: it says what to do */
         else
             app_toast(error);
+#if defined(STATION_NAOMI) && defined(__PROSPERO__)
+        /* Flycast's failed load leaves it half set up, and the next game's load closed the app (the F355 sets):
+         * the title starts again, and says why the game didn't start as it comes back ("load-error") */
+        char marker[SwanStationPS5_PATH_MAX];
+        path_join(marker, sizeof(marker), app.paths.root, "load-error");
+        FILE *f = fopen(marker, "w");
+        if (f)
+        {
+            fprintf(f, "%s", error);
+            fclose(f);
+        }
+        restart_for_clean_memory();
+        remove(marker); /* (the restart was refused) */
+#endif
         return;
     }
     app.game = g;
@@ -3983,6 +4245,9 @@ void app_start_bios(void)
     app.play_seconds = 0;
     host_set_gun(0);
     host_set_special(0);
+#if defined(STATION_SPLIT_SCREEN)
+    host_set_split_players(1);
+#endif
 #if defined(STATION_MD)
     host_set_md_multitap(0);
 #endif
@@ -4037,6 +4302,9 @@ static void restart_for_clean_memory(void)
     }
     SwanStationPS5_log("restart: the title starts again to give the game's memory back");
     extern int sceSystemServiceLoadExec(const char *path, const char **arguments);
+#if defined(STATION_WHEEL)
+    plat_wheel_stop(); /* a wheel keeps its last force: none left on it */
+#endif
     SwanStationPS5_log_flush();
     int rc = sceSystemServiceLoadExec("/app0/eboot.bin", NULL);
     SwanStationPS5_log("restart: refused (0x%x), staying in this process", (unsigned)rc);
@@ -4049,10 +4317,15 @@ static void restart_for_clean_memory(void)
 /* A Chihiro state loads only as its game boots, and a game boots once in a process: the title starts again, and the
  * "load-state" file (the game's path, then the state's) has it start that game into the state. */
 void xbased_retro_chihiro_state_at_boot(const char *path);
+bool xbased_retro_chihiro_relaunch_wanted(void);
+bool xbased_retro_chihiro_relaunch_is_test(void);
+void xbased_retro_chihiro_relaunch_at_boot(void);
+#define RELAUNCH_STATE "*relaunch" /* in the state's place: the program the game asked for (relaunch_tick) */
 
 void app_restart_into_state(const char *state_path)
 {
 #if defined(__PROSPERO__)
+    const bool relaunch = state_path && !strcmp(state_path, RELAUNCH_STATE);
     if (!app.game)
         return;
     const char *game_path = app.game->path;
@@ -4066,12 +4339,36 @@ void app_restart_into_state(const char *state_path)
     fclose(f);
     SwanStationPS5_log("%s: the title starts again, %s%s%s", state_path ? "load state" : "reset", game_path,
                        state_path ? " into " : "", state_path ? state_path : "");
-    app_toast(state_path ? tr("Loading the state...") : tr("Resetting..."));
+    if (!relaunch)
+        app_toast(state_path ? tr("Loading the state...") : tr("Resetting..."));
     restart_for_clean_memory();
     remove(marker); /* (the restart was refused) */
 #else
     (void)state_path;
 #endif
+}
+
+/* A Chihiro board starts again to change programs: a press of Test runs the disc's test program, leaving that the game.
+ * xbased stops for it (retro_chihiro_relaunch_wanted) and the title starts again into that program, once the screen
+ * has said so for a moment (draw_core_loading). True while it waits: the core has stopped, no frame of it to run. */
+static bool relaunch_tick(void)
+{
+    static bool asked;
+    static uint64_t at;
+    if (asked || !app.game || !xbased_retro_chihiro_relaunch_wanted())
+        return false;
+    if (!at)
+    {
+        at = plat_ticks_us() + 1800000;
+        relaunch_text = xbased_retro_chihiro_relaunch_is_test() ? "Restarting into the test menu..."
+                                                                : "Restarting the game...";
+    }
+    if (plat_ticks_us() < at)
+        return true;
+    asked = true; /* (once: a refused restart would ask each frame) */
+    app_restart_into_state(RELAUNCH_STATE);
+    relaunch_text = NULL; /* (the restart was refused) */
+    return false;
 }
 
 /* At the start: the game and state app_restart_into_state left, once */
@@ -4095,7 +4392,9 @@ static void take_load_state(void)
     if (!game[0] || launch_rom[0])
         return;
     str_copy(launch_rom, sizeof(launch_rom), game);
-    if (state[0])
+    if (!strcmp(state, RELAUNCH_STATE))
+        xbased_retro_chihiro_relaunch_at_boot();
+    else if (state[0])
         xbased_retro_chihiro_state_at_boot(state);
     SwanStationPS5_log("%s: %s starts%s%s", state[0] ? "load state" : "reset", game, state[0] ? " into " : "", state);
 }
@@ -4165,8 +4464,47 @@ static void store_ra_progress(GameStats *st)
     st->ach_unlocked = ra_hardcore() ? hard : soft;
 }
 
+#if defined(STATION_WHEEL)
+/* The strength of the wheel's force feedback, changed with its red dial: used at once, saved 2 s after the last click
+ * (or now, as the game's menu opens or it ends) */
+static uint64_t wheel_force_at; /* when it was last changed, 0 saved */
+
+static void wheel_force_save(bool now)
+{
+    if (!wheel_force_at || (!now && plat_ticks_us() - wheel_force_at < 2000000))
+        return;
+    wheel_force_at = 0;
+    app_save_settings();
+}
+
+static void wheel_force_step(int steps)
+{
+    int v = app.settings.wheel_force + 5 * steps;
+    v = v < 0 ? 0 : v > 100 ? 100 : v;
+    app.settings.wheel_force = v;
+    if (!app.game_has_own) /* else the game's own settings keep it */
+        app.global.wheel_force = v;
+    controls_wheel(app.game, &app.settings);
+    char text[64];
+    if (v)
+        snprintf(text, sizeof(text), "%s: %d %%", tr("Wheel force feedback"), v);
+    else
+        snprintf(text, sizeof(text), "%s", tr("Wheel force feedback: off"));
+    /* over the last click's notice, not after it */
+    static char last[sizeof(toast)];
+    if (toast[0] && !strcmp(toast, last))
+        toast_until = 0;
+    app_toast(text);
+    str_copy(last, sizeof(last), toast);
+    wheel_force_at = plat_ticks_us();
+}
+#endif
+
 void app_stop_game(void)
 {
+#if defined(STATION_WHEEL)
+    wheel_force_save(true);
+#endif
     host_set_region_override(NULL);
     play_save_resume(false);
     state_save_flush();
@@ -4183,6 +4521,9 @@ void app_stop_game(void)
     app.game = NULL;
 #if defined(STATION_TEST_MENU)
     test_menu_load(NULL);
+#endif
+#if defined(STATION_GAME_BUTTONS)
+    game_map_load(NULL);
 #endif
     sfx_silence(false);
     app.game_has_own = false;
@@ -4273,13 +4614,58 @@ void app_open_remap(enum Screen back_to)
 
 /* The player's button mapping: each controller button presses its mapped PS1
  * button (Settings > Controls > Button mapping). */
+#if defined(STATION_WHEEL) && defined(STATION_NAOMI)
+/* the wheel shown as found, and its paddles player 1's L1 and R1 in a menu (in the game: wheel_paddle_buttons) */
+static void wheel_input(PadState *pads)
+{
+    static bool was_connected;
+    int steer, gas, brake;
+    const bool connected = plat_wheel_read(&steer, &gas, &brake);
+    if (connected && !was_connected)
+        app_toast("Steering wheel connected");
+    was_connected = connected;
+    if (app.screen != SCREEN_GAME)
+    {
+        pads[0].buttons |= pads[0].wheel_paddles;
+        pads[0].wheel_paddles = 0;
+    }
+}
+
+/* the paddles are the game's gears (naomi_game_paddles), or what L1 and R1 were moved to for it (Buttons) */
+static uint32_t wheel_paddle_buttons(uint32_t paddles)
+{
+#if defined(STATION_GAME_BUTTONS)
+    const int8_t *map = button_map_now();
+#else
+    const int8_t *map = app.settings.button_map;
+#endif
+    int gear[2];
+    naomi_game_paddles(app.game ? app.game->path : NULL, &gear[0], &gear[1]);
+    static const int own[2] = {BTN_L1, BTN_R1};
+    uint32_t out = 0;
+    for (int i = 0; i < 2; ++i)
+        if (paddles & BIT(own[i]))
+        {
+            const int to = map[own[i]] == own[i] ? gear[i] : map[own[i]];
+            if (to >= 0)
+                out |= BIT(to);
+        }
+    return out;
+}
+#endif
+
 static uint32_t map_buttons(uint32_t buttons)
 {
+#if defined(STATION_GAME_BUTTONS)
+    const int8_t *map = button_map_now(); /* or the game's own (the game menu's Buttons) */
+#else
+    const int8_t *map = app.settings.button_map;
+#endif
     uint32_t out = buttons & ~0xffffu;
     for (int b = 0; b < 16; ++b)
         if (buttons & BIT(b))
         {
-            int to = app.settings.button_map[b];
+            int to = map[b];
             if (to >= 0 && to < 16)
                 out |= BIT(to);
         }
@@ -4402,6 +4788,53 @@ static void clock_wait(void)
     }
     clock_last = now;
 }
+
+#if defined(STATION_NAOMI)
+/* Sega Driving Simulator: the cabinet's dashboard, which isn't on its screens, at the bottom of the picture */
+static void draw_dashboard(void)
+{
+    HostCar car;
+    if (!host_car(&car))
+        return;
+    const float w = 1000, h = 112, x = (plat_width() - w) / 2, y = plat_height() - h - 28;
+    const uint32_t off = argb_alpha(TH_TEXT, 0.28f), green = 0xff35d07fu, red = 0xffff5a4du, blue = 0xff4da3ffu;
+    const bool blink = plat_ticks_us() / 350000 % 2 == 0;
+    char text[16];
+    draw_rrect(x, y, w, h, 24, 0xb0000000u);
+    /* the indicators, at both ends */
+    text_draw(x + 24, y + 30, 40, FONT_BOLD, blink && (car.hazard || car.turn < 0) ? green : off, ALIGN_LEFT, "<");
+    text_draw(x + w - 24, y + 30, 40, FONT_BOLD, blink && (car.hazard || car.turn > 0) ? green : off, ALIGN_RIGHT, ">");
+    /* the speed, and the engine's turns as a bar up to 7000 */
+    snprintf(text, sizeof(text), car.speed < 0 ? "-" : "%d", car.speed);
+    text_draw(x + 176, y + 20, 54, FONT_BOLD, TH_TEXT, ALIGN_RIGHT, text);
+    text_draw(x + 186, y + 46, 22, FONT_REGULAR, TH_TEXT_DIM, ALIGN_LEFT, "km/h");
+    const float bar = 190, turns = car.rpm < 0 ? 0.0f : car.rpm > 7000 ? 1.0f : (float)car.rpm / 7000.0f;
+    draw_rrect(x + 64, y + 86, bar, 8, 4, off);
+    if (turns * bar >= 8)
+        draw_rrect(x + 64, y + 86, turns * bar, 8, 4, turns > 0.85f ? red : TH_TEXT);
+    /* the lever */
+    static const char *const GEARS[] = {"P", "R", "N", "D", "2", "L"};
+    for (int i = 0; i < 6; ++i)
+    {
+        const float gx = x + 310 + 46 * i;
+        if (car.gear == i)
+            draw_rrect(gx - 21, y + 32, 42, 50, 10, TH_TEXT);
+        text_draw(gx, y + 40, 32, FONT_BOLD, car.gear == i ? 0xff000000u : off, ALIGN_CENTER, GEARS[i]);
+    }
+    /* the lamps */
+    static const char *const LIGHTS[] = {"Lights", "Side lights", "Dipped", "Full beam"};
+    const struct
+    {
+        const char *name;
+        uint32_t color;
+    } LAMPS[] = {{"Handbrake", car.brake ? red : off},
+                 {LIGHTS[car.lights & 3], car.lights == 3 ? blue : car.lights ? green : off},
+                 {"Wipers", car.wiper ? green : off},
+                 {"Overdrive off", car.overdrive_off ? 0xffffb020u : off}};
+    for (int i = 0; i < 4; ++i)
+        text_draw(x + 600 + 170 * (i % 2), y + 26 + 34 * (i / 2), 20, FONT_BOLD, LAMPS[i].color, ALIGN_LEFT, tr(LAMPS[i].name));
+}
+#endif
 #endif
 
 static void game_screen(PadState *pads)
@@ -4510,9 +4943,28 @@ static void game_screen(PadState *pads)
     static const uint64_t MENU_HOLD_US[3] = {0, 500000, 1000000};
     const uint32_t first_pad = pads[0].buttons;
     const int menu_combo = app.global.menu_combo;
-    const bool menu_held = menu_combo == 1 ? (first_pad & BIT(BTN_L3)) && (first_pad & BIT(BTN_R3)) && !(first_pad & shoulders)
+    bool menu_held = menu_combo == 1 ? (first_pad & BIT(BTN_L3)) && (first_pad & BIT(BTN_R3)) && !(first_pad & shoulders)
                            : menu_combo == 2 ? touch_of[0] && !chord_of[0] && (first_pad & BIT(BTN_START))
                                              : touch_of[0] && !chord_of[0] && (first_pad & BIT(BTN_R3));
+#if defined(STATION_WHEEL)
+    {
+        /* a steering wheel's red dial: a press, let go, is a coin; each click is 5 % of its force's strength. Its L3 +
+         * R3 open the menu whatever the combination. */
+        const uint32_t both = BIT(BTN_L3) | BIT(BTN_R3);
+        if ((plat_wheel_buttons() & both) == both)
+            menu_held = true;
+        int steps, presses;
+        plat_wheel_dial(&steps, &presses);
+        if (presses)
+        {
+            select_frames[0] = 6;
+            SwanStationPS5_log("[ps5-wheel] Enter: coin");
+        }
+        if (steps)
+            wheel_force_step(steps);
+        wheel_force_save(false);
+    }
+#endif
     if (!menu_held)
         menu_since = 0;
     else if (!menu_since)
@@ -4525,6 +4977,9 @@ static void game_screen(PadState *pads)
     }
     if (open_menu)
     {
+#if defined(STATION_WHEEL)
+        wheel_force_save(true);
+#endif
         menu_open();
         app_draw_game(255);
         return;
@@ -4540,6 +4995,11 @@ static void game_screen(PadState *pads)
                 controls_recenter_player(i);
             l3_before[i] = l3;
         }
+#if defined(STATION_NAOMI)
+        for (int i = 0; i < SwanStationPS5_MAX_PADS; ++i)
+            if (controls_maraca_centre(i, (pads[i].buttons & BIT(BTN_L3)) && !(pads[i].buttons & BIT(BTN_R3)), app.dt))
+                app_toast("Maraca's middle height set");
+#endif
     }
     for (int i = 0; i < SwanStationPS5_MAX_PADS; ++i)
     {
@@ -4547,7 +5007,30 @@ static void game_screen(PadState *pads)
             pads[i].buttons &= ~(BIT(BTN_L2) | BIT(BTN_R2));
         if (i == 0 && touch) /* the combo buttons go to SwanStationPS5, not the game */
             pads[i].buttons &= ~(chord ? combo_keys & ~BIT(BTN_R1) : combo_keys);
+#if defined(STATION_GAME_BUTTONS)
+        const uint32_t own_buttons = pads[i].buttons; /* the controller's own, for the D-pad's Test and Service */
+#endif
         pads[i].buttons = map_buttons(pads[i].buttons & ~BIT(BTN_MENU));
+#if defined(STATION_WHEEL) && defined(STATION_NAOMI)
+        pads[i].buttons |= wheel_paddle_buttons(pads[i].wheel_paddles);
+#endif
+#if defined(STATION_NAOMI)
+        if (i == 0 && app.game && naomi_game_gearbox(app.game->path))
+            pads[i].buttons = naomi_gearbox_buttons(pads[i].buttons, app.dt);
+#endif
+#if defined(STATION_GAME_BUTTONS)
+        {
+            /* a pedal goes with its trigger: how far L2 and R2 are pressed follows what they are mapped to */
+            const int8_t *map = button_map_now();
+            const uint8_t l2 = pads[i].l2, r2 = pads[i].r2;
+            pads[i].l2 = map[BTN_L2] == BTN_L2 ? l2 : 0;
+            pads[i].r2 = map[BTN_R2] == BTN_R2 ? r2 : 0;
+            if (map[BTN_L2] == BTN_R2 && l2 > pads[i].r2)
+                pads[i].r2 = l2;
+            if (map[BTN_R2] == BTN_L2 && r2 > pads[i].l2)
+                pads[i].l2 = r2;
+        }
+#endif
 #if defined(STATION_ARCADE_PADS)
         /* NaomiStation, ChihiroStation: Select is the coin, put in by a press of the touchpad alone (as it is let go,
          * below), never while it is held for a shortcut; L3 and R3 held with it are the menu's, not the cabinet's Test
@@ -4556,6 +5039,11 @@ static void game_screen(PadState *pads)
         if (touch_of[i])
             pads[i].buttons &= ~(BIT(BTN_L3) | BIT(BTN_R3));
         pads[i].buttons &= ~BIT(BTN_L3);
+#if defined(STATION_NAOMI)
+        /* nor R3: it is the core's Service, which some games take as a credit or a new game (Love and Berry), and it is
+         * half of the menu's L3 + R3, pressed on the way to opening the menu. Service comes from the D-pad (below) */
+        pads[i].buttons &= ~BIT(BTN_R3);
+#endif
 #if defined(STATION_CHIHIRO)
         /* ChihiroStation: no stick ever reaches Test, Service or a coin. L3 and R3 go to no cabinet button (L3 still
          * centres the gun games' sight, read above before it is taken off: arcade_cabinet_buttons). Test and Service
@@ -4589,8 +5077,13 @@ static void game_screen(PadState *pads)
              * with it off the D-pad presses neither */
             static uint32_t prev[SwanStationPS5_MAX_PADS];
             static int test_frames[SwanStationPS5_MAX_PADS], service_frames[SwanStationPS5_MAX_PADS];
-            const uint32_t newly_b = pads[i].buttons & ~prev[i];
-            prev[i] = pads[i].buttons;
+#if defined(STATION_GAME_BUTTONS)
+            const uint32_t b = own_buttons;
+#else
+            const uint32_t b = pads[i].buttons;
+#endif
+            const uint32_t newly_b = b & ~prev[i];
+            prev[i] = b;
             if (app_test_menu_on())
             {
                 if (newly_b & BIT(BTN_UP))
@@ -4641,13 +5134,18 @@ static void game_screen(PadState *pads)
         bool map = app.settings.stick_dpad == STICK_DPAD_ALWAYS ||
                    (app.settings.stick_dpad == STICK_DPAD_AUTO && !app.settings.analog);
 #endif
+        bool map_up_down = true;
+#if defined(STATION_CHIHIRO)
+        /* OutRun 2's view change is on the cabinet's switch for down: steering with the stick pulled down pressed it */
+        map_up_down = !(app.game && chihiro_game_outrun(app.game->path));
+#endif
         if (map)
         {
             const int16_t dead = 16000;
             if (pads[i].lx < -dead) pads[i].buttons |= BIT(BTN_LEFT);
             if (pads[i].lx > dead) pads[i].buttons |= BIT(BTN_RIGHT);
-            if (pads[i].ly < -dead) pads[i].buttons |= BIT(BTN_UP);
-            if (pads[i].ly > dead) pads[i].buttons |= BIT(BTN_DOWN);
+            if (map_up_down && pads[i].ly < -dead) pads[i].buttons |= BIT(BTN_UP);
+            if (map_up_down && pads[i].ly > dead) pads[i].buttons |= BIT(BTN_DOWN);
         }
     }
     controls_apply(pads, &app.settings, app.dt);
@@ -4707,12 +5205,34 @@ static void game_screen(PadState *pads)
         low_extra = 1.0;
         SwanStationPS5_log("sound: a heavy game: Automatic delay now keeps 2.0 frames for it");
     }
-    was_game = app.screen == SCREEN_GAME;
+#if defined(STATION_NAOMI)
+    /* a GD-ROM game's start-up, 18 s of Ikaruga's at the machine's own speed with next to nothing to see: the BIOS, then
+     * the game's first loading (the core says when it's over, tools/flycast-ps5.patch). As many frames as fit in each
+     * refresh, without sound; once it's over, the sound starts as a game's does (was_game) */
+    const bool boot_wait = app.screen == SCREEN_GAME && host_booting();
+    static uint64_t boot_since_us;
+    static int boot_frames;
+    if (boot_wait && !boot_since_us)
+    {
+        boot_since_us = now;
+        boot_frames = 0;
+    }
+    else if (!boot_wait && boot_since_us)
+    {
+        if (app.screen == SCREEN_GAME)
+            SwanStationPS5_log("start: the GD-ROM game's start-up, %d frames, took %.1f s", boot_frames,
+                               (now - boot_since_us) / 1e6);
+        boot_since_us = 0;
+    }
+#else
+    const bool boot_wait = false;
+#endif
+    was_game = app.screen == SCREEN_GAME && !boot_wait;
     const double sound_frames = app.settings.sound_latency == 1 ? 3.0 : app.settings.sound_latency == 2 ? 1.0 : 1.0 + low_extra;
     static unsigned sound_dry; /* times the queue was found empty while a game ran: the sound broke up */
     static uint64_t dry_grown_us; /* the last time Automatic delay grew: at most once in 2 s, for a moment's stall that
                                    * finds the queue empty frame after frame is one stall, not several */
-    if (!queued && app.screen == SCREEN_GAME)
+    if (!queued && app.screen == SCREEN_GAME && !boot_wait)
     {
         ++sound_dry;
         if (app.settings.sound_latency == 0 && low_extra < 2.0 && now - game_since_us > 5000000 &&
@@ -4737,7 +5257,7 @@ static void game_screen(PadState *pads)
 #else
     const bool segavr_wait = false;
 #endif
-    const bool fast_forward = (fast && !ra_hardcore()) || segavr_wait;
+    const bool fast_forward = (fast && !ra_hardcore()) || segavr_wait || boot_wait;
     bool optimal_active = false;
     bool bfi_active = false;
     {
@@ -4874,7 +5394,7 @@ static void game_screen(PadState *pads)
     }
     else if (fast_forward)
     {
-        runs = segavr_wait ? 8 : 4;
+        runs = boot_wait ? 32 : segavr_wait ? 8 : 4; /* (32: as many as fit, below) */
         if (queued > per_frame * 3)
             plat_audio_clear(); /* keep up instead of queueing sound */
     }
@@ -4893,7 +5413,7 @@ static void game_screen(PadState *pads)
     /* what the pacing did, for comparing Optimal frame pacing on and off: refreshes by frames run, the sound's stretch */
     static int refreshes_by_runs[3], optimal_refreshes, pace_refreshes;
     static double ratio_min = 2.0, ratio_max = 0.0;
-    if (!back && !fast)
+    if (!back && !fast && !boot_wait)
     {
         ++refreshes_by_runs[runs < 0 ? 0 : runs > 2 ? 2 : runs];
         ++pace_refreshes;
@@ -4911,13 +5431,17 @@ static void game_screen(PadState *pads)
     static void *ahead_state;
     static size_t ahead_size;
     /* run-ahead shows frames of a look-ahead that are not the game's own: Double frames needs the real ones */
-    int ahead = !fast && !back && !app.settings.framegen ? app.settings.run_ahead : 0;
+    int ahead = !fast && !back && !boot_wait && !app.settings.framegen ? app.settings.run_ahead : 0;
     if (ahead > 0 && runs > 0 && (!ahead_state || host_state_size() != ahead_size))
     {
         free(ahead_state); /* another game's states are another size */
         ahead_size = host_state_size();
         ahead_state = ahead_size ? malloc(ahead_size) : NULL;
     }
+#if defined(STATION_XBASED)
+    if (relaunch_tick())
+        runs = 0;
+#endif
     for (int i = 0; i < runs && !host_core_stopped(); ++i)
     {
         host_run_frame();
@@ -4932,7 +5456,15 @@ static void game_screen(PadState *pads)
             host_unserialize(ahead_state, ahead_size);
             host_set_speculative(false);
         }
+#if defined(STATION_NAOMI)
+        if (boot_wait && (!host_booting() || plat_ticks_us() - emu_start > 13000))
+            runs = i + 1; /* the game itself is running now, or this refresh's time is up */
+#endif
     }
+#if defined(STATION_NAOMI)
+    if (boot_wait)
+        boot_frames += runs;
+#endif
     /* the core stopped the game on an emulation error: back to the shelf, saying so (no quick resume of it is kept) */
     if (host_core_stopped())
     {
@@ -5118,6 +5650,9 @@ static void game_screen(PadState *pads)
         draw_rrect(24, 24, w, 52, 26, 0xb0000000u);
         text_draw(44, 36, 26, FONT_BOLD, TH_GOOD, ALIGN_LEFT, f);
     }
+#if defined(STATION_NAOMI)
+    draw_dashboard();
+#endif
     speed_icon = (fast || back) ? (back ? ICON_HISTORY : ICON_PLAYER_TRACK_NEXT) : 0; /* drawn by draw_speed_icon, over everything */
     app_draw_toast();
 }
@@ -5226,18 +5761,50 @@ bool station_embedded_unlock(char *error, size_t size)
 #endif
 
 #if defined(STATION_EMBEDDED) || defined(STATION_ARCADE_SETS)
-/* A file copied whole (from an NFS share), to a .part renamed when it is all there; one already there, of its size,
- * is kept. progress returning false stops it. */
+/* <the copy>.src: the size and date of the file it was copied from, then its path. The size alone isn't enough: a
+ * rebuilt zip can have the size of the one before. */
+static void copy_stamp(const char *from, const struct stat *st, char *out, size_t size)
+{
+    snprintf(out, size, "%lld %lld\n%s", (long long)st->st_size, (long long)st->st_mtime, from);
+}
+
+static bool copy_stamp_same(const char *file, const char *stamp)
+{
+    char have[SwanStationPS5_PATH_MAX + 64];
+    FILE *f = fopen(file, "rb");
+    if (!f)
+        return false;
+    const size_t got = fread(have, 1, sizeof(have) - 1, f);
+    fclose(f);
+    have[got] = '\0';
+    return strcmp(have, stamp) == 0;
+}
+
+/* A file copied whole (from an NFS share), to a .part renamed when it is all there; one already there, of the same
+ * file (copy_stamp), is kept. progress returning false stops it. */
 static bool copy_file(const char *from, const char *to, EmbedProgressFn progress, void *user, char *error, size_t size)
 {
     struct stat src, dst;
-    if (stat(from, &src) != 0)
+    /* opened: a share's stat may be the one of a listing up to 10 minutes old (src/nfs/nfs.cpp, kAttrTtl) */
+    nfs_copy_through(true);
+    const int fd = open(from, O_RDONLY);
+    const bool found = fd >= 0 && fstat(fd, &src) == 0;
+    if (fd >= 0)
+        close(fd);
+    nfs_copy_through(false);
+    if (!found)
     {
         snprintf(error, size, "not found: %s", from);
         return false;
     }
-    if (stat(to, &dst) == 0 && dst.st_size == src.st_size)
-        return true; /* copied before */
+    char stamp[SwanStationPS5_PATH_MAX + 64], stamp_file[SwanStationPS5_PATH_MAX];
+    copy_stamp(from, &src, stamp, sizeof(stamp));
+    snprintf(stamp_file, sizeof(stamp_file), "%s.src", to);
+    if (stat(to, &dst) == 0 && dst.st_size == src.st_size && copy_stamp_same(stamp_file, stamp))
+    {
+        SwanStationPS5_log("copy %s: copied before, unchanged since", from);
+        return true;
+    }
     if (progress)
         progress(0, (uint64_t)src.st_size, user); /* its size shows at once */
     SwanStationPS5_log("copy %s (%lld bytes): opening", from, (long long)src.st_size);
@@ -5306,6 +5873,8 @@ static bool copy_file(const char *from, const char *to, EmbedProgressFn progress
         snprintf(error, size, "%s: %llu of %llu bytes read", from, (unsigned long long)done, (unsigned long long)total);
         ok = false;
     }
+    if (ok)
+        remove(stamp_file); /* never beside a copy of another file */
     if (ok && rename(part, to) != 0)
     {
         snprintf(error, size, "can't rename %s (%s)", part, strerror(errno));
@@ -5313,6 +5882,12 @@ static bool copy_file(const char *from, const char *to, EmbedProgressFn progress
     }
     if (!ok)
         remove(part);
+    FILE *mark = ok ? fopen(stamp_file, "wb") : NULL;
+    if (mark)
+    {
+        fputs(stamp, mark); /* one that isn't written whole only means another copy next time */
+        fclose(mark);
+    }
     SwanStationPS5_log("copy %s to %s: %s", from, to, ok ? "done" : error);
     return ok;
 }
@@ -5544,6 +6119,9 @@ int main(int argc, char **argv)
      * (HLA-PSVR2's finding; the headset view then can't start) */
     vr_preload();
 #endif
+#if defined(STATION_KEYBOARD) && !defined(STATION_EMBEDDED)
+    plat_keyboard_preload(); /* NaomiStation: as RedStation's modules */
+#endif
     /* Unlock before SDL starts any thread: the HEN changes this process's
      * credentials, which Porpoise did not survive with threads running. */
 #if defined(STATION_EMBEDDED)
@@ -5622,6 +6200,13 @@ int main(int argc, char **argv)
     plat_want_high_refresh(high_refresh);
     plat_want_output(2); /* always 4K (1080p when the TV lacks the mode) */
 
+#if defined(STATION_NAOMI) && defined(__PROSPERO__)
+    /* RADV leaves out triangles in the vertex shader too, by their area. One that reaches behind the camera has a corner
+     * millions of screens away, and next to it the area rounds to zero: strips of ceilings, floors and walls went
+     * missing, different ones each frame (The Typing of the Dead's training corridor). The GPU itself still leaves out
+     * the ones that can't be seen. Read as the driver starts, so before anything draws. */
+    setenv("RADV_DEBUG", "nonggc", 0);
+#endif
     if (!plat_init())
     {
         char msg[300];
@@ -5722,6 +6307,26 @@ int main(int argc, char **argv)
         disc_after_game = true;
         SwanStationPS5_log("started again after a game: the disc in the drive is shown on the shelf, with no question");
     }
+#if defined(STATION_NAOMI)
+    {
+        /* a game that didn't load (main.c's launch): why, from before the title started again */
+        char marker[SwanStationPS5_PATH_MAX], why[512] = "";
+        path_join(marker, sizeof(marker), app.paths.root, "load-error");
+        FILE *f = fopen(marker, "r");
+        if (f)
+        {
+            size_t n = fread(why, 1, sizeof(why) - 1, f);
+            why[n] = '\0';
+            fclose(f);
+            remove(marker);
+            if (why[0])
+            {
+                SwanStationPS5_log("started again after a game that didn't load: %s", why);
+                app_message_box(why);
+            }
+        }
+    }
+#endif
     SwanStationPS5_log(SwanStationPS5_TITLE " %s starting, data root %s", SwanStationPS5_VERSION, app.paths.root);
     SwanStationPS5_log("screen: %s", plat_screen_info());
 #if defined(__PROSPERO__) && !defined(STATION_EMBEDDED)
@@ -5867,10 +6472,16 @@ resume:;
         /* a game for the host: the last frame (the shelf's black one, coverflow.c's start_black) stays on screen
          * while the host loads it; the shelf isn't drawn again until the game is over */
         if (embedded_picked)
+        {
+            ps5_wheel_release(); /* the host's own reader takes the wheel in its game */
             break;
+        }
         /* the in-game menu closed: back to the host's game */
         if (embedded_menu && (app.screen == SCREEN_GAME || app.screen == SCREEN_LIBRARY))
+        {
+            ps5_wheel_release();
             break;
+        }
 #endif
         uint64_t now = plat_ticks_us();
         app.dt = (float)(now - last) / 1e6f;
@@ -5894,6 +6505,25 @@ resume:;
         part_end(0, &part_t);
         const uint64_t p1_cpu = thread_cpu_us();
         plat_poll(pads, &quit);
+        /* a G29 racing wheel's D-pad and buttons work the shelf, the settings and the menus as player 1's pad's
+         * (platform/ps5_wheel.c); in a game the wheel is the emulator's, if it has wheel games */
+        bool menus_wheel = app.screen != SCREEN_GAME;
+#if defined(STATION_WHEEL) && defined(STATION_NAOMI)
+        wheel_input(pads);
+#endif
+#if defined(STATION_WHEEL)
+        if (plat_wheel_active())
+            menus_wheel = false; /* a wheel game is under the menu: its own reader has the wheel (plat_poll) */
+#endif
+        if (menus_wheel)
+        {
+            const uint32_t wheel = ps5_wheel_menu_buttons();
+            if (wheel)
+            {
+                pads[0].buttons |= wheel;
+                pads[0].connected = true;
+            }
+        }
 #if defined(STATION_VR)
         vr_options_hold(pads);
 #endif
@@ -6393,6 +7023,9 @@ resume:;
     /* extern int sceSystemServiceGetAppIdOfRunningBigApp(void);
      * extern int sceSystemServiceKillApp(int app_id, int how, int reason, int core_dump); */
     SwanStationPS5_log("shutdown: closing the title");
+#if defined(STATION_WHEEL)
+    plat_wheel_stop();
+#endif
     {
         static SDL_atomic_t services_done;
         SDL_Thread *stopper = SDL_CreateThread(stop_services, "stop-services", &services_done);

@@ -72,6 +72,7 @@
 #define STATION_NO_SERIAL_TAG tr("No serial")
 #endif
 #define SwanStationPS5_PATH_MAX 512
+#define GUN_SHIFT_MAX 120 /* Settings > Controls > Move shots left or right (gun_shift) */
 #define GAME_FOLDERS_MAX 8 /* Settings > System > Games folders: how many of them */
 
 /* Pad bits use RetroPad numbering so the host can hand the mask to the core
@@ -107,6 +108,7 @@ typedef struct
     uint8_t l2, r2;    /* how far the triggers are pressed, 0..255 */
     bool motion;       /* quat holds the controller's orientation */
     float quat[4];     /* x, y, z, w */
+    float gyro[3];     /* how fast it turns, rad/s, while motion is set */
     /* the light gun (filled in by SwanStationPS5): -32767..32767 across the picture */
     int16_t gun_x, gun_y;
     bool gun_offscreen;
@@ -114,7 +116,15 @@ typedef struct
     bool touching;
     uint16_t touch_x, touch_y; /* 0..1919, 0..1079 */
     int16_t mouse_dx, mouse_dy;
+    uint32_t wheel_paddles; /* NaomiStation: a steering wheel's paddles, BIT(BTN_L1) and BIT(BTN_R1), not in `buttons` */
 } PadState;
+
+/* Settings.split_screen, as it is saved (Supermodel's LinkedPlayers has the same values): 2 to 4 is that many players */
+enum SplitScreen
+{
+    SPLIT_AUTO = 0, /* as many as controllers connected when the game starts */
+    SPLIT_OFF = 1
+};
 
 enum UpscaleFilter
 {
@@ -166,6 +176,19 @@ typedef struct
     bool setup_next_start; /* the setup before the shelf at the next start (then off) */
     bool menu_reminder; /* the "Hold L3 + R3 to open the game menu" notice when a game starts */
     int xbased_res;   /* ChihiroStation: xbased's render scale, per game: 0 Auto (by screen), 1 640x480, 2 2x, 3 3x, 4 4x */
+    bool wheel;             /* STATION_WHEEL (ChihiroStation, NaomiStation): a steering wheel plays the driving games */
+    int wheel_range;        /* its lock to lock: 0..4 = 180, 270, 360, 540, 900 degrees */
+    int wheel_force;        /* its force feedback, 0 (off) to 100 % */
+    bool wheel_force_invert; /* the force's push turned round */
+    bool maracas;          /* NaomiStation: Samba de Amigo with a controller in each hand */
+    int maraca_high;       /* degrees above level from which a maraca is held high */
+    int maraca_low;        /* and below level, low */
+    bool maraca_cross;     /* a controller pointed across plays the other hand's side */
+    int maraca_side;       /* degrees across from which it does */
+    int maraca_shake;      /* how light a shake counts, 1 (hard) to 10 */
+    bool maraca_reverse;   /* high and low the other way round */
+    bool maraca_sound;     /* a rattle from the shaken controller's speaker */
+    bool maraca_show;      /* each maraca's height and angle on the screen */
     int flycast_res;  /* NaomiStation: Flycast's internal resolution, per game: 0 Automatic (2x for a 2D game, else 1440x1080), 1 640x480, 2 1280x960, 3 1440x1080, 4 1920x1440 */
     int game_help;    /* the buttons' help as a game starts: 0 off, 1..4 = 3, 5, 10, 15 s (OdinStation, as Supermodel-PS5's) */
     int notice_time;  /* how long notices stay up: 0 short (half), 1 normal, 2 long (1.5x), 3 longer (double) */
@@ -294,6 +317,11 @@ typedef struct
     bool vr_theme_bg;       /* the headset's shelf on the theme's background; off (the default): on black */
     bool negcon;          /* racing games that take a NeGcon: analog gas and brake on R2 / L2 */
     bool touch_mouse;     /* mouse games: the touchpad moves the pointer */
+    bool touchpad_aim;    /* NaomiStation's touchscreen games: a finger on the touchpad points and touches (off: the
+                           * controller's motion aims, as a light gun's, R2 touches) */
+    int gun_shift;        /* NaomiStation's Atomiswave gun games: shots moved left (-) or right (+), in the game's pixels */
+    int f355_view;        /* NaomiStation: how F355 Challenge's three screens are shown: MULTIBOARD_* (src/core/host.h), not the main board */
+    int split_screen;     /* the apps with STATION_SPLIT_SCREEN: SPLIT_AUTO, SPLIT_OFF, or 2 to 4 players */
     int run_ahead;        /* 0 off, 1 to 10 frames less input lag */
     bool fast_effects;    /* screen effects on the GPU, without the software copy */
     bool fsr;             /* FSR 1 scales the picture before the shader */

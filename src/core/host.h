@@ -27,6 +27,13 @@ const char *host_emulator_for(const Settings *settings, const char *serial);
 void host_set_pads(const PadState pads[SwanStationPS5_MAX_PADS]);
 /* Port 1's device for the next host_load: 0 a pad, 1 GunCon, 2 Justifier. */
 void host_set_gun(int device);
+#if defined(STATION_SPLIT_SCREEN)
+/* The players on a split screen for the next host_load (controls_split_players), 1 for none */
+void host_set_split_players(int players);
+/* How many of them a game for up to `game_max` linked players starts with; 1, no split screen, for a game that can't
+ * link (game_max 0 or 1). For the core's code in host_load: the number stays the same until the next start. */
+int host_split_players(int game_max);
+#endif
 #if defined(STATION_MD)
 /* MegaStation: the multitap in port 1 for the next host_load (controls_md_multitap_for): 0 none, 1 the Team Player, 2 the
  * 4 Way Play */
@@ -123,6 +130,49 @@ bool embedded_host_capture(uint8_t *rgba, int w, int h);
 #endif
 
 int host_disc_count(void);
+/* NaomiStation, a game on linked boards (F355 Challenge): its screens, 1 (the Twin), 2 (two players in split screen, the
+ * Twin's, Virtual-On's or SlashOut's, always side by side) or 3 (the Deluxe, Challenge 2); 0 for a game on one board.
+ * What is shown, kept from one game to the next (Settings.f355_view): the first four are src/platform/vk/vk_wall.h's;
+ * with one screen all but the main board's show it. host_multiboard_views: there is more than one of them to pick from
+ * (Virtual-On's and SlashOut's cabinets have one board each: nothing else to show). */
+enum
+{
+    MULTIBOARD_CABINET,  /* the three screens as they stand in the cabinet, the side ones turned */
+    MULTIBOARD_CLOSE,    /* the same from closer */
+    MULTIBOARD_ROW_GAPS, /* in a row, a gap between */
+    MULTIBOARD_ROW,      /* in a row, edge to edge */
+    MULTIBOARD_MIDDLE,   /* the middle one alone */
+    MULTIBOARD_MAIN,     /* the main board's picture: its start, its errors and its test menu */
+    MULTIBOARD_VIEWS
+};
+int host_multiboard_screens(void);
+bool host_multiboard_views(void);
+int host_multiboard_view(void);
+void host_multiboard_view_set(int view);
+#if defined(STATION_NAOMI)
+/* The game's cabinet controls on the pad's buttons, for the game menu's Buttons page: each one's button before any
+ * mapping (BTN_*, the light gun's as input_state_cb gives them) and its name, Flycast's for the game. How many. */
+typedef struct
+{
+    int button;
+    char name[64];
+} HostControl;
+int host_game_controls(HostControl *out, int max);
+/* A GD-ROM game's machine still starting (its BIOS, the game's first loading), run fast and silent meanwhile */
+bool host_booting(void);
+/* Sega Driving Simulator's dashboard, off its three screens: the speed in km/h and the engine's turns a minute (-1: the
+ * game hasn't told them yet), and the car's switches. False for any other game. The fields are flycast_drive_panel's
+ * (tools/flycast-ps5.patch). */
+typedef struct
+{
+    int speed, rpm;
+    int gear;   /* 0 to 5: P R N D 2 L */
+    int lights; /* 0 off, 1 side lights, 2 dipped, 3 full beam */
+    int turn;   /* the indicator: -1 left, 0, 1 right */
+    int brake, hazard, wiper, overdrive_off;
+} HostCar;
+bool host_car(HostCar *out);
+#endif
 int host_disc_index(void);
 bool host_disc_select(int index);
 

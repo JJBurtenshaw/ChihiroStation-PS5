@@ -5,6 +5,8 @@
 #ifndef STATION_CHIHIRO_GAMES_H
 #define STATION_CHIHIRO_GAMES_H
 
+#include <stdbool.h>
+
 typedef struct
 {
     const char *name, *parent, *title, *version, *maker;
@@ -21,5 +23,8 @@ typedef struct
 
 /* The game a path (or a set's name) is, NULL a set not on the list */
 const ChihiroGame *chihiro_game(const char *path);
+
+/* OutRun 2 or OutRun 2 Special Tours, any version */
+bool chihiro_game_outrun(const char *path);
 
 #endif

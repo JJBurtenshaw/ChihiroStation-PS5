@@ -12,6 +12,18 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* Settings > Controls > Split screen before it is set: Auto, unless the app's profile says otherwise (docs/STATION.md) */
+#if !defined(STATION_SPLIT_DEFAULT)
+#define STATION_SPLIT_DEFAULT SPLIT_AUTO
+#endif
+
+/* Left stick as D-pad. ChihiroStation's has a key of its own: stick_dpad was saved On before it was off at first */
+#if defined(STATION_CHIHIRO)
+#define STICK_DPAD_KEY "left_stick_dpad"
+#else
+#define STICK_DPAD_KEY "stick_dpad"
+#endif
+
 void config_defaults(Settings *s)
 {
     memset(s, 0, sizeof(*s));
@@ -30,9 +42,9 @@ void config_defaults(Settings *s)
     s->upscale_filter = UPSCALE_SHARP;
     s->region = REGION_AUTO;
     s->dithering = true;
-#if defined(STATION_ODIN) || defined(STATION_CHIHIRO)
-    s->lightgun = 0; /* Automatic: OdinStation's Brave Firefighters and ChihiroStation's gun games aim with the motion
-                      * sensor */
+#if defined(STATION_ODIN) || defined(STATION_CHIHIRO) || defined(STATION_NAOMI)
+    s->lightgun = 0; /* Automatic: OdinStation's Brave Firefighters, ChihiroStation's and NaomiStation's gun games aim
+                      * with the motion sensor */
 #else
     s->lightgun = 1; /* Off */
 #endif
@@ -69,9 +81,20 @@ void config_defaults(Settings *s)
     s->menu_reminder = true;
     s->notice_time = 1;
 #if defined(STATION_CHIHIRO)
+    s->stick_dpad = STICK_DPAD_OFF; /* the games read the stick themselves; the D-pad's switches do other things */
     s->hide_unlicensed = true; /* Hide non-games: on (region, firmware and update discs); kept as hide_non_games */
 #endif
     s->flycast_res = 0;
+    s->wheel = true;
+    s->wheel_range = 1; /* 270 degrees */
+    s->wheel_force = 70;
+    s->maracas = true;
+    s->maraca_high = 25;
+    s->maraca_low = 25;
+    s->maraca_shake = 5;
+    s->maraca_cross = true;
+    s->maraca_side = 30;
+    s->maraca_sound = true;
     s->xbased_res = 0; /* Auto: by the screen (4x on 4K, 3x on 1440p, 2x on 1080p) */
     s->game_help = 2;
     s->video_out = 2; /* Automatic: 120 Hz when the screen has it */
@@ -113,6 +136,9 @@ void config_defaults(Settings *s)
     s->ntfs_enabled = true;
     s->negcon = false;
     s->touch_mouse = false;
+    s->touchpad_aim = false;
+    s->f355_view = 0; /* as in the cabinet */
+    s->split_screen = STATION_SPLIT_DEFAULT;
     s->racing_triggers = false;
     for (int i = 0; i < 16; ++i)
         s->button_map[i] = (int8_t)i;
@@ -140,6 +166,9 @@ static bool config_apply(Settings *s, const char *path)
         return false;
     char line[1024]; /* long enough for nfs_shares */
     bool seen_vibration = false;
+#if defined(STATION_NAOMI)
+    bool seen_gun_shift = false;
+#endif
     int old_rumble = -1, old_strength = -1;
     while (fgets(line, sizeof(line), f))
     {
@@ -187,11 +216,11 @@ static bool config_apply(Settings *s, const char *path)
             s->state_slot = atoi(value) % 10;
         else if (strcmp(key, "last_game") == 0)
             s->last_game = atoi(value);
-        else if (strcmp(key, "stick_dpad") == 0)
+        else if (strcmp(key, STICK_DPAD_KEY) == 0)
             s->stick_dpad = atoi(value) % STICK_DPAD_COUNT;
 #if defined(SwanStationPS5_STATION)
         /* the Saturn's pad is digital: the stick drives its D-pad (On) or not (Off); PS1's Always is On */
-        if (strcmp(key, "stick_dpad") == 0 && s->stick_dpad == STICK_DPAD_ALWAYS)
+        if (strcmp(key, STICK_DPAD_KEY) == 0 && s->stick_dpad == STICK_DPAD_ALWAYS)
             s->stick_dpad = STICK_DPAD_AUTO;
 #endif
         else if (strcmp(key, "menu_combo") == 0)
@@ -211,6 +240,32 @@ static bool config_apply(Settings *s, const char *path)
             s->xbased_res = atoi(value) >= 0 && atoi(value) < 5 ? atoi(value) : 0;
         else if (strcmp(key, "flycast_resolution") == 0) /* beta9's flycast_res, numbered without Automatic, is left behind */
             s->flycast_res = atoi(value) >= 0 && atoi(value) < 5 ? atoi(value) : 0;
+        else if (strcmp(key, "wheel") == 0)
+            s->wheel = as_bool(value);
+        else if (strcmp(key, "wheel_range") == 0)
+            s->wheel_range = atoi(value) >= 0 && atoi(value) < 5 ? atoi(value) : 1;
+        else if (strcmp(key, "wheel_force_percent") == 0)
+            s->wheel_force = atoi(value) >= 0 && atoi(value) <= 100 ? atoi(value) : 70;
+        else if (strcmp(key, "wheel_force_invert") == 0)
+            s->wheel_force_invert = as_bool(value);
+        else if (strcmp(key, "maracas") == 0)
+            s->maracas = as_bool(value);
+        else if (strcmp(key, "maraca_high") == 0)
+            s->maraca_high = clamp_int(atoi(value), 0, 80);
+        else if (strcmp(key, "maraca_low") == 0)
+            s->maraca_low = clamp_int(atoi(value), 0, 80);
+        else if (strcmp(key, "maraca_shake") == 0)
+            s->maraca_shake = clamp_int(atoi(value), 1, 10);
+        else if (strcmp(key, "maraca_cross") == 0)
+            s->maraca_cross = as_bool(value);
+        else if (strcmp(key, "maraca_side") == 0)
+            s->maraca_side = clamp_int(atoi(value), 10, 60);
+        else if (strcmp(key, "maraca_reverse") == 0)
+            s->maraca_reverse = as_bool(value);
+        else if (strcmp(key, "maraca_sound") == 0)
+            s->maraca_sound = as_bool(value);
+        else if (strcmp(key, "maraca_show") == 0)
+            s->maraca_show = as_bool(value);
         else if (strcmp(key, "game_help") == 0)
             s->game_help = atoi(value) >= 0 && atoi(value) < 5 ? atoi(value) : 2;
         else if (strcmp(key, "notice_time") == 0)
@@ -510,6 +565,27 @@ static bool config_apply(Settings *s, const char *path)
             s->negcon = as_bool(value);
         else if (strcmp(key, "touch_mouse") == 0)
             s->touch_mouse = as_bool(value);
+#if defined(STATION_NAOMI)
+        else if (strcmp(key, "gun_shift") == 0)
+        {
+            s->gun_shift = clamp_int(atoi(value), -GUN_SHIFT_MAX, GUN_SHIFT_MAX);
+            seen_gun_shift = true;
+        }
+#endif
+        else if (strcmp(key, "f355_view") == 0)
+            s->f355_view = atoi(value) >= 0 && atoi(value) < 5 ? atoi(value) : 0;
+        else if (strcmp(key, "split_players") == 0)
+            s->split_screen = atoi(value) >= SPLIT_AUTO && atoi(value) <= SwanStationPS5_MAX_PADS ? atoi(value) : STATION_SPLIT_DEFAULT;
+        else if (strcmp(key, "split_screen") == 0) /* the name it was first saved under */
+        {
+            s->split_screen = atoi(value) >= SPLIT_AUTO && atoi(value) <= SwanStationPS5_MAX_PADS ? atoi(value) : STATION_SPLIT_DEFAULT;
+#if defined(STATION_STUB)
+            if (s->split_screen == SPLIT_OFF) /* the default 1.4.0's first test builds wrote for everyone, not a choice */
+                s->split_screen = STATION_SPLIT_DEFAULT;
+#endif
+        }
+        else if (strcmp(key, "touchpad_aim") == 0)
+            s->touchpad_aim = as_bool(value);
         else if (strcmp(key, "run_ahead") == 0)
             s->run_ahead = atoi(value) % 11;
 #if defined(SwanStationPS5_STATION)
@@ -604,6 +680,11 @@ static bool config_apply(Settings *s, const char *path)
         }
     }
     fclose(f);
+#if defined(STATION_NAOMI)
+    /* a file from before 0.2.0-rc3: its light gun Off was only the default then (its row was hidden) */
+    if (!seen_gun_shift && s->lightgun == 1)
+        s->lightgun = 0;
+#endif
     if (!seen_vibration && (old_rumble >= 0 || old_strength >= 0))
     {
         bool on = old_rumble >= 0 ? old_rumble == 1 : s->vibration > 0;
@@ -668,6 +749,7 @@ bool config_load_game(Settings *out, const Settings *global, const char *path)
     out->hide_unlicensed = global->hide_unlicensed;
     out->notice_time = global->notice_time;
     out->game_help = global->game_help;
+    out->split_screen = global->split_screen;
     out->quick_resume = global->quick_resume;
     return true;
 }
@@ -743,7 +825,7 @@ bool config_save(const Settings *s, const char *path)
             "smooth=%d\nshow_fps=%d\nregion=%d\n"
             "dithering=%d\ncd_speed=%d\nanalog=%d\nstate_slot=%d\nlast_game=%d\n"
             "cover_style=%d\ncover_download=%d\nui_sound=%d\nui_volume=%d\n"
-            "integer_scale=%d\ninternal_scale=%d\nupscale=%d\nupscale_filter=%d\nstick_dpad=%d\nlanguage=%d\n"
+            "integer_scale=%d\ninternal_scale=%d\nupscale=%d\nupscale_filter=%d\n" STICK_DPAD_KEY "=%d\nlanguage=%d\n"
             "vibration=%d\nsort_mode=%d\nshelf_category=%d\nbackground=%d\nmenu_combo=%d\nmenu_hold=%d\n",
             s->smooth, s->show_fps, s->region, s->dithering,
             s->cd_speed, s->analog, s->state_slot, s->last_game, s->cover_style,
@@ -818,10 +900,24 @@ bool config_save(const Settings *s, const char *path)
     fprintf(f, "flycast_resolution=%d\n", s->flycast_res);
     fprintf(f, "xbased_scale=%d\n", s->xbased_res);
     fprintf(f, "game_help=%d\n", s->game_help);
+#if defined(STATION_WHEEL)
+    fprintf(f, "wheel=%d\nwheel_range=%d\nwheel_force_percent=%d\nwheel_force_invert=%d\n", s->wheel, s->wheel_range,
+            s->wheel_force, s->wheel_force_invert);
+#endif
 #if defined(STATION_CHIHIRO)
     fprintf(f, "menu_reminder=%d\nnotice_time=%d\nhide_non_games=%d\nsetup_next_start=%d\n", s->menu_reminder, s->notice_time, s->hide_unlicensed, s->setup_next_start);
 #else
     fprintf(f, "menu_reminder=%d\nnotice_time=%d\nhide_unlicensed=%d\nsetup_next_start=%d\n", s->menu_reminder, s->notice_time, s->hide_unlicensed, s->setup_next_start);
+#endif
+    fprintf(f, "touchpad_aim=%d\nf355_view=%d\n", s->touchpad_aim, s->f355_view);
+#if defined(STATION_SPLIT_SCREEN)
+    fprintf(f, "split_players=%d\n", s->split_screen);
+#endif
+#if defined(STATION_NAOMI)
+    fprintf(f, "gun_shift=%d\n", s->gun_shift);
+    fprintf(f, "maracas=%d\nmaraca_high=%d\nmaraca_low=%d\nmaraca_shake=%d\nmaraca_reverse=%d\nmaraca_sound=%d\nmaraca_show=%d\n",
+            s->maracas, s->maraca_high, s->maraca_low, s->maraca_shake, s->maraca_reverse, s->maraca_sound, s->maraca_show);
+    fprintf(f, "maraca_cross=%d\nmaraca_side=%d\n", s->maraca_cross, s->maraca_side);
 #endif
     fprintf(f, "touch_mouse=%d\nrun_ahead=%d\nfast_effects=%d\nframegen=%d\nvideo_mode=%d\nfsr=%d\nframe_pacing=%d\nnostalgia=%d\n", s->touch_mouse, s->run_ahead,
             s->fast_effects, s->framegen, s->video_out, s->fsr, s->frame_pacing, s->nostalgia);
